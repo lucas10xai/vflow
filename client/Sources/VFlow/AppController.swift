@@ -807,14 +807,9 @@ final class AppController: NSObject {
             return abortRecording(.engineNotRunning)
         }
         targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        do {
-            RecordingLatencyStore.shared.recorderStartCalled() // ngay trước khi yêu cầu mở mic (xem lưu ý race ở báo cáo)
-            try recorder.start(deviceUID: resolvedMicDeviceUIDForRecording())
-        } catch let e as ClientError {
-            return abortRecording(e)
-        } catch {
-            return abortRecording(.micUnavailable(error.localizedDescription))
-        }
+        RecordingLatencyStore.shared.recorderStartCalled() // ngay trước khi yêu cầu mở mic (xem lưu ý race ở báo cáo)
+        // Không chặn: mic mở nền (hạn chót ~3 s); mở hỏng/hết hạn báo về `micEvent(.failed)` ⇒ `abortRecording`.
+        recorder.start(deviceUID: resolvedMicDeviceUIDForRecording())
         recordingStartedAt = Self.now
         warnedApproachingLimit = false
         // Ghi khoá (hands-free) được phép dài hơn 120s nếu engine báo giới hạn lớn hơn, và CHỈ ghi
@@ -889,14 +884,8 @@ final class AppController: NSObject {
             return abortRecording(.engineNotRunning)
         }
         targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        do {
-            RecordingLatencyStore.shared.recorderStartCalled()
-            try recorder.start(deviceUID: resolvedMicDeviceUIDForRecording())
-        } catch let e as ClientError {
-            return abortRecording(e)
-        } catch {
-            return abortRecording(.micUnavailable(error.localizedDescription))
-        }
+        RecordingLatencyStore.shared.recorderStartCalled()
+        recorder.start(deviceUID: resolvedMicDeviceUIDForRecording()) // không chặn; lỗi mở mic về `micEvent(.failed)`
         recordingStartedAt = Self.now
         warnedApproachingLimit = false
         // Command Mode không dùng giới hạn/VAD mở rộng — đảm bảo không "ăn ké" cấu hình còn sót lại

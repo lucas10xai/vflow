@@ -109,7 +109,9 @@ public enum MicRecoveryPolicy {
     public static let deviceMissingNotice = "Micro đã chọn không còn — dùng micro mặc định"
 }
 
-/// Cầu nối tới engine âm thanh thật (hoặc bản giả trong test). Mọi thứ chạy trên luồng chính.
+/// Cầu nối tới engine âm thanh thật (hoặc bản giả trong test). Gọi từ luồng chính; các thuộc tính chỉ đọc
+/// trạng thái đã lưu đệm (không gọi CoreAudio), còn dựng lại engine là `async` vì CoreAudio có thể kẹt
+/// (backend thật chạy trên hàng đợi nền có hạn chót — xem `MicLaunchRunner`).
 @MainActor
 public protocol MicBackend: AnyObject {
     var isEngineRunning: Bool { get }
@@ -118,10 +120,10 @@ public protocol MicBackend: AnyObject {
     var lastFrameUptime: TimeInterval? { get }
     var uptime: TimeInterval { get }
     /// true = đã `start()` lại được với định dạng dùng được. KHÔNG xoá mẫu đã thu.
-    func restartSameEngine() -> Bool
+    func restartSameEngine() async -> Bool
     /// true = engine mới đã chạy. `pinUID` != nil mà ghim thất bại ⇒ false (để rơi về bước mặc định
     /// và báo đúng việc "thiết bị đã chọn không còn").
-    func rebuildEngine(pinUID: String?) -> Bool
+    func rebuildEngine(pinUID: String?) async -> Bool
 }
 
 /// Giám sát một lượt ghi: nhận thông báo cấu hình + nhịp kiểm tra định kỳ, quyết định bỏ qua hay khôi phục.
@@ -229,8 +231,8 @@ public final class MicRecoverySession {
             guard alive(gen) else { return }
             let started: Bool
             switch step {
-            case .restartSameEngine: started = backend.restartSameEngine()
-            case .rebuild(let uid): started = backend.rebuildEngine(pinUID: uid)
+            case .restartSameEngine: started = await backend.restartSameEngine()
+            case .rebuild(let uid): started = await backend.rebuildEngine(pinUID: uid)
             }
             guard alive(gen) else { return }
             guard started else { continue }

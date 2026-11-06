@@ -4,7 +4,11 @@
 
 ## [Chưa phát hành]
 
-(chưa có thay đổi nào sau 0.2.0)
+### Sửa
+- App không còn treo cứng (giao diện, phím tắt, đồng hồ) khi hệ thống âm thanh (coreaudiod) phản hồi chậm hoặc kẹt lúc bắt đầu ghi âm — thường gặp khi có micro iPhone (Continuity) hoặc thiết bị âm thanh vừa đổi. Việc mở micro giờ chạy trên hàng đợi nền với hạn chót 3 giây; quá hạn thì báo lỗi "micro hoặc âm thanh hệ thống không phản hồi" thay vì đứng im. Áp dụng cả cho ghi âm chính và sheet Dạy từ.
+
+### Đã biết
+- Micro mở chậm hơn 3 giây (dù bình thường) sẽ bị báo lỗi; nhả phím rất nhanh trước khi micro lên gửi âm thanh rỗng như một cú chạm nhanh; engine âm thanh bị kẹt thật sẽ giữ một luồng nền cho tới khi hệ thống nhả.
 
 ## [0.2.0] - 2026-10-31
 

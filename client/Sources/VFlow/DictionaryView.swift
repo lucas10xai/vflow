@@ -519,15 +519,8 @@ struct TeachWordSheet: View {
             teardownRecording()
             errorMessage = "Micro bị ngắt (\(why)) — ghi lại."
         }
-        do {
-            try recorder.start(deviceUID: controller.micDeviceUID)
-        } catch let e as ClientError {
-            errorMessage = TeachErrorText.message(e)
-            return
-        } catch {
-            errorMessage = "Không mở được micro: \(error.localizedDescription)"
-            return
-        }
+        // Không chặn: mic mở nền; mở hỏng/hết hạn báo qua `onInterrupted` ở trên (teardownRecording + thông điệp).
+        recorder.start(deviceUID: controller.micDeviceUID)
         isRecording = true
         level = 0
         recordTimeoutTimer?.invalidate()
