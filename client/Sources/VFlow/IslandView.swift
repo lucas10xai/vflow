@@ -69,46 +69,74 @@ struct SiriGlow: View {
         }
     }
 
+    private struct Blob {
+        let u: Double, width: Double, phase: Double, speed: Double
+        let color: Color
+    }
+
+    private static let blobs: [Blob] = [
+        Blob(u: 0.10, width: 120, phase: 0.0, speed: 0.8, color: Color(red: 0.20, green: 0.40, blue: 1.00)),
+        Blob(u: 0.30, width: 120, phase: 1.7, speed: 1.1, color: Color(red: 0.55, green: 0.30, blue: 1.00)),
+        Blob(u: 0.52, width: 110, phase: 3.1, speed: 0.9, color: Color(red: 0.95, green: 0.35, blue: 0.80)),
+        Blob(u: 0.74, width: 120, phase: 4.4, speed: 1.2, color: Color(red: 1.00, green: 0.55, blue: 0.30)),
+        Blob(u: 0.92, width: 110, phase: 5.2, speed: 1.0, color: Color(red: 0.30, green: 0.80, blue: 1.00)),
+    ]
+    private static let errorBlobs: [Blob] = [
+        Blob(u: 0.20, width: 130, phase: 0.0, speed: 0.9, color: Color(red: 1.00, green: 0.25, blue: 0.30)),
+        Blob(u: 0.50, width: 130, phase: 2.0, speed: 1.1, color: Color(red: 1.00, green: 0.50, blue: 0.35)),
+        Blob(u: 0.80, width: 130, phase: 4.0, speed: 1.0, color: Color(red: 1.00, green: 0.30, blue: 0.50)),
+    ]
+
     private func glow(time t: Double) -> some View {
         let lvl = Double(min(max(level, 0), 1))
         let breathe = processing ? 0.5 + 0.5 * sin(t * 3.2) : 0
         let amp = isError ? 0.7 : (processing ? 0.35 + 0.4 * breathe : 0.35 + 0.65 * lvl)
+        let blobs = isError ? Self.errorBlobs : Self.blobs
         let colors = isError ? Self.errorSpectrum : Self.spectrum
-        // Gradient trôi chậm sang hai bên để vòng cung "sống", không đứng yên.
-        let drift = animated ? 0.18 * sin(t * 0.9) : 0
-        let gradient = LinearGradient(colors: colors,
-                                      startPoint: UnitPoint(x: -0.1 + drift, y: 0.5),
-                                      endPoint: UnitPoint(x: 1.1 + drift, y: 0.5))
-        let taper = LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
-                                           .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+        let line = LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+        let taper = LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.2),
+                                           .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
-        let fade = LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
         return GeometryReader { geo in
-            let arcHeight = geo.size.height * (0.55 + 0.4 * (isError ? 0.4 : (processing ? 0.4 + 0.3 * breathe : lvl)))
-            let arcWidth = geo.size.width * 0.84
-            let rect = CGRect(x: (geo.size.width - arcWidth) / 2, y: geo.size.height - arcHeight - 2, width: arcWidth, height: arcHeight)
+            let arcHeight = geo.size.height * (0.5 + 0.38 * (isError ? 0.4 : (processing ? 0.4 + 0.3 * breathe : lvl)))
+            let arcWidth = geo.size.width * 0.9
+            let chordY = geo.size.height - 3
+            let rect = CGRect(x: (geo.size.width - arcWidth) / 2, y: chordY - arcHeight, width: arcWidth, height: arcHeight)
             ZStack {
-                HorizonArc(closed: true).fill(gradient)
-                    .frame(width: rect.width, height: rect.height)
-                    .mask(fade.frame(width: rect.width, height: rect.height))
-                    .blur(radius: 16).opacity(0.5 * amp)
-                // Điểm sáng ở đỉnh vòng cung — nét đặc trưng của ánh sáng Siri.
-                Ellipse().fill(RadialGradient(colors: [.white.opacity(0.85), Color(red: 0.55, green: 0.7, blue: 1).opacity(0.4), .clear],
-                                              center: .center, startRadius: 0, endRadius: 46))
-                    .frame(width: 110, height: 30).blur(radius: 6).opacity(0.55 * amp)
-                    .position(x: rect.width / 2, y: 2)
-                HorizonArc().stroke(gradient, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                // Khối ánh sáng "lỏng": các đốm màu trôi dọc theo vòng cung, cộng sáng (plusLighter) rồi làm mờ —
+                // ra dải màu mịn, không phải đường kẻ.
+                ZStack {
+                    ForEach(0..<blobs.count, id: \.self) { i in
+                        let b = blobs[i]
+                        let drift = animated ? 0.05 * sin(t * b.speed + b.phase) : 0
+                        let u = min(max(b.u + drift, 0), 1)
+                        let pulse = animated ? 0.8 + 0.2 * sin(t * b.speed * 1.7 + b.phase) : 1
+                        Ellipse().fill(b.color)
+                            .frame(width: b.width, height: 24 * (0.55 + 0.7 * amp) * pulse)
+                            .blur(radius: 11)
+                            .position(x: rect.minX + u * rect.width, y: chordY - 4 * arcHeight * u * (1 - u) + 6)
+                            .blendMode(.plusLighter)
+                    }
+                }
+                .compositingGroup()
+                // Mặt nạ cao hơn vùng ánh sáng để quầng sáng không bị cắt phẳng ở mép dưới.
+                .mask(taper.frame(width: geo.size.width, height: geo.size.height + 120))
+                .opacity(min(1, 0.5 + 0.5 * amp))
+                // Điểm sáng ở đỉnh vòng cung.
+                Ellipse().fill(RadialGradient(colors: [.white.opacity(0.8), Color(red: 0.6, green: 0.75, blue: 1).opacity(0.35), .clear],
+                                              center: .center, startRadius: 0, endRadius: 40))
+                    .frame(width: 96, height: 24).blur(radius: 5).opacity(0.5 * amp)
+                    .position(x: geo.size.width / 2, y: chordY - arcHeight + 4)
+                // Đường chân trời: nét mảnh sáng + quầng gần.
+                HorizonArc().stroke(line, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .frame(width: rect.width, height: rect.height).mask(taper)
-                    .blur(radius: 8).opacity(0.95 * amp)
-                HorizonArc().stroke(gradient, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                    .blur(radius: 3).opacity(0.9 * amp)
+                    .position(x: geo.size.width / 2, y: rect.midY)
+                HorizonArc().stroke(Color.white, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                     .frame(width: rect.width, height: rect.height).mask(taper)
-                    .blur(radius: 0.5).opacity(min(1, 0.6 + 0.4 * amp))
-                HorizonArc().stroke(Color.white, style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-                    .frame(width: rect.width, height: rect.height).mask(taper)
-                    .opacity(0.8 * amp)
+                    .opacity(0.85 * amp)
+                    .position(x: geo.size.width / 2, y: rect.midY)
             }
-            .frame(width: rect.width, height: rect.height)
-            .position(x: geo.size.width / 2, y: rect.midY)
             .animation(animated ? .easeOut(duration: 0.1) : nil, value: level)
         }
         .accessibilityHidden(true)
@@ -127,10 +155,15 @@ struct IslandView: View {
         let open = model.presented
         let canvas = model.islandCanvas
         let shape = NotchShape(topRadius: open ? IslandLayout.flare : 0, bottomRadius: open ? IslandLayout.bottomRadius : 12)
-        let body = LinearGradient(colors: [.black, .black, Color(red: 0.03, green: 0.05, blue: 0.09)],
+        let body = LinearGradient(colors: [.black, Color(red: 0.02, green: 0.03, blue: 0.06), Color(red: 0.05, green: 0.08, blue: 0.16)],
                                   startPoint: .top, endPoint: .bottom)
+        // Thân được "chiếu sáng" bởi vùng ánh sáng Siri phía trên nó.
+        let lit = RadialGradient(colors: [Color(red: 0.25, green: 0.35, blue: 0.9).opacity(0.22), .clear],
+                                 center: UnitPoint(x: 0.5, y: (m.topInset + IslandLayout.glowHeight * 0.75) / max(m.height, 1)),
+                                 startRadius: 0, endRadius: m.width * 0.55)
         ZStack(alignment: .top) {
             shape.fill(body)
+            shape.fill(lit).opacity(open ? 1 : 0)
             content(m, p)
                 .frame(width: m.width, height: m.height, alignment: .top)
                 .opacity(open ? 1 : 0)
@@ -138,8 +171,9 @@ struct IslandView: View {
         }
         .frame(width: open ? m.width : m.collapsedWidth, height: open ? m.height : m.collapsedHeight, alignment: .top)
         .clipShape(shape)
-        .overlay(shape.stroke(LinearGradient(colors: [.clear, .white.opacity(open ? 0.16 : 0)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.5))
+        .overlay(shape.stroke(LinearGradient(stops: [.init(color: .clear, location: 0.3),
+                                                     .init(color: .white.opacity(open ? 0.2 : 0), location: 1)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
         .shadow(color: .black.opacity(open ? 0.32 : 0), radius: 16, y: 7)
         .frame(width: canvas.width, height: canvas.height, alignment: .top)
         .environment(\.colorScheme, .dark) // luôn đen như notch phần cứng, bất kể Sáng/Tối của hệ thống
