@@ -1,12 +1,14 @@
 import Foundation
 
-/// Vị trí HUD ghi âm (V3, Cài đặt › Giao diện) — "Dưới màn hình" là hành vi CŨ (mặc định, không đổi
-/// gì khi người dùng chưa chọn lại), "Cạnh notch" đặt sát mép TRÊN màn hình, tránh vùng notch.
+/// Vị trí HUD ghi âm (Cài đặt › Giao diện): "Dynamic Island" (mặc định) mọc ra từ notch; "Dưới màn
+/// hình" là hành vi CŨ; "Cạnh notch" đặt sát mép TRÊN màn hình, tránh vùng notch.
 public enum OverlayPosition: String, CaseIterable, Sendable {
-    case bottom, topNearNotch
+    /// `island`: "Dynamic Island" — thanh mọc ra từ notch (xem `IslandLayout`); là mặc định mới.
+    case island, bottom, topNearNotch
 
     public var title: String {
         switch self {
+        case .island: "Dynamic Island (notch)"
         case .bottom: "Dưới màn hình"
         case .topNearNotch: "Cạnh notch"
         }
@@ -126,6 +128,21 @@ public enum OverlayLayout {
             // Ngay dưới thanh menu/notch.
             let ceiling = min(visibleFrame.maxY, screenFrame.maxY - max(0, topInset))
             let y = clampY(ceiling - edgeMargin - height, height: height, screenFrame: screenFrame)
+            return Rect(minX: x, minY: y, width: width, height: height)
+        case .island:
+            // Dính mép trên, giữa notch. Máy có notch: panel chạm đỉnh màn hình (thanh phình ra từ notch,
+            // đè lên dải thanh menu hai bên notch). Máy KHÔNG notch: treo ngay dưới thanh menu
+            // (`visibleFrame.maxY`; menu tự ẩn thì chính là đỉnh màn hình).
+            let hasNotch = auxiliaryLeft != nil && auxiliaryRight != nil
+            let centerX: Double
+            if let left = auxiliaryLeft, let right = auxiliaryRight {
+                centerX = (left.maxX + right.minX) / 2
+            } else {
+                centerX = screenFrame.midX
+            }
+            let x = clampX(centerX - width / 2, width: width, screenFrame: screenFrame)
+            let top = hasNotch ? screenFrame.maxY : visibleFrame.maxY
+            let y = clampY(top - height, height: height, screenFrame: screenFrame)
             return Rect(minX: x, minY: y, width: width, height: height)
         }
     }

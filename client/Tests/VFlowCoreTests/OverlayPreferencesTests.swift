@@ -10,10 +10,18 @@ import Testing
         return (d, { d.removePersistentDomain(forName: name) })
     }
 
-    @Test func unsetKeysGiveLegacyBottomMedium() {
+    @Test func unsetKeysGiveIslandMedium() {
         let (d, cleanup) = isolated(); defer { cleanup() }
-        #expect(OverlayPreferences.position(from: d) == .bottom)
+        #expect(OverlayPreferences.position(from: d) == .island)
         #expect(OverlayPreferences.size(from: d) == .medium)
+    }
+
+    @Test func positionChosenBeforeIslandExistedIsKept() {
+        let (d, cleanup) = isolated(); defer { cleanup() }
+        d.set("bottom", forKey: OverlayPreferences.positionKey)
+        #expect(OverlayPreferences.position(from: d) == .bottom)
+        d.set("topNearNotch", forKey: OverlayPreferences.positionKey)
+        #expect(OverlayPreferences.position(from: d) == .topNearNotch)
     }
 
     @Test func savedChoiceRoundTripsForEveryValue() {
@@ -33,13 +41,13 @@ import Testing
         d.set("huge", forKey: OverlayPreferences.sizeKey)
         d.set("left", forKey: OverlayPreferences.positionKey)
         #expect(OverlayPreferences.size(from: d) == .medium)
-        #expect(OverlayPreferences.position(from: d) == .bottom)
+        #expect(OverlayPreferences.position(from: d) == .island)
     }
 
     @Test func positionAndSizeAreStoredIndependently() {
         let (d, cleanup) = isolated(); defer { cleanup() }
         OverlayPreferences.save(size: .large, to: d)
-        #expect(OverlayPreferences.position(from: d) == .bottom)
+        #expect(OverlayPreferences.position(from: d) == .island)
         OverlayPreferences.save(position: .topNearNotch, to: d)
         #expect(OverlayPreferences.size(from: d) == .large)
     }

@@ -90,7 +90,7 @@ struct GeneralSettingsTab: View {
                     ForEach(OverlaySize.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text("Gọn: chỉ trạng thái và sóng âm. Vừa: thêm 2 dòng chữ chạy trực tiếp. Lớn: 4 dòng, rộng hơn. \"Cạnh notch\" đặt ở giữa cạnh trên, dưới thanh menu. Có hiệu lực ở lần ghi kế tiếp.")
+                Text("Dynamic Island: thanh phình ra từ notch (máy không có notch: treo dưới thanh menu). Gọn: chỉ trạng thái và sóng âm. Vừa: thêm 2 dòng chữ chạy trực tiếp. Lớn: 4 dòng, rộng hơn. \"Cạnh notch\" đặt ở giữa cạnh trên, dưới thanh menu. Có hiệu lực ở lần ghi kế tiếp.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("Micro") {

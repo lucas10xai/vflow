@@ -36,7 +36,15 @@ import Testing
             for size in OverlaySize.allCases {
                 guard let (f, screen) = place(position: position, size: size, previewText: Self.longText) else { return }
                 #expect(screen.frame.insetBy(dx: -0.5, dy: -0.5).contains(f), "\(position) \(size): \(f) ngoài \(screen.frame)")
-                if position == .topNearNotch {
+                if position == .island {
+                    // Có notch: chạm đỉnh màn hình và tâm theo khe notch; không notch: treo dưới thanh menu.
+                    if let notch = OverlayController.notch(on: screen) {
+                        #expect(abs(f.maxY - screen.frame.maxY) < 0.5, "\(size)")
+                        #expect(notch.height == screen.safeAreaInsets.top)
+                    } else {
+                        #expect(abs(f.maxY - screen.visibleFrame.maxY) < 0.5, "\(size)")
+                    }
+                } else if position == .topNearNotch {
                     #expect(f.maxY <= screen.visibleFrame.maxY - OverlayLayout.edgeMargin + 0.5, "\(position) \(size)")
                     #expect(f.maxY <= screen.frame.maxY - screen.safeAreaInsets.top + 0.5)
                 } else {
@@ -44,6 +52,14 @@ import Testing
                 }
             }
         }
+    }
+
+    /// Island: khung panel CỐ ĐỊNH — không đổi theo chữ chạy trực tiếp (hình tự phình/thu bên trong SwiftUI),
+    /// nên chữ dài ra không làm panel nhảy.
+    @Test func islandCanvasDoesNotResizeWithLivePreviewText() {
+        guard let without = place(position: .island, size: .large, previewText: nil),
+              let with = place(position: .island, size: .large, previewText: Self.longText) else { return }
+        #expect(without.frame == with.frame)
     }
 
     @Test func largerSizeGivesTallerAndWiderBarWhenLivePreviewIsLong() {

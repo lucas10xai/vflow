@@ -203,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         o.sticky = true
         demo = o
         o.show(state)
+        if let k = args.firstIndex(of: "--demo-preview"), args.count > k + 1 { o.setLivePreviewText(args[k + 1]) }
         switch state {
         case .listening, .listeningLocked, .listeningCommand, .listeningTranslate: o.setLevel(0.7)
         default: break

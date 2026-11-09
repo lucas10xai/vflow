@@ -282,6 +282,14 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
    **KỲ VỌNG:** HUD hiện ở GIỮA mép trên màn hình, ngay DƯỚI thanh menu và KHÔNG đè lên notch (MacBook có notch; trên màn ngoài không notch vẫn nằm dưới thanh menu); không cướp focus (con trỏ vẫn ở Notes, chữ vẫn dán đúng chỗ). "Lớn" hiện tối đa 4 dòng chữ chạy trực tiếp, rộng hơn; "Vừa" 2 dòng; "Gọn" chỉ có viên trạng thái + sóng âm (không dòng chữ). Đổi cài đặt có hiệu lực từ LẦN GHI KẾ TIẾP (không nhảy giữa lúc đang ghi).
    **DẤU HIỆU SAI:** HUD nằm đè lên notch/bị notch cắt; hiện ngoài màn hình hoặc sai màn hình; chữ chạy trực tiếp bị cắt giữa chừng, tràn khỏi khung "Lớn"; "Gọn" vẫn hiện dòng chữ; sau khi chọn "Cạnh notch" thoát/mở lại app thì quay về vị trí cũ (phải được NHỚ).
 
+**L3b. Thanh ghi âm Dynamic Island (MacBook có notch)**
+1. Cài đặt › **Chung** › "Thanh ghi âm": Vị trí = **"Dynamic Island (notch)"** (mặc định ở máy mới). Mở Notes, giữ ⌥ trái nói ~3 giây, nhả; lặp lại vài lần.
+2. Đúp ⌥ (ghi khoá) rồi bấm ⌥ để xong; sau đó thử Dịch (chế độ Dịch) và một lỗi (tắt engine).
+3. Bật System Settings › Trợ năng › Màn hình › **Giảm chuyển động**, thử lại bước 1.
+4. Chạy trong ứng dụng toàn màn hình (thanh menu ẩn) và trên màn hình ngoài không notch.
+   **KỲ VỌNG:** hình đen PHÌNH RA từ notch (nhún nhẹ) khi bắt đầu ghi, hai bên notch có micro màu cam (trái) và sóng âm (phải) chạy theo giọng; nhả phím ⇒ thu về notch rồi biến mất, không chớp. Đang nghe thường/đang xử lý/xong KHÔNG có dòng chữ (hình không phình-co mỗi lượt); ghi khoá/lệnh/dịch/thông báo/lỗi hiện nhãn bên dưới notch. Chữ chạy trực tiếp (Cỡ Vừa/Lớn) nằm dưới nhãn, xuống dòng đúng. Hình luôn đen ở cả giao diện Sáng/Tối. Giảm chuyển động ⇒ không nhún/phình, chỉ hiện/ẩn mờ. Toàn màn hình vẫn dính mép trên liền notch. Màn không notch: treo ngay dưới thanh menu. Không cướp focus, không chặn chuột vào thanh menu bên dưới vùng trong suốt.
+   **DẤU HIỆU SAI:** hình lệch khỏi tâm notch hoặc hở khe với mép trên; thấy viền/khối trắng quanh hình; hình còn sót trên màn hình sau khi xong; chớp/nhảy vị trí khi chữ trực tiếp dài ra; bấm vào thanh menu dưới vùng HUD không ăn; HUD hiện sai màn hình.
+
 **L4. Đổi giao diện Sáng/Tối**
 1. Cài đặt › **Chung** › mục **"Giao diện"** chọn **"Tối"**; xem cửa sổ chính (mỗi tab: Tổng quan, Thống kê, Lịch sử, Từ điển, Snippets) và cửa sổ Cài đặt. Chọn **"Sáng"**, xem lại. Chọn **"Hệ thống"**.
 2. Dùng nút "Giao diện" ở thanh công cụ cửa sổ chính (cùng chức năng), thoát hẳn app rồi mở lại.
