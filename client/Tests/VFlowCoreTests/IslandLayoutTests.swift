@@ -63,26 +63,30 @@ import Testing
     let notch = IslandLayout.Notch(width: 200, height: 38)
     let oneLine = IslandLayout.Body(width: 80, height: 17)
 
-    @Test func glowZoneSitsRightBelowTheNotchAndLabelBelowTheGlow() {
+    @Test func singleLineLabelIsAFullCapsuleFloatingBelowTheNotch() {
         let m = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
-        #expect(m.topInset == 38)
-        #expect(m.height == 38 + IslandLayout.glowHeight + 17 + IslandLayout.bottomPadding)
-        #expect(m.width == IslandLayout.minWidth, "nhãn ngắn không làm hình hẹp hơn minWidth")
+        #expect(m.height == IslandLayout.pillHeight)
+        #expect(m.cornerRadius == IslandLayout.pillHeight / 2, "một dòng ⇒ tròn đầu")
+        #expect(m.width == IslandLayout.minWidth, "nhãn ngắn không làm viên hẹp hơn minWidth")
+        #expect(m.topOffset == 38 + IslandLayout.topGap, "lơ lửng dưới đáy notch")
     }
 
-    @Test func collapsedStateIsExactlyTheNotchSoItSinksIntoTheHardware() {
+    @Test func collapsedStateTucksIntoTheNotchAndNoNotchHangsAtTopGap() {
         let m = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
-        #expect(m.collapsedWidth == 200 && m.collapsedHeight == 38)
+        #expect(m.collapsedTopOffset + IslandLayout.collapsedHeight == 38, "thu lại nằm gọn trong notch")
         let none = IslandLayout.metrics(notch: nil, label: oneLine, preview: nil, maxWidth: 460)
-        #expect(none.topInset == 0 && none.collapsedHeight == 0, "máy không notch: mọc từ mép trên, không có phần notch")
+        #expect(none.topOffset == IslandLayout.topGap)
     }
 
-    @Test func longLabelWidensThePillAndPreviewAddsHeightWithSpacing() {
+    @Test func longLabelWidensThePill() {
         let wide = IslandLayout.metrics(notch: notch, label: .init(width: 380, height: 17), preview: nil, maxWidth: 460)
-        #expect(wide.width == 380 + 2 * IslandLayout.horizontalPadding + 2 * IslandLayout.flare)
-        let base = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
+        #expect(wide.width == 380 + 2 * IslandLayout.horizontalPadding)
+    }
+
+    @Test func previewAddsHeightWithSpacingAndMakesItARoundedBlock() {
         let withPreview = IslandLayout.metrics(notch: notch, label: oneLine, preview: .init(width: 300, height: 30), maxWidth: 460)
-        #expect(withPreview.height == base.height + IslandLayout.bodySpacing + 30)
+        #expect(withPreview.height == 17 + IslandLayout.bodySpacing + 30 + 2 * IslandLayout.verticalPadding)
+        #expect(withPreview.cornerRadius == IslandLayout.maxCornerRadius, "nhiều dòng ⇒ khối bo góc, không tròn đầu")
     }
 
     @Test func widthIsCappedAtMaxWidthButNeverBelowMinWidth() {
@@ -92,12 +96,12 @@ import Testing
         #expect(tiny.width == IslandLayout.minWidth)
     }
 
-    @Test func textMaxWidthLeavesRoomForPaddingAndFlare() {
-        #expect(IslandLayout.textMaxWidth(maxWidth: 460) == 460 - 2 * IslandLayout.horizontalPadding - 2 * IslandLayout.flare)
+    @Test func textMaxWidthLeavesRoomForPadding() {
+        #expect(IslandLayout.textMaxWidth(maxWidth: 460) == 460 - 2 * IslandLayout.horizontalPadding)
         #expect(IslandLayout.textMaxWidth(maxWidth: 10) == 0)
     }
 
-    @Test func canvasAlwaysFitsTheTallestPossibleIslandForEverySizeWithAndWithoutNotch() {
+    @Test func canvasAlwaysFitsTheTallestPossiblePillForEverySizeWithAndWithoutNotch() {
         for n in [notch, nil] {
             for s in OverlaySize.allCases {
                 let lines = s.livePreviewLineCount
@@ -108,7 +112,7 @@ import Testing
                     maxWidth: s.maxContainerWidth)
                 let c = IslandLayout.canvasSize(notch: n, maxWidth: s.maxContainerWidth, previewLines: lines)
                 #expect(c.width >= m.width + 2 * IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
-                #expect(c.height >= m.height + IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
+                #expect(c.height >= m.topOffset + m.height + IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
             }
         }
     }
