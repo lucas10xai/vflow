@@ -187,7 +187,7 @@ esac
 
 # ── Có bản đang chạy trước khi cài ⇒ tự mở lại bản mới, in PID + thời điểm bắt đầu ──────────────
 if [ "$WAS_RUNNING" = "1" ] && [ "${VFLOW_INSTALL_NO_REOPEN:-0}" != "1" ]; then
-  echo "• trước đó có bản đang chạy — mở lại $DEST_APP…"
+  echo "• trước đó có bản đang chạy — mở lại ${DEST_APP}…"
   open "$DEST_APP"
   NEW_PID=""
   for _ in $(seq 1 10); do
