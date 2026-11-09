@@ -52,10 +52,11 @@ struct SiriGlow: View {
     let isError: Bool
     let animated: Bool
 
+    // Bảng màu tiết chế: trắng lạnh và xanh dịu, chỉ điểm một chút tím nhạt — không sặc sỡ.
     private static let spectrum: [Color] = [
-        Color(red: 0.30, green: 0.45, blue: 1.00), Color(red: 0.50, green: 0.38, blue: 1.00),
-        Color(red: 0.90, green: 0.42, blue: 0.95), Color(red: 1.00, green: 0.50, blue: 0.45),
-        Color(red: 1.00, green: 0.78, blue: 0.40), Color(red: 0.45, green: 0.85, blue: 1.00),
+        Color(red: 0.55, green: 0.70, blue: 1.00), Color(red: 0.85, green: 0.90, blue: 1.00),
+        Color(red: 1.00, green: 1.00, blue: 1.00), Color(red: 0.85, green: 0.88, blue: 1.00),
+        Color(red: 0.70, green: 0.72, blue: 1.00),
     ]
     private static let errorSpectrum: [Color] = [
         Color(red: 1.00, green: 0.30, blue: 0.30), Color(red: 1.00, green: 0.55, blue: 0.40),
@@ -75,11 +76,11 @@ struct SiriGlow: View {
     }
 
     private static let blobs: [Blob] = [
-        Blob(u: 0.10, width: 120, phase: 0.0, speed: 0.8, color: Color(red: 0.20, green: 0.40, blue: 1.00)),
-        Blob(u: 0.30, width: 120, phase: 1.7, speed: 1.1, color: Color(red: 0.55, green: 0.30, blue: 1.00)),
-        Blob(u: 0.52, width: 110, phase: 3.1, speed: 0.9, color: Color(red: 0.95, green: 0.35, blue: 0.80)),
-        Blob(u: 0.74, width: 120, phase: 4.4, speed: 1.2, color: Color(red: 1.00, green: 0.55, blue: 0.30)),
-        Blob(u: 0.92, width: 110, phase: 5.2, speed: 1.0, color: Color(red: 0.30, green: 0.80, blue: 1.00)),
+        Blob(u: 0.12, width: 120, phase: 0.0, speed: 0.8, color: Color(red: 0.35, green: 0.55, blue: 1.00)),
+        Blob(u: 0.32, width: 120, phase: 1.7, speed: 1.1, color: Color(red: 0.60, green: 0.75, blue: 1.00)),
+        Blob(u: 0.52, width: 110, phase: 3.1, speed: 0.9, color: Color(red: 0.92, green: 0.95, blue: 1.00)),
+        Blob(u: 0.72, width: 120, phase: 4.4, speed: 1.2, color: Color(red: 0.62, green: 0.68, blue: 1.00)),
+        Blob(u: 0.90, width: 110, phase: 5.2, speed: 1.0, color: Color(red: 0.40, green: 0.62, blue: 1.00)),
     ]
     private static let errorBlobs: [Blob] = [
         Blob(u: 0.20, width: 130, phase: 0.0, speed: 0.9, color: Color(red: 1.00, green: 0.25, blue: 0.30)),
@@ -121,7 +122,7 @@ struct SiriGlow: View {
                 .compositingGroup()
                 // Mặt nạ cao hơn vùng ánh sáng để quầng sáng không bị cắt phẳng ở mép dưới.
                 .mask(taper.frame(width: geo.size.width, height: geo.size.height + 120))
-                .opacity(min(1, 0.5 + 0.5 * amp))
+                .opacity(min(1, 0.4 + 0.4 * amp))
                 // Điểm sáng ở đỉnh vòng cung.
                 Ellipse().fill(RadialGradient(colors: [.white.opacity(0.8), Color(red: 0.6, green: 0.75, blue: 1).opacity(0.35), .clear],
                                               center: .center, startRadius: 0, endRadius: 40))
@@ -155,10 +156,10 @@ struct IslandView: View {
         let open = model.presented
         let canvas = model.islandCanvas
         let shape = NotchShape(topRadius: open ? IslandLayout.flare : 0, bottomRadius: open ? IslandLayout.bottomRadius : 12)
-        let body = LinearGradient(colors: [.black, Color(red: 0.02, green: 0.03, blue: 0.06), Color(red: 0.05, green: 0.08, blue: 0.16)],
+        let body = LinearGradient(colors: [.black, Color(red: 0.02, green: 0.02, blue: 0.03), Color(red: 0.06, green: 0.07, blue: 0.10)],
                                   startPoint: .top, endPoint: .bottom)
         // Thân được "chiếu sáng" bởi vùng ánh sáng Siri phía trên nó.
-        let lit = RadialGradient(colors: [Color(red: 0.25, green: 0.35, blue: 0.9).opacity(0.22), .clear],
+        let lit = RadialGradient(colors: [Color(red: 0.45, green: 0.55, blue: 0.85).opacity(0.14), .clear],
                                  center: UnitPoint(x: 0.5, y: (m.topInset + IslandLayout.glowHeight * 0.75) / max(m.height, 1)),
                                  startRadius: 0, endRadius: m.width * 0.55)
         ZStack(alignment: .top) {
