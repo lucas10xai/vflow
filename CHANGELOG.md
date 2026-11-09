@@ -5,7 +5,7 @@
 ## [Chưa phát hành]
 
 ### Đổi
-- Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Một hàng [biểu tượng] [nhãn nếu có] [sóng âm khi đang nghe]; đang nghe thường/xử lý/xong chỉ có biểu tượng (+ sóng âm), chế độ khoá/lệnh/dịch, thông báo và lỗi có thêm nhãn; chữ chạy trực tiếp nằm dưới hàng đó. Biểu tượng và sóng âm **trắng đơn sắc** (không còn màu cam), chỉ lỗi giữ màu đỏ. Tôn trọng Giảm chuyển động (chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
+- Thanh ghi âm mặc định giờ là **Dynamic Island kiểu Siri**: khối đen bo tròn liền với notch, phình xuống từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: treo ngay dưới thanh menu). Ngay dưới notch là vòng cung ánh sáng nhiều màu như Siri, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); bên dưới là nhãn trạng thái, rồi chữ chạy trực tiếp. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
 
 ### Sửa
 - App không còn treo cứng (giao diện, phím tắt, đồng hồ) khi hệ thống âm thanh (coreaudiod) phản hồi chậm hoặc kẹt lúc bắt đầu ghi âm — thường gặp khi có micro iPhone (Continuity) hoặc thiết bị âm thanh vừa đổi. Việc mở micro giờ chạy trên hàng đợi nền với hạn chót 3 giây; quá hạn thì báo lỗi "micro hoặc âm thanh hệ thống không phản hồi" thay vì đứng im. Áp dụng cả cho ghi âm chính và sheet Dạy từ.

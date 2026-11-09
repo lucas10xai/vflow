@@ -31,24 +31,23 @@ final class OverlayModel: ObservableObject {
 
     // MARK: Dynamic Island
 
-    var islandLabel: String? { OverlayText.islandBody(state) }
+    var islandLabel: String { OverlayText.present(state).text }
     var islandPreview: String? { showsLivePreview ? livePreviewText.map { LivePreviewDisplay.capToTail($0) } : nil }
-    var islandShowsMeter: Bool { OverlayText.present(state).showsLevel }
 
-    /// Kích thước đã đo của nhãn và chữ chạy trực tiếp (`nil` = không có).
+    /// Kích thước đã đo của nhãn và chữ chạy trực tiếp.
     var islandMeasure: IslandMeasure.Result {
-        IslandMeasure.measure(label: islandLabel, preview: islandPreview, showsMeter: islandShowsMeter, size: size)
+        IslandMeasure.measure(label: islandLabel, preview: islandPreview, size: size)
     }
 
     var islandMetrics: IslandLayout.Metrics {
         let m = islandMeasure
         return IslandLayout.metrics(notch: notch,
-                                    label: m.label.map { .init(width: $0.width, height: $0.height) },
+                                    label: .init(width: m.label.width, height: m.label.height),
                                     preview: m.preview.map { .init(width: $0.width, height: $0.height) },
-                                    showsMeter: islandShowsMeter, maxWidth: size.maxContainerWidth)
+                                    maxWidth: size.maxContainerWidth)
     }
 
-    /// Khung panel cố định chứa viên thuốc ở cỡ lớn nhất (+ lề bóng) — xem `IslandLayout.canvasSize`.
+    /// Khung panel cố định chứa hình ở cỡ lớn nhất (+ lề bóng) — xem `IslandLayout.canvasSize`.
     var islandCanvas: CGSize {
         let c = IslandLayout.canvasSize(notch: notch, maxWidth: size.maxContainerWidth,
                                         previewLines: size.livePreviewLineCount)
@@ -64,7 +63,7 @@ enum IslandMeasure {
     static let previewFont = NSFont.systemFont(ofSize: 12)
 
     struct Result: Equatable {
-        var label: CGSize?
+        var label: CGSize
         var preview: CGSize?
     }
 
@@ -80,12 +79,12 @@ enum IslandMeasure {
         return CGSize(width: width, height: min(ceil(rect.height), lineHeight * Double(maxLines)))
     }
 
-    static func measure(label: String?, preview: String?, showsMeter: Bool, size: OverlaySize) -> Result {
-        let labelWidth = IslandLayout.labelMaxWidth(showsMeter: showsMeter, maxWidth: size.maxContainerWidth)
-        let previewWidth = min(size.maxPreviewWidth, size.maxContainerWidth - 2 * IslandLayout.horizontalPadding)
+    static func measure(label: String, preview: String?, size: OverlaySize) -> Result {
+        let maxWidth = IslandLayout.textMaxWidth(maxWidth: size.maxContainerWidth)
         return Result(
-            label: label.map { text($0, font: labelFont, maxWidth: labelWidth, maxLines: 2) },
-            preview: preview.map { text($0, font: previewFont, maxWidth: previewWidth, maxLines: size.livePreviewLineCount) })
+            label: text(label, font: labelFont, maxWidth: maxWidth, maxLines: 2),
+            preview: preview.map { text($0, font: previewFont, maxWidth: min(size.maxPreviewWidth, maxWidth),
+                                        maxLines: size.livePreviewLineCount) })
     }
 }
 
@@ -97,85 +96,6 @@ struct OverlayRootView: View {
             IslandView(model: model)
         } else {
             OverlayView(model: model)
-        }
-    }
-}
-
-/// HUD "Dynamic Island": viên thuốc đen lơ lửng dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại
-/// khi xong. Một hàng [biểu tượng] [nhãn nếu có] [sóng âm nếu đang nghe]; chữ chạy trực tiếp ở dưới.
-struct IslandView: View {
-    @ObservedObject var model: OverlayModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let m = model.islandMetrics
-        let p = OverlayText.present(model.state)
-        let open = model.presented
-        let canvas = model.islandCanvas
-        let shape = RoundedRectangle(cornerRadius: open ? m.cornerRadius : IslandLayout.collapsedHeight / 2, style: .continuous)
-        ZStack(alignment: .top) {
-            shape.fill(Color.black)
-            content(m, p)
-                .frame(width: m.width, height: m.height)
-                .opacity(open ? 1 : 0)
-                .animation(.easeOut(duration: open ? 0.2 : 0.08).delay(open && !reduceMotion ? 0.08 : 0), value: open)
-        }
-        .frame(width: open ? m.width : IslandLayout.collapsedWidth,
-               height: open ? m.height : IslandLayout.collapsedHeight, alignment: .top)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(open ? 0.1 : 0), lineWidth: 0.5))
-        .shadow(color: .black.opacity(open ? 0.28 : 0), radius: 14, y: 6)
-        .offset(y: open ? m.topOffset : m.collapsedTopOffset)
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.74), value: open)
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: m)
-        // Thu lại: máy có notch thì viên thuốc chìm vào notch (đen trên đen) nên không cần mờ; Giảm chuyển
-        // động hoặc máy không notch thì mờ dần thay vì trượt.
-        .opacity(open || (model.notch != nil && !reduceMotion) ? 1 : 0)
-        .animation(.easeOut(duration: 0.15), value: open)
-        .frame(width: canvas.width, height: canvas.height, alignment: .top)
-        .environment(\.colorScheme, .dark) // luôn đen như notch phần cứng, bất kể Sáng/Tối của hệ thống
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(p.accessibilityLabel)
-    }
-
-    private func content(_ m: IslandLayout.Metrics, _ p: OverlayPresentation) -> some View {
-        let measure = model.islandMeasure
-        return VStack(spacing: IslandLayout.bodySpacing) {
-            HStack(spacing: IslandLayout.itemSpacing) {
-                leading(p).frame(width: IslandLayout.iconSize, height: IslandLayout.iconSize)
-                if let label = model.islandLabel, let size = measure.label {
-                    Text(label)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .frame(width: size.width, height: size.height, alignment: .leading)
-                }
-                if p.showsLevel {
-                    LevelMeter(level: model.level, animated: !reduceMotion, tint: .white, barWidth: 2.5, spacing: 2.5,
-                               maxHeight: IslandLayout.meterHeight)
-                }
-            }
-            if let preview = model.islandPreview, let size = measure.preview {
-                Text(preview)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(model.size.livePreviewLineCount)
-                    .truncationMode(.head)
-                    .frame(width: size.width, height: size.height, alignment: .topLeading)
-                    .accessibilityHidden(true) // chữ tạm — VoiceOver không cần đọc liên tục khi đang gõ
-            }
-        }
-    }
-
-    @ViewBuilder private func leading(_ p: OverlayPresentation) -> some View {
-        if p.showsSpinner {
-            ProgressView().controlSize(.small)
-        } else {
-            Image(systemName: p.symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(p.isError ? Color.red : Color.white)
         }
     }
 }

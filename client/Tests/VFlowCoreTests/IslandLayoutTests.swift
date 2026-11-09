@@ -61,93 +61,55 @@ import Testing
     // MARK: kích thước hình
 
     let notch = IslandLayout.Notch(width: 200, height: 38)
+    let oneLine = IslandLayout.Body(width: 80, height: 17)
 
-    @Test func listeningPillIsIconPlusMeterAndSingleLineIsAFullCapsule() {
-        let m = IslandLayout.metrics(notch: notch, label: nil, preview: nil, showsMeter: true, maxWidth: 460)
-        #expect(m.width == 2 * IslandLayout.horizontalPadding + IslandLayout.iconSize + IslandLayout.itemSpacing + IslandLayout.meterWidth)
-        #expect(m.height == IslandLayout.pillHeight)
-        #expect(m.cornerRadius == IslandLayout.pillHeight / 2, "một dòng ⇒ tròn đầu")
-        #expect(m.hasLabel == false)
+    @Test func glowZoneSitsRightBelowTheNotchAndLabelBelowTheGlow() {
+        let m = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
+        #expect(m.topInset == 38)
+        #expect(m.height == 38 + IslandLayout.glowHeight + 17 + IslandLayout.bottomPadding)
+        #expect(m.width == IslandLayout.minWidth, "nhãn ngắn không làm hình hẹp hơn minWidth")
     }
 
-    @Test func pillFloatsBelowTheNotchAndCollapsesIntoIt() {
-        let m = IslandLayout.metrics(notch: notch, label: nil, preview: nil, showsMeter: true, maxWidth: 460)
-        #expect(m.topOffset == 38 + IslandLayout.topGap, "lơ lửng dưới đáy notch")
-        #expect(m.collapsedTopOffset + IslandLayout.collapsedHeight == 38, "thu lại nằm gọn trong notch")
+    @Test func collapsedStateIsExactlyTheNotchSoItSinksIntoTheHardware() {
+        let m = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
+        #expect(m.collapsedWidth == 200 && m.collapsedHeight == 38)
+        let none = IslandLayout.metrics(notch: nil, label: oneLine, preview: nil, maxWidth: 460)
+        #expect(none.topInset == 0 && none.collapsedHeight == 0, "máy không notch: mọc từ mép trên, không có phần notch")
     }
 
-    @Test func iconOnlyPillNeverShrinksBelowMinWidth() {
-        let m = IslandLayout.metrics(notch: notch, label: nil, preview: nil, showsMeter: false, maxWidth: 460)
-        #expect(m.width == IslandLayout.minWidth)
+    @Test func longLabelWidensThePillAndPreviewAddsHeightWithSpacing() {
+        let wide = IslandLayout.metrics(notch: notch, label: .init(width: 380, height: 17), preview: nil, maxWidth: 460)
+        #expect(wide.width == 380 + 2 * IslandLayout.horizontalPadding + 2 * IslandLayout.flare)
+        let base = IslandLayout.metrics(notch: notch, label: oneLine, preview: nil, maxWidth: 460)
+        let withPreview = IslandLayout.metrics(notch: notch, label: oneLine, preview: .init(width: 300, height: 30), maxWidth: 460)
+        #expect(withPreview.height == base.height + IslandLayout.bodySpacing + 30)
     }
 
-    @Test func labelWidensThePillAndMultiLineLabelBecomesARoundedBlock() {
-        let one = IslandLayout.metrics(notch: notch, label: .init(width: 120, height: 17), preview: nil, showsMeter: true, maxWidth: 460)
-        let two = IslandLayout.metrics(notch: notch, label: .init(width: 120, height: 34), preview: nil, showsMeter: true, maxWidth: 460)
-        #expect(one.width == 2 * IslandLayout.horizontalPadding + IslandLayout.iconSize + IslandLayout.itemSpacing + 120
-                + IslandLayout.itemSpacing + IslandLayout.meterWidth)
-        #expect(one.height == IslandLayout.pillHeight && one.cornerRadius == IslandLayout.pillHeight / 2)
-        #expect(two.height == 34 + 2 * IslandLayout.verticalPadding)
-        #expect(two.cornerRadius == IslandLayout.maxCornerRadius, "nhiều dòng ⇒ khối bo góc, không tròn đầu")
-    }
-
-    @Test func previewGoesBelowTheRowAndCanWidenThePill() {
-        let base = IslandLayout.metrics(notch: notch, label: nil, preview: nil, showsMeter: true, maxWidth: 460)
-        let m = IslandLayout.metrics(notch: notch, label: nil, preview: .init(width: 300, height: 30), showsMeter: true, maxWidth: 460)
-        #expect(m.height == IslandLayout.iconSize + IslandLayout.bodySpacing + 30 + 2 * IslandLayout.verticalPadding)
-        #expect(m.height > base.height)
-        #expect(m.width == 300 + 2 * IslandLayout.horizontalPadding)
-        #expect(m.cornerRadius == IslandLayout.maxCornerRadius)
-    }
-
-    @Test func widthIsCappedAtMaxWidthButNeverBelowTheRow() {
-        let capped = IslandLayout.metrics(notch: notch, label: nil, preview: .init(width: 900, height: 30), showsMeter: true, maxWidth: 460)
+    @Test func widthIsCappedAtMaxWidthButNeverBelowMinWidth() {
+        let capped = IslandLayout.metrics(notch: notch, label: oneLine, preview: .init(width: 900, height: 30), maxWidth: 460)
         #expect(capped.width == 460)
-        let row = IslandLayout.metrics(notch: notch, label: nil, preview: nil, showsMeter: true, maxWidth: 460).width
-        let tiny = IslandLayout.metrics(notch: notch, label: nil, preview: .init(width: 900, height: 30), showsMeter: true, maxWidth: 10)
-        #expect(tiny.width == row, "trần quá nhỏ không được ép viên hẹp hơn hàng gọn")
+        let tiny = IslandLayout.metrics(notch: notch, label: oneLine, preview: .init(width: 900, height: 30), maxWidth: 10)
+        #expect(tiny.width == IslandLayout.minWidth)
     }
 
-    @Test func labelMaxWidthLeavesRoomForIconAndMeter() {
-        let with = IslandLayout.labelMaxWidth(showsMeter: true, maxWidth: 460)
-        let without = IslandLayout.labelMaxWidth(showsMeter: false, maxWidth: 460)
-        #expect(without - with == IslandLayout.itemSpacing + IslandLayout.meterWidth)
-        #expect(IslandLayout.labelMaxWidth(showsMeter: true, maxWidth: 10) == 0)
+    @Test func textMaxWidthLeavesRoomForPaddingAndFlare() {
+        #expect(IslandLayout.textMaxWidth(maxWidth: 460) == 460 - 2 * IslandLayout.horizontalPadding - 2 * IslandLayout.flare)
+        #expect(IslandLayout.textMaxWidth(maxWidth: 10) == 0)
     }
 
-    @Test func machineWithoutNotchHangsAtTopGapUnderTheMenuBar() {
-        let m = IslandLayout.metrics(notch: nil, label: nil, preview: nil, showsMeter: true, maxWidth: 460)
-        #expect(m.topOffset == IslandLayout.topGap)
-    }
-
-    @Test func canvasAlwaysFitsTheTallestPossiblePillForEverySizeWithAndWithoutNotch() {
+    @Test func canvasAlwaysFitsTheTallestPossibleIslandForEverySizeWithAndWithoutNotch() {
         for n in [notch, nil] {
             for s in OverlaySize.allCases {
-                let label = IslandLayout.Body(width: IslandLayout.labelMaxWidth(showsMeter: true, maxWidth: s.maxContainerWidth),
-                                              height: 2 * IslandLayout.textLineHeight)
-                let preview = IslandLayout.Body(width: s.maxPreviewWidth,
-                                                height: Double(s.livePreviewLineCount) * IslandLayout.previewLineHeight)
-                let m = IslandLayout.metrics(notch: n, label: label, preview: s.livePreviewLineCount > 0 ? preview : nil,
-                                             showsMeter: true, maxWidth: s.maxContainerWidth)
-                let c = IslandLayout.canvasSize(notch: n, maxWidth: s.maxContainerWidth, previewLines: s.livePreviewLineCount)
+                let lines = s.livePreviewLineCount
+                let text = IslandLayout.textMaxWidth(maxWidth: s.maxContainerWidth)
+                let m = IslandLayout.metrics(
+                    notch: n, label: .init(width: text, height: 2 * IslandLayout.textLineHeight),
+                    preview: lines > 0 ? .init(width: text, height: Double(lines) * IslandLayout.previewLineHeight) : nil,
+                    maxWidth: s.maxContainerWidth)
+                let c = IslandLayout.canvasSize(notch: n, maxWidth: s.maxContainerWidth, previewLines: lines)
                 #expect(c.width >= m.width + 2 * IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
-                #expect(c.height >= m.topOffset + m.height + IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
+                #expect(c.height >= m.height + IslandLayout.shadowMargin - 0.001, "cỡ \(s)")
             }
         }
-    }
-    // MARK: nhãn thân
-
-    @Test func plainListeningProcessingAndDoneHaveNoBodySoTheShapeDoesNotPulsePerDictation() {
-        #expect(OverlayText.islandBody(.listening(level: 0)) == nil)
-        #expect(OverlayText.islandBody(.transcribing) == nil)
-        #expect(OverlayText.islandBody(.done) == nil)
-    }
-
-    @Test func modesNoticesAndErrorsCarryTheirTextInTheBody() {
-        #expect(OverlayText.islandBody(.listeningLocked(level: 0)) == OverlayText.present(.listeningLocked(level: 0)).text)
-        #expect(OverlayText.islandBody(.listeningCommand(level: 0)) != nil)
-        #expect(OverlayText.islandBody(.listeningTranslate(target: "Tiếng Anh", level: 0)) == "Dịch → Tiếng Anh")
-        #expect(OverlayText.islandBody(.notice("Đã huỷ")) == "Đã huỷ")
-        #expect(OverlayText.islandBody(.error("x"))?.hasPrefix("Lỗi:") == true)
     }
 }
