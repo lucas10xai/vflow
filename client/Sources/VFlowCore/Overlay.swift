@@ -72,15 +72,16 @@ public enum OverlayText {
         }
     }
 
-    /// Nhãn hiện ở THÂN dưới notch của "Dynamic Island"; `nil` = chỉ hàng notch (biểu tượng + sóng âm).
-    /// Đang nghe thường, đang xử lý và xong KHÔNG có nhãn — biểu tượng/vòng xoay/sóng âm đã đủ, và hình không
-    /// phình ra rồi co lại ở mỗi lượt đọc; chế độ khoá/lệnh/dịch và thông báo/lỗi cần chữ nên có nhãn.
+    /// Nhãn chữ trong viên thuốc "Dynamic Island"; `nil` = chỉ biểu tượng (+ sóng âm khi đang nghe).
+    /// Đang nghe thường, đang xử lý và xong KHÔNG có nhãn — biểu tượng/vòng xoay/sóng âm đã đủ, và viên thuốc
+    /// không đổi cỡ ở mỗi lượt đọc; chế độ khoá/lệnh/dịch và thông báo/lỗi cần chữ nên có nhãn.
     public static func islandBody(_ s: OverlayState) -> String? {
         switch s {
         case .listening, .transcribing, .done: nil
         default: present(s).text
         }
     }
+
     public static let cancelled = "Đã huỷ"
     public static let heardNothing = "Không nghe thấy gì"
 }

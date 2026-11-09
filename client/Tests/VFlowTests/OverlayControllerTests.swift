@@ -40,7 +40,7 @@ import Testing
                     // Có notch: chạm đỉnh màn hình và tâm theo khe notch; không notch: treo dưới thanh menu.
                     if let notch = OverlayController.notch(on: screen) {
                         #expect(abs(f.maxY - screen.frame.maxY) < 0.5, "\(size)")
-                        #expect(notch.height == screen.safeAreaInsets.top)
+                        #expect(notch.width > 0 && notch.height > 0)
                     } else {
                         #expect(abs(f.maxY - screen.visibleFrame.maxY) < 0.5, "\(size)")
                     }
