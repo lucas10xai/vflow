@@ -157,7 +157,7 @@ struct IslandView: View {
         }
         .frame(width: open ? m.width : m.collapsedWidth, height: open ? m.height : m.collapsedHeight, alignment: .top)
         .clipShape(shape)
-        .shadow(color: .black.opacity(open ? 0.35 : 0), radius: 12, y: 5)
+        .shadow(color: .black.opacity(open ? 0.28 : 0), radius: 14, y: 6)
         .frame(width: canvas.width, height: canvas.height, alignment: .top)
         .environment(\.colorScheme, .dark) // hình luôn đen như notch phần cứng, bất kể Sáng/Tối của hệ thống
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.74), value: open)
@@ -186,7 +186,8 @@ struct IslandView: View {
             ProgressView().controlSize(.small)
         } else {
             Image(systemName: p.symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(tint(p))
         }
     }
@@ -194,16 +195,14 @@ struct IslandView: View {
     /// Luôn chiếm đủ bề rộng cánh (kể cả khi không có sóng âm) để hai cánh đối xứng quanh notch ở mọi trạng thái.
     private func trailing(_ p: OverlayPresentation) -> some View {
         ZStack {
-            if p.showsLevel { LevelMeter(level: model.level, animated: !reduceMotion) }
+            if p.showsLevel {
+                LevelMeter(level: model.level, animated: !reduceMotion, tint: .white, barWidth: 2.5, spacing: 2.5, maxHeight: 14)
+            }
         }
     }
 
-    private func tint(_ p: OverlayPresentation) -> Color {
-        if p.isError { return .red }
-        if p.showsLevel { return .orange }
-        if case .done = model.state { return .green }
-        return .white
-    }
+    /// Trắng đơn sắc như Dynamic Island của Apple; chỉ lỗi giữ đỏ (ngữ nghĩa, không trang trí).
+    private func tint(_ p: OverlayPresentation) -> Color { p.isError ? .red : .white }
 
     private func bodyView(_ b: IslandMeasure.Result) -> some View {
         VStack(spacing: IslandLayout.bodySpacing) {
@@ -218,7 +217,7 @@ struct IslandView: View {
             if let preview = model.islandPreview {
                 Text(preview)
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.white.opacity(0.55))
                     .multilineTextAlignment(.leading)
                     .lineLimit(model.size.livePreviewLineCount)
                     .truncationMode(.head)
@@ -301,15 +300,18 @@ struct OverlayView: View {
 struct LevelMeter: View {
     let level: Float
     let animated: Bool
-    private let maxHeight: CGFloat = 16
+    var tint: Color = .orange
+    var barWidth: CGFloat = 3
+    var spacing: CGFloat = 2
+    var maxHeight: CGFloat = 16
 
     var body: some View {
-        HStack(alignment: .center, spacing: 2) {
+        HStack(alignment: .center, spacing: spacing) {
             ForEach(0..<WaveformMeter.defaultBarCount, id: \.self) { i in
                 let heightRatio = WaveformMeter.barHeight(level: level, barIndex: i, barCount: WaveformMeter.defaultBarCount)
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(Color.orange)
-                    .frame(width: 3, height: maxHeight * heightRatio)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: barWidth, height: max(barWidth, maxHeight * heightRatio))
             }
         }
         .frame(height: maxHeight)
