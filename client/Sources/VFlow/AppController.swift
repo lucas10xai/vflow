@@ -139,6 +139,72 @@ final class AppController: NSObject {
     func resetHotkeysToDefault() {
         hotkeyConfig = .defaultConfig
         reinsertChord = .reinsertDefault
+        screenshotChord = ScreenshotChordPreset.defaultChord
+        screenshotEnabled = true
+    }
+
+    // MARK: chụp màn hình (Cài đặt › Phím tắt; xem `ScreenshotController`)
+
+    private let screenshot = ScreenshotController()
+
+    /// Phím tắt chụp màn hình bật/tắt (mặc định BẬT).
+    var screenshotEnabled: Bool {
+        get { defaults.object(forKey: "screenshotEnabled") as? Bool ?? true }
+        set {
+            defaults.set(newValue, forKey: "screenshotEnabled")
+            hotkeys.screenshotChord = newValue ? screenshotChord : nil
+        }
+    }
+
+    /// Tổ hợp chụp màn hình (mặc định ⌃⌘A).
+    var screenshotChord: HotkeyChord {
+        get {
+            guard let data = defaults.data(forKey: "hotkeyScreenshotChord"),
+                  let chord = try? JSONDecoder().decode(HotkeyChord.self, from: data) else { return ScreenshotChordPreset.defaultChord }
+            return chord
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "hotkeyScreenshotChord") }
+            if screenshotEnabled { hotkeys.screenshotChord = newValue }
+        }
+    }
+
+    /// Bắt đầu chụp màn hình (menu thanh trạng thái/Dock/Cài đặt hoặc phím tắt). `afterDelay`: đợi menu vừa chọn đóng
+    /// hẳn trước khi chụp để menu không lọt vào ảnh. Bỏ qua khi đang ghi âm/dịch hoặc đã có một lượt chụp.
+    func startScreenshot(afterDelay: TimeInterval = 0) {
+        guard machine.phase == .idle, !screenshot.isActive else { return }
+        guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
+        let begin = { [weak self] in
+            guard let self else { return }
+            self.screenshot.begin { [weak self] outcome in self?.screenshotFinished(outcome) }
+        }
+        if afterDelay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + afterDelay) { MainActor.assumeIsolated { begin() } } } else { begin() }
+    }
+
+    /// Lần đầu: hộp thoại hệ thống (tự thêm vflow vào danh sách Ghi màn hình). Các lần sau (hệ thống không hỏi lại):
+    /// hướng dẫn bật trong Cài đặt hệ thống.
+    private func handleMissingScreenCapturePermission() {
+        guard PermissionKind.promptsEnabled else { return }
+        if !defaults.bool(forKey: "screenCapturePermissionAsked") {
+            defaults.set(true, forKey: "screenCapturePermissionAsked")
+            ScreenshotCapture.requestPermission()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "vflow cần quyền Ghi màn hình để chụp ảnh"
+        alert.informativeText = "Bật vflow trong Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Ghi màn hình, rồi thoát hẳn và mở lại vflow. Ảnh chụp chỉ nằm trong máy, không gửi đi đâu."
+        alert.addButton(withTitle: "Mở Cài đặt")
+        alert.addButton(withTitle: "Để sau")
+        if alert.runModal() == .alertFirstButtonReturn { ScreenshotCapture.openSettings() }
+    }
+
+    private func screenshotFinished(_ outcome: ScreenshotOutcome) {
+        switch outcome {
+        case .copied: overlay.show(.notice("Đã sao chép ảnh chụp"))
+        case .saved: overlay.show(.notice("Đã lưu ảnh chụp"))
+        case .cancelled: break
+        case .failed(let message): overlay.show(.error(message))
+        }
     }
 
     // MARK: micro (Cài đặt › Chung, xem contract mục 7a)
@@ -336,6 +402,8 @@ final class AppController: NSObject {
         hotkeys.isIdle = { [weak self] in self?.machine.phase == .idle }
         hotkeys.keyConfig = hotkeyConfig
         hotkeys.reinsertChord = reinsertChord
+        hotkeys.onScreenshotChord = { [weak self] in self?.startScreenshot() }
+        hotkeys.screenshotChord = screenshotEnabled ? screenshotChord : nil
 
         if AudioRecorder.permission() == .notDetermined { PermissionKind.microphone.request() }
         startHotkeys()

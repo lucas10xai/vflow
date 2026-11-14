@@ -24,6 +24,8 @@ struct VoiceSettingsTab: View {
     @State private var holdKey: HoldModifierKey = .leftOption
     @State private var commandKey: HoldModifierKey = .leftControl
     @State private var reinsertPreset: ReinsertChordPreset = .optionCommandV
+    @State private var screenshotEnabled = true
+    @State private var screenshotPreset: ScreenshotChordPreset = .controlCommandA
     @State private var saveError: String?
 
     var body: some View {
@@ -181,6 +183,8 @@ struct VoiceSettingsTab: View {
         holdKey = cfg.holdKey
         commandKey = cfg.commandKey
         reinsertPreset = ReinsertChordPreset.matching(controller.reinsertChord) ?? .optionCommandV
+        screenshotEnabled = controller.screenshotEnabled
+        screenshotPreset = ScreenshotChordPreset.matching(controller.screenshotChord) ?? ScreenshotChordPreset.defaultPreset
     }
 
     private func saveHotkeys() {
@@ -214,6 +218,21 @@ struct VoiceSettingsTab: View {
                 ForEach(ReinsertChordPreset.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .onChange(of: reinsertPreset) { _, v in controller.reinsertChord = v.chord }
+        }
+        Section("Chụp màn hình") {
+            Toggle("Bật phím tắt chụp màn hình", isOn: $screenshotEnabled)
+                .onChange(of: screenshotEnabled) { _, v in controller.screenshotEnabled = v }
+            Picker("Tổ hợp phím", selection: $screenshotPreset) {
+                ForEach(ScreenshotChordPreset.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(!screenshotEnabled)
+            .onChange(of: screenshotPreset) { _, v in controller.screenshotChord = v.chord }
+            Button("Chụp ngay") { controller.startScreenshot(afterDelay: 0.5) }
+            Text("Kéo để chọn vùng, bấm để chọn cả cửa sổ, rồi vẽ chú thích (khung, mũi tên, chữ, làm mờ…) và Sao chép hoặc Lưu. Cần quyền Ghi màn hình; ảnh chỉ nằm trong máy.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Section {
             Button("Đặt lại phím tắt về mặc định") {
                 controller.resetHotkeysToDefault()
                 loadHotkeys()

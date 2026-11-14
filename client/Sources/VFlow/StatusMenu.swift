@@ -84,6 +84,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(action("Mở cửa sổ vflow", symbol: "macwindow") { [weak controller] in controller?.openStatusWindow() })
         menu.addItem(action("Chèn lại câu vừa rồi", symbol: "arrow.uturn.backward") { [weak controller] in controller?.reinsertLastSentence() })
+        menu.addItem(action("Chụp màn hình", symbol: "camera.viewfinder") { [weak controller] in controller?.startScreenshot(afterDelay: 0.3) })
 
         let missing = model.missingPermissions
         if !missing.isEmpty || !model.hotkeysActive {

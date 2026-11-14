@@ -4,6 +4,10 @@
 
 ## [Chưa phát hành]
 
+### Thêm
+- **Chụp màn hình kiểu Zalo:** phím tắt **⌃⌘A** (đổi/tắt ở Cài đặt › Phím tắt) hoặc menu "Chụp màn hình". Kéo để chọn vùng, hoặc bấm để chọn cả cửa sổ đang rê qua; kéo tay nắm/dời vùng; vẽ chú thích (hình chữ nhật, elip, mũi tên, bút, chữ gõ được tiếng Việt, làm mờ/mosaic; 6 màu, 3 độ dày; giữ ⇧ để vuông/tròn/mũi tên 45°; ⌘Z hoàn tác); **Sao chép** (Enter) hoặc **Lưu…** (⌘S, PNG); Esc để huỷ. Ảnh xuất ra giữ độ phân giải Retina gốc. Hỗ trợ nhiều màn hình.
+- Tính năng này cần thêm quyền **Ghi màn hình** (chỉ khi bạn dùng; không thuộc 3 quyền bắt buộc, không đổi tờ Chào mừng): vflow xin lần đầu bạn chụp, sau đó bật ở Cài đặt hệ thống rồi **thoát hẳn và mở lại** vflow. Ảnh chỉ nằm trong máy: không gửi đi đâu, chỉ ghi ra đĩa khi bấm Lưu, chỉ lên clipboard khi bấm Sao chép.
+
 ### Đổi
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
 

@@ -11,6 +11,8 @@ final class HotkeyMonitor {
     /// Tổ hợp "Chèn lại câu vừa rồi" (mặc định ⌥⌘V) khớp trên một `keyDown` ⇒ gọi, độc lập hoàn
     /// toàn với máy trạng thái "giữ để nói" (xem `HotkeyChord`).
     var onReinsertChord: (() -> Void)?
+    /// Tổ hợp "Chụp màn hình" (mặc định ⌃⌘A) — cũng độc lập với máy trạng thái "giữ để nói".
+    var onScreenshotChord: (() -> Void)?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     /// Đổi cài đặt giữa lúc đang ghi KHÔNG được làm hỏng cử chỉ đang chạy — chỉ áp dụng ngay khi máy
@@ -18,6 +20,8 @@ final class HotkeyMonitor {
     private var keyConfigState = ActiveHotkeyConfig()
     var isIdle: (() -> Bool) = { true }
     var reinsertChord: HotkeyChord = .reinsertDefault
+    /// `nil` = phím tắt chụp màn hình đang TẮT (Cài đặt › Phím tắt).
+    var screenshotChord: HotkeyChord?
 
     var keyConfig: HotkeyKeyConfig {
         get { keyConfigState.desired }
@@ -59,6 +63,9 @@ final class HotkeyMonitor {
         keyConfigState.refresh(isIdle: isIdle())
         if type == .keyDown, reinsertChord.matches(keyCode: keyCode, flags: flags) {
             onReinsertChord?()
+        }
+        if type == .keyDown, let chord = screenshotChord, chord.matches(keyCode: keyCode, flags: flags) {
+            onScreenshotChord?()
         }
         let kind: KeyClassifier.EventKind
         switch type {

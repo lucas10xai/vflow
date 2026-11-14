@@ -98,7 +98,7 @@ Vào **Cài đặt hệ thống › Quyền riêng tư & Bảo mật** và bật
 | **Theo dõi đầu vào** (Input Monitoring) | Nghe phím ⌥ trái (giữ-để-nói) và Esc ở mọi ứng dụng. vflow chỉ *nghe*, không chặn hay sửa phím nào. |
 | **Trợ năng** (Accessibility) | Gửi lệnh dán ⌘V (và Return khi bạn nói "nhấn enter") vào ô đang gõ. |
 
-vflow **không** cần quyền Ghi màn hình.
+vflow **không** cần quyền Ghi màn hình để đọc chính tả. Quyền này chỉ cần nếu bạn dùng tính năng **Chụp màn hình** (tuỳ chọn): vflow xin lần đầu bạn chụp, rồi bạn bật **vflow** ở mục **Ghi màn hình** và mở lại app. Không dùng tính năng đó thì không cần cấp.
 
 ## Tự biên dịch
 

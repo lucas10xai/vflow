@@ -20,6 +20,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(64)
             }
         }
+        if args.contains("--demo-screenshot") {
+            // Lượt chụp GIẢ (ảnh tổng hợp) ghi ra PNG — KHÔNG chụp màn hình thật, KHÔNG hiện cửa sổ.
+            guard let oi = args.firstIndex(of: "--out"), args.count > oi + 1 else {
+                FileHandle.standardError.write(Data("dùng: --demo-screenshot --render-offscreen --out <tiền tố>\n".utf8))
+                exit(64)
+            }
+            OffscreenRender.enabled = true
+            ScreenshotDemo.run(outPrefix: args[oi + 1])
+            NSApp.terminate(nil)
+            return
+        }
         if args.contains("--demo-icon") {
             runIconDemo(args: args)
             return
@@ -135,6 +146,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "Cài đặt…", action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(settings)
+        let shot = NSMenuItem(title: "Chụp màn hình", action: #selector(AppDelegate.startScreenshot), keyEquivalent: "")
+        shot.target = self
+        appMenu.addItem(shot)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Ẩn vflow", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = NSMenuItem(title: "Ẩn ứng dụng khác", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -173,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { controller?.openSettingsWindow() }
+    @objc private func startScreenshot() { controller?.startScreenshot(afterDelay: 0.3) }
 
     /// Mở lại Chào mừng lần đầu từ menu Trợ giúp bất kể đã xem/đã cấp đủ quyền hay chưa.
     @objc private func openWelcome() { controller?.openWelcome() }
