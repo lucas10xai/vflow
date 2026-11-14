@@ -204,6 +204,8 @@ Phím tắt toàn cục **⌃⌘A** (mặc định; chọn ⌥⌘A hoặc ⌃⌥
 
 ### Bản mở rộng (che kín, OCR, ghim, chụp cuộn, lịch sử…)
 
+- **Mục trong cửa sổ chính:** thanh bên › Công cụ › **Chụp màn hình** (`ScreenshotView`, ⌘4; `--render-offscreen chupmanhinh --out x.png` để chụp ngoài màn hình): nút chụp/chụp lại/hẹn giờ, danh sách công cụ, quyền, ảnh gần đây. Bấm chụp từ đây ẩn cửa sổ chính và Cài đặt trước (`AppController.hideAppWindowsForCapture`) — sau khi chụp xong cửa sổ KHÔNG tự hiện lại (mở lại từ Dock/⌘-Tab).
+
 - **Che thông tin:** *Che kín* luôn là khối đen đặc (alpha 1); *mosaic* dùng ô 10/16/24 pt theo độ dày. **Gợi ý che** (nút khiên): Vision đọc chữ trên máy rồi `SensitiveDetector` (luật mẫu thuần, `VFlowCore/ScreenshotOCR.swift`) tìm email, số điện thoại, số dài ≥ 9 chữ số (thẻ/tài khoản), và giá trị đứng sau nhãn mật khẩu/OTP/mã/khoá API; thêm ô che theo từng chỗ trong một nhóm hoàn tác. Chỉ là GỢI Ý.
 - **Sao chép chữ:** Vision `VNRecognizeTextRequest` (`.accurate`, ngôn ngữ `vi-VT` + `en-US` nếu bản Vision hỗ trợ), trên luồng nền, đọc vùng chọn KHÔNG kèm chú thích. Kết quả vào clipboard + thẻ hiện chữ; phiên chụp vẫn mở.
 - **Dịch:** gửi CHỮ (không phải ảnh) tới `POST /v1/translate` với ngôn ngữ/mức trang trọng của chế độ Dịch (`translate_target`/`translate_formality`). Chỉ chạy khi bạn bấm nút và khi "Dịch" khả dụng (đám mây bật). Tắt đám mây ⇒ nút báo lý do, không gửi gì.

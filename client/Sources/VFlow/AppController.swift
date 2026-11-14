@@ -265,11 +265,13 @@ final class AppController: NSObject {
     }
 
     /// Bắt đầu chụp màn hình (menu thanh trạng thái/Dock/Cài đặt hoặc phím tắt). `afterDelay`: đợi menu vừa chọn đóng
-    /// hẳn trước khi chụp để menu không lọt vào ảnh. `repeatLast`: mở với VÙNG VỪA CHỤP đã chọn sẵn. Bỏ qua khi đang ghi
-    /// âm/dịch, đang đếm ngược, hoặc đã có một lượt chụp.
-    func startScreenshot(afterDelay: TimeInterval = 0, repeatLast: Bool = false) {
+    /// hẳn trước khi chụp để menu không lọt vào ảnh. `repeatLast`: mở với VÙNG VỪA CHỤP đã chọn sẵn. `hidingWindows`:
+    /// bấm từ cửa sổ vflow ⇒ ẩn cửa sổ chính/Cài đặt trước để chúng không lọt vào ảnh. Bỏ qua khi đang ghi âm/dịch,
+    /// đang đếm ngược, hoặc đã có một lượt chụp.
+    func startScreenshot(afterDelay: TimeInterval = 0, repeatLast: Bool = false, hidingWindows: Bool = false) {
         guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil else { return }
         guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
+        if hidingWindows { hideAppWindowsForCapture() }
         let begin = { [weak self] in
             guard let self else { return }
             self.screenshot.begin(preselectLastRegion: repeatLast) { [weak self] outcome in self?.screenshotFinished(outcome) }
@@ -278,13 +280,22 @@ final class AppController: NSObject {
     }
 
     /// "Chụp lại vùng vừa chụp": mở lớp phủ với vùng cũ đã chọn sẵn (Enter để sao chép ngay, hoặc chú thích tiếp).
-    func repeatLastScreenshot(afterDelay: TimeInterval = 0) { startScreenshot(afterDelay: afterDelay, repeatLast: true) }
+    func repeatLastScreenshot(afterDelay: TimeInterval = 0, hidingWindows: Bool = false) {
+        startScreenshot(afterDelay: afterDelay, repeatLast: true, hidingWindows: hidingWindows)
+    }
+
+    /// Cửa sổ chính và Cài đặt của vflow nằm trên màn hình nên sẽ lọt vào ảnh nếu bấm chụp từ chính chúng.
+    private func hideAppWindowsForCapture() {
+        statusWindow.window.orderOut(nil)
+        settingsWindow.window?.orderOut(nil)
+    }
 
     /// Chụp có hẹn giờ: đếm ngược trên HUD, thu HUD về hẳn rồi mới chụp (để HUD không lọt vào ảnh) — dùng để chụp menu,
     /// tooltip, trạng thái chỉ hiện khi rê chuột.
-    func startScreenshotCountdown(seconds: Int) {
+    func startScreenshotCountdown(seconds: Int, hidingWindows: Bool = false) {
         guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil, seconds > 0 else { return }
         guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
+        if hidingWindows { hideAppWindowsForCapture() }
         screenshotCountdown = Task { @MainActor [weak self] in
             for n in stride(from: seconds, to: 0, by: -1) {
                 self?.overlay.show(.notice("Chụp màn hình sau \(n) giây…"))

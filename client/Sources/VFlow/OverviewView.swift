@@ -231,7 +231,7 @@ private struct ShortcutsCard: View {
     }
 }
 
-private struct Keycap: View {
+struct Keycap: View {
     let symbol: String
     var body: some View {
         Text(symbol)

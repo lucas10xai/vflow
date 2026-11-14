@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if let tab = MainTab(flag: flag) {
                 c.openStatusWindow(tab: tab)
             } else {
-                FileHandle.standardError.write(Data("dùng: --open-tab tongquan|thongke|lichsu|tudien|snippet|caidat\n".utf8))
+                FileHandle.standardError.write(Data("dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|caidat\n".utf8))
                 exit(64)
             }
         }

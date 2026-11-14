@@ -250,6 +250,7 @@ struct MainWindowView: View {
         case .overview: OverviewView(model: model, controller: controller, onOpenStats: { viewModel.selectedTab = .stats })
         case .stats: StatsView(model: model, controller: controller)
         case .history: HistoryView(controller: controller)
+        case .screenshot: ScreenshotView(model: model, controller: controller)
         case .dictionary: DictionaryView(model: model, controller: controller, debugOpenEditor: viewModel.debugOpenDictionaryEditor)
         case .snippets: SnippetsView(model: model, controller: controller)
         }
