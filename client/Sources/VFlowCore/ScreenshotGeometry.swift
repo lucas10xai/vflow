@@ -239,3 +239,18 @@ public enum ScreenshotPixels {
         "\(Int((s.width * scale).rounded())) × \(Int((s.height * scale).rounded()))"
     }
 }
+
+// MARK: đổi hệ toạ độ
+
+public enum ScreenshotSpace {
+    /// Vùng cục bộ của màn hình (gốc TRÊN-trái, y xuống) → khung AppKit toàn cục (gốc DƯỚI-trái màn hình chính, y lên).
+    /// `displayFrame`: khung AppKit của màn hình đó. Dùng để đặt ảnh ghim đúng chỗ vùng vừa chọn.
+    public static func appKitRect(forLocal r: ShotRect, displayFrame f: ShotRect) -> ShotRect {
+        ShotRect(minX: f.minX + r.minX, minY: f.minY + (f.height - r.maxY), width: r.width, height: r.height)
+    }
+
+    /// Chiều ngược lại: khung AppKit toàn cục → vùng cục bộ của màn hình có khung `displayFrame`.
+    public static func localRect(forAppKit r: ShotRect, displayFrame f: ShotRect) -> ShotRect {
+        ShotRect(minX: r.minX - f.minX, minY: f.height - (r.maxY - f.minY), width: r.width, height: r.height)
+    }
+}

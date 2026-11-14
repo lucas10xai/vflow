@@ -13,6 +13,8 @@ final class HotkeyMonitor {
     var onReinsertChord: (() -> Void)?
     /// Tổ hợp "Chụp màn hình" (mặc định ⌃⌘A) — cũng độc lập với máy trạng thái "giữ để nói".
     var onScreenshotChord: (() -> Void)?
+    /// Tổ hợp "Chụp lại vùng vừa chụp" (mặc định ⌃⌘R).
+    var onScreenshotRepeatChord: (() -> Void)?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     /// Đổi cài đặt giữa lúc đang ghi KHÔNG được làm hỏng cử chỉ đang chạy — chỉ áp dụng ngay khi máy
@@ -22,6 +24,7 @@ final class HotkeyMonitor {
     var reinsertChord: HotkeyChord = .reinsertDefault
     /// `nil` = phím tắt chụp màn hình đang TẮT (Cài đặt › Phím tắt).
     var screenshotChord: HotkeyChord?
+    var screenshotRepeatChord: HotkeyChord?
 
     var keyConfig: HotkeyKeyConfig {
         get { keyConfigState.desired }
@@ -66,6 +69,9 @@ final class HotkeyMonitor {
         }
         if type == .keyDown, let chord = screenshotChord, chord.matches(keyCode: keyCode, flags: flags) {
             onScreenshotChord?()
+        }
+        if type == .keyDown, let chord = screenshotRepeatChord, chord.matches(keyCode: keyCode, flags: flags) {
+            onScreenshotRepeatChord?()
         }
         let kind: KeyClassifier.EventKind
         switch type {

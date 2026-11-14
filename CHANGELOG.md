@@ -7,6 +7,18 @@
 ### Thêm
 - **Chụp màn hình kiểu Zalo:** phím tắt **⌃⌘A** (đổi/tắt ở Cài đặt › Phím tắt) hoặc menu "Chụp màn hình". Kéo để chọn vùng, hoặc bấm để chọn cả cửa sổ đang rê qua; kéo tay nắm/dời vùng; vẽ chú thích (hình chữ nhật, elip, mũi tên, bút, chữ gõ được tiếng Việt, làm mờ/mosaic; 6 màu, 3 độ dày; giữ ⇧ để vuông/tròn/mũi tên 45°; ⌘Z hoàn tác); **Sao chép** (Enter) hoặc **Lưu…** (⌘S, PNG); Esc để huỷ. Ảnh xuất ra giữ độ phân giải Retina gốc. Hỗ trợ nhiều màn hình.
 - Tính năng này cần thêm quyền **Ghi màn hình** (chỉ khi bạn dùng; không thuộc 3 quyền bắt buộc, không đổi tờ Chào mừng): vflow xin lần đầu bạn chụp, sau đó bật ở Cài đặt hệ thống rồi **thoát hẳn và mở lại** vflow. Ảnh chỉ nằm trong máy: không gửi đi đâu, chỉ ghi ra đĩa khi bấm Lưu, chỉ lên clipboard khi bấm Sao chép.
+- **Chụp màn hình — bản mở rộng:**
+  - **Chú thích mới:** *Che kín* (khối đen đặc, che hẳn nội dung), mosaic ô lớn hơn (10/16/24 pt, khó khôi phục chữ), *đánh số bước* ①②③ (tự tăng, tính lại khi hoàn tác), *bút dạ* (nửa trong suốt, chữ bên dưới vẫn đọc được), *mũi tên cong*.
+  - **Sao chép chữ (OCR):** đọc chữ trong vùng chọn bằng Vision, chạy hoàn toàn trên máy (ưu tiên tiếng Việt + tiếng Anh), chép vào clipboard và hiện thẻ kết quả.
+  - **Gợi ý che:** tự tìm thông tin nhạy cảm trong vùng chọn (email, số điện thoại, số thẻ/tài khoản dài, mật khẩu/OTP/khoá API) và thêm các ô che kín trong MỘT nhóm hoàn tác (⌘Z gỡ cả nhóm). Là gợi ý — vẫn phải tự xem lại trước khi gửi ảnh đi.
+  - **Dịch chữ trong ảnh:** gửi CHỮ đã nhận dạng (không gửi ảnh) tới chế độ Dịch hiện có; chỉ khi bạn bấm nút và chỉ khi đã bật "Dịch" (đám mây) ở Cài đặt › Nâng cao.
+  - **Ghim ảnh lên màn hình:** cửa sổ nổi đúng chỗ vùng vừa chọn, kéo được, cuộn/chụm để phóng-thu, đổi độ trong suốt, nhấp đúp hoặc Esc để đóng; tối đa 20 ảnh; menu có "Đóng tất cả ảnh ghim".
+  - **Chụp lại vùng vừa chụp** (⌃⌘R, đổi ở Cài đặt › Phím tắt) và **chụp hẹn giờ** 3/5/10 giây (menu thanh trạng thái; HUD được thu về trước khi chụp để không lọt vào ảnh).
+  - **Kính lúp + lấy mã màu:** con trỏ có đường kẻ ngang/dọc tự vẽ (ứng dụng không hoạt động thì hệ thống bỏ qua lệnh đổi con trỏ), kính lúp phóng pixel và hiện mã `#RRGGBB`; phím **C** chép mã màu.
+  - **Kéo ảnh ra khỏi thanh công cụ** thả vào Zalo/Mail/Finder/trình duyệt (PNG; tệp tạm 0600 trong thư mục 0700, xoá khi xong và khi khởi động).
+  - **Chụp cuộn:** đóng lớp phủ, vflow tự cuộn xuống từng bước, chụp và ghép thành MỘT ảnh dài rồi sao chép; Esc để dừng sớm (giữ phần đã ghép). Tự đảo chiều cuộn nếu bị ngược, dừng khi hết trang/nội dung đổi, trần 40 khung và 24.000 px cao. Cần quyền **Trợ năng**.
+  - **Đọc chú thích bằng giọng:** khi lớp phủ đang mở và đang gõ chữ chú thích, giữ phím nói như thường — chữ nhận dạng được vào ô chú thích, KHÔNG dán vào ứng dụng phía sau (lớp phủ hiện nhãn "Đang nghe…/Đang xử lý…").
+  - **Lịch sử ảnh chụp (tuỳ chọn, MẶC ĐỊNH TẮT):** Cài đặt › Phím tắt › Lịch sử ảnh chụp — lưu ảnh vừa sao chép/lưu/ghim vào `<VFLOW_HOME>/screenshots` (thư mục 0700, tệp 0600), tự xoá theo số ngày (mặc định 7) / dung lượng (500 MB) / tối đa 300 ảnh, dọn cả lúc khởi động kể cả khi đang tắt; menu "Ảnh chụp gần đây", mở thư mục, xoá toàn bộ (có hỏi lại).
 
 ### Đổi
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
@@ -16,6 +28,8 @@
 
 ### Đã biết
 - Micro mở chậm hơn 3 giây (dù bình thường) sẽ bị báo lỗi; nhả phím rất nhanh trước khi micro lên gửi âm thanh rỗng như một cú chạm nhanh; engine âm thanh bị kẹt thật sẽ giữ một luồng nền cho tới khi hệ thống nhả.
+- Chụp cuộn: footer dính (thanh cố định ở đáy) bị lặp ở mỗi mối nối; nội dung lặp tuần hoàn hoàn toàn (bảng kẻ đều) có thể bị ghép lệch; cuộn có hoạt ảnh quá lâu hoặc trang tải thêm khi cuộn làm dừng sớm. Chiều cuộn thật (cuộn tự nhiên) chưa kiểm trên máy thật — bộ điều phối tự thử chiều ngược nếu thấy ngược.
+- Gợi ý che dựa trên chữ Vision đọc được và luật mẫu: có thể sót (chữ mờ/nhỏ, ảnh chụp có nhiễu) và che thừa. Không thay thế việc tự kiểm tra.
 
 ## [0.2.0] - 2026-10-31
 

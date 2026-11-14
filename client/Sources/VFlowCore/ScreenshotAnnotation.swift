@@ -1,20 +1,24 @@
 import Foundation
 
-// Chú thích trên ảnh chụp (kiểu Zalo): hình chữ nhật, elip, mũi tên, bút tự do, chữ, làm mờ (mosaic).
-// Toạ độ chú thích là toạ độ MÀN HÌNH (cùng hệ với vùng chọn, xem `ScreenshotGeometry`) — vùng chọn dời/đổi cỡ sau
-// khi vẽ không làm lệch chú thích; lúc xuất ảnh mọi thứ bị cắt theo vùng chọn.
+// Chú thích trên ảnh chụp (kiểu Zalo): hình chữ nhật, elip, mũi tên (thẳng/cong), bút, bút dạ, chữ, đánh số bước, làm mờ
+// (mosaic), che kín. Toạ độ chú thích là toạ độ MÀN HÌNH (cùng hệ với vùng chọn, xem `ScreenshotGeometry`) — vùng chọn
+// dời/đổi cỡ sau khi vẽ không làm lệch chú thích; lúc xuất ảnh mọi thứ bị cắt theo vùng chọn.
 
 public enum AnnotationTool: String, CaseIterable, Sendable {
-    case rectangle, ellipse, arrow, pen, text, mosaic
+    case rectangle, ellipse, arrow, curvedArrow, pen, highlighter, text, step, mosaic, redact
 
     public var title: String {
         switch self {
         case .rectangle: "Hình chữ nhật"
         case .ellipse: "Hình elip"
         case .arrow: "Mũi tên"
+        case .curvedArrow: "Mũi tên cong"
         case .pen: "Bút vẽ"
+        case .highlighter: "Bút dạ (đánh dấu)"
         case .text: "Chữ"
-        case .mosaic: "Làm mờ"
+        case .step: "Đánh số bước"
+        case .mosaic: "Làm mờ (mosaic)"
+        case .redact: "Che kín"
         }
     }
 
@@ -24,14 +28,24 @@ public enum AnnotationTool: String, CaseIterable, Sendable {
         case .rectangle: "rectangle"
         case .ellipse: "circle"
         case .arrow: "arrow.up.right"
+        case .curvedArrow: "arrow.turn.up.right"
         case .pen: "pencil.tip"
+        case .highlighter: "highlighter"
         case .text: "textformat"
+        case .step: "1.circle"
         case .mosaic: "squareshape.split.3x3"
+        case .redact: "rectangle.fill"
         }
     }
 
-    /// Công cụ có chọn được màu (làm mờ thì không).
-    public var usesColor: Bool { self != .mosaic }
+    /// Công cụ có chọn được màu (làm mờ và che kín thì không: che kín luôn là khối đen đặc).
+    public var usesColor: Bool { self != .mosaic && self != .redact }
+
+    /// Công cụ có chọn được độ dày (che kín không có).
+    public var usesWidth: Bool { self != .redact }
+
+    /// Vẽ tự do bằng cách rê chuột (nhiều điểm) thay vì kéo hai đầu.
+    public var isFreehand: Bool { self == .pen || self == .highlighter }
 }
 
 public enum ShotColor: String, CaseIterable, Sendable {
@@ -61,7 +75,8 @@ public enum ShotColor: String, CaseIterable, Sendable {
     }
 }
 
-/// Ba mức nét. Một lựa chọn duy nhất quyết định luôn cỡ chữ và cỡ ô mosaic, để thanh công cụ chỉ cần một bộ chọn.
+/// Ba mức nét. Một lựa chọn duy nhất quyết định luôn cỡ chữ, cỡ ô mosaic, bề rộng bút dạ và cỡ số bước, để thanh công cụ
+/// chỉ cần một bộ chọn.
 public enum StrokeWidth: String, CaseIterable, Sendable {
     case small, medium, large
 
@@ -81,9 +96,15 @@ public enum StrokeWidth: String, CaseIterable, Sendable {
         switch self { case .small: 16; case .medium: 22; case .large: 30 }
     }
 
-    /// Cạnh một ô mosaic (điểm).
+    /// Cạnh một ô mosaic (điểm). Ô LỚN để chữ nhỏ bên dưới không đọc lại/khôi phục được (mosaic ô nhỏ có thể bị
+    /// khôi phục); muốn chắc chắn hơn nữa thì dùng "Che kín".
     public var mosaicBlock: Double {
-        switch self { case .small: 8; case .medium: 14; case .large: 22 }
+        switch self { case .small: 10; case .medium: 16; case .large: 24 }
+    }
+
+    /// Bề rộng nét bút dạ (điểm).
+    public var highlightWidth: Double {
+        switch self { case .small: 10; case .medium: 16; case .large: 24 }
     }
 }
 
@@ -92,47 +113,84 @@ public struct Annotation: Equatable, Sendable {
         case rectangle(ShotRect)
         case ellipse(ShotRect)
         case arrow(from: ShotPoint, to: ShotPoint)
+        case curvedArrow(from: ShotPoint, to: ShotPoint)
         case pen([ShotPoint])
+        /// Nét bút dạ: bề rộng lớn, nửa trong suốt, nhân màu để chữ bên dưới vẫn đọc được.
+        case highlight([ShotPoint])
         /// `origin` = góc trên-trái của khối chữ.
         case text(String, origin: ShotPoint)
+        /// Vòng tròn đánh số bước, `center` là tâm.
+        case step(number: Int, center: ShotPoint)
         case mosaic(ShotRect)
+        /// Khối đen đặc, che hẳn nội dung bên dưới.
+        case redact(ShotRect)
     }
 
     public var shape: Shape
     public var color: ShotColor
     public var width: StrokeWidth
+    /// 0 = đứng riêng; ≠ 0 = thuộc một nhóm (vd. các ô che do "Gợi ý che" thêm cùng lúc) — hoàn tác/làm lại cả nhóm một lần.
+    public var group: Int
 
-    public init(shape: Shape, color: ShotColor, width: StrokeWidth) {
-        self.shape = shape; self.color = color; self.width = width
+    public init(shape: Shape, color: ShotColor, width: StrokeWidth, group: Int = 0) {
+        self.shape = shape; self.color = color; self.width = width; self.group = group
     }
 }
 
 /// Danh sách chú thích có hoàn tác/làm lại. Thêm mới sau khi hoàn tác thì xoá nhánh "làm lại" (như mọi trình soạn).
+/// Hoàn tác/làm lại lấy cả NHÓM (cùng `group` ≠ 0) trong một lần.
 public struct AnnotationStack: Equatable, Sendable {
     public static let maxCount = 200
     public private(set) var items: [Annotation] = []
-    private var redoItems: [Annotation] = []
+    private var redoBatches: [[Annotation]] = []
+    private var nextGroup = 1
 
     public init() {}
 
     public var canUndo: Bool { !items.isEmpty }
-    public var canRedo: Bool { !redoItems.isEmpty }
+    public var canRedo: Bool { !redoBatches.isEmpty }
+
+    /// Số đánh dấu bước kế tiếp: lớn nhất đang có + 1 (hoàn tác bước 3 rồi thêm thì lại ra 3).
+    public var nextStepNumber: Int {
+        let highest = items.compactMap { a -> Int? in
+            if case .step(let n, _) = a.shape { return n }
+            return nil
+        }.max() ?? 0
+        return highest + 1
+    }
 
     public mutating func add(_ a: Annotation) {
         if items.count >= Self.maxCount { items.removeFirst() }
         items.append(a)
-        redoItems.removeAll()
+        redoBatches.removeAll()
+    }
+
+    /// Thêm nhiều chú thích như MỘT bước (một lần hoàn tác gỡ hết). Mảng rỗng ⇒ không làm gì.
+    public mutating func addGroup(_ new: [Annotation]) {
+        guard !new.isEmpty else { return }
+        let g = nextGroup
+        nextGroup += 1
+        for var a in new {
+            if items.count >= Self.maxCount { items.removeFirst() }
+            a.group = g
+            items.append(a)
+        }
+        redoBatches.removeAll()
     }
 
     @discardableResult public mutating func undo() -> Bool {
         guard let last = items.popLast() else { return false }
-        redoItems.append(last)
+        var batch = [last]
+        if last.group != 0 {
+            while let prev = items.last, prev.group == last.group { batch.insert(items.removeLast(), at: 0) }
+        }
+        redoBatches.append(batch)
         return true
     }
 
     @discardableResult public mutating func redo() -> Bool {
-        guard let last = redoItems.popLast() else { return false }
-        items.append(last)
+        guard let batch = redoBatches.popLast() else { return false }
+        items.append(contentsOf: batch)
         return true
     }
 }
@@ -147,20 +205,22 @@ public enum AnnotationDraft {
     /// `constrain` (giữ ⇧): hình vuông/tròn đều, mũi tên khoá theo bội 45°.
     public static func shape(tool: AnnotationTool, from a: ShotPoint, to b: ShotPoint, constrain: Bool) -> Annotation.Shape? {
         switch tool {
-        case .rectangle, .ellipse, .mosaic:
-            let r = (constrain && tool != .mosaic) ? square(from: a, to: b) : ShotRect.between(a, b)
+        case .rectangle, .ellipse, .mosaic, .redact:
+            let square = constrain && tool != .mosaic && tool != .redact
+            let r = square ? Self.square(from: a, to: b) : ShotRect.between(a, b)
             guard r.width >= minExtent, r.height >= minExtent else { return nil }
             switch tool {
             case .rectangle: return .rectangle(r)
             case .ellipse: return .ellipse(r)
-            default: return .mosaic(r)
+            case .mosaic: return .mosaic(r)
+            default: return .redact(r)
             }
-        case .arrow:
+        case .arrow, .curvedArrow:
             let end = constrain ? snapTo45(from: a, to: b) : b
             guard hypot(end.x - a.x, end.y - a.y) >= minArrowLength else { return nil }
-            return .arrow(from: a, to: end)
-        case .pen, .text:
-            return nil // bút dựng bằng `penAppend`; chữ dựng khi người dùng gõ xong
+            return tool == .arrow ? .arrow(from: a, to: end) : .curvedArrow(from: a, to: end)
+        case .pen, .highlighter, .text, .step:
+            return nil // bút/bút dạ dựng bằng `penAppend`; chữ dựng khi gõ xong; số bước dựng khi bấm
         }
     }
 
@@ -192,9 +252,31 @@ public enum AnnotationDraft {
     /// Một nét bút cần ≥ 2 điểm.
     public static func penShape(_ points: [ShotPoint]) -> Annotation.Shape? { points.count >= 2 ? .pen(points) : nil }
 
+    public static func highlightShape(_ points: [ShotPoint]) -> Annotation.Shape? { points.count >= 2 ? .highlight(points) : nil }
+
     /// Chữ rỗng/toàn khoảng trắng thì không tạo chú thích.
     public static func textShape(_ text: String, origin: ShotPoint) -> Annotation.Shape? {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .text(text, origin: origin)
+    }
+}
+
+/// Vòng tròn đánh số bước: cỡ theo độ dày, màu chữ chọn theo độ tương phản với màu nền.
+public enum StepMarker {
+    public static func radius(for width: StrokeWidth) -> Double {
+        switch width { case .small: 11; case .medium: 14; case .large: 18 }
+    }
+
+    /// Chữ đen trên nền sáng (vàng/trắng), chữ trắng trên các màu còn lại.
+    public static func textColor(on color: ShotColor) -> ShotColor {
+        switch color {
+        case .yellow, .white: .black
+        default: .white
+        }
+    }
+
+    /// Số 2 chữ số nhỏ hơn một chút để vẫn nằm gọn trong vòng tròn.
+    public static func fontSize(number: Int, radius: Double) -> Double {
+        number >= 10 ? radius * 0.95 : radius * 1.15
     }
 }
 
@@ -219,6 +301,41 @@ public struct ArrowGeometry: Equatable, Sendable {
         let right = ShotPoint(x: bx + uy * half, y: by - ux * half)
         let shaftEnd = ShotPoint(x: bx + ux * headLength * 0.3, y: by + uy * headLength * 0.3)
         return ArrowGeometry(tail: a, shaftEnd: shaftEnd, tip: b, left: left, right: right)
+    }
+}
+
+/// Mũi tên cong: thân là đường cong bậc hai từ `tail` qua `control` tới `shaftEnd`; đầu mũi tên quay theo hướng tiếp
+/// tuyến ở cuối đường cong (không phải hướng đoạn thẳng nối hai đầu), nên trông liền mạch.
+public struct CurvedArrowGeometry: Equatable, Sendable {
+    public var tail: ShotPoint
+    public var control: ShotPoint
+    public var shaftEnd: ShotPoint
+    public var tip: ShotPoint
+    public var left: ShotPoint
+    public var right: ShotPoint
+
+    /// `bend`: độ cong theo tỉ lệ chiều dài (mặc định 0,25); dấu quyết định cong về bên nào so với hướng kéo.
+    public static func make(from a: ShotPoint, to b: ShotPoint, lineWidth: Double, bend: Double = 0.25) -> CurvedArrowGeometry? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len = hypot(dx, dy)
+        guard len >= 8 else { return nil }
+        // Pháp tuyến của đoạn thẳng nối hai đầu.
+        let nx = -dy / len, ny = dx / len
+        let control = ShotPoint(x: (a.x + b.x) / 2 + nx * len * bend, y: (a.y + b.y) / 2 + ny * len * bend)
+        // Tiếp tuyến ở cuối = hướng từ điểm điều khiển tới mũi tên.
+        let tx = b.x - control.x, ty = b.y - control.y
+        let tlen = hypot(tx, ty)
+        guard tlen > 0 else { return nil }
+        let ux = tx / tlen, uy = ty / tlen
+        let headLength = min(len * 0.45, max(12, lineWidth * 4.5))
+        let half = headLength * 0.45
+        let bx = b.x - ux * headLength, by = b.y - uy * headLength
+        return CurvedArrowGeometry(
+            tail: a, control: control,
+            shaftEnd: ShotPoint(x: bx + ux * headLength * 0.3, y: by + uy * headLength * 0.3),
+            tip: b,
+            left: ShotPoint(x: bx - uy * half, y: by + ux * half),
+            right: ShotPoint(x: bx + uy * half, y: by - ux * half))
     }
 }
 
@@ -263,6 +380,32 @@ public enum ScreenshotChordPreset: String, CaseIterable, Sendable {
 
     /// `nil` khi `chord` không khớp preset nào (dữ liệu cũ/hỏng) — Cài đặt rơi về mặc định.
     public static func matching(_ chord: HotkeyChord) -> ScreenshotChordPreset? {
+        allCases.first { $0.chord == chord }
+    }
+}
+
+/// Tổ hợp "Chụp lại vùng vừa chụp" (mở lớp phủ với vùng cũ đã chọn sẵn).
+public enum ScreenshotRepeatChordPreset: String, CaseIterable, Sendable {
+    case controlCommandR, controlOptionCommandR
+
+    public static let defaultPreset: ScreenshotRepeatChordPreset = .controlCommandR
+    public static var defaultChord: HotkeyChord { defaultPreset.chord }
+
+    public var chord: HotkeyChord {
+        switch self {
+        case .controlCommandR: HotkeyChord(command: true, control: true, keyCode: 15)
+        case .controlOptionCommandR: HotkeyChord(command: true, option: true, control: true, keyCode: 15)
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .controlCommandR: "⌃⌘R (mặc định)"
+        case .controlOptionCommandR: "⌃⌥⌘R"
+        }
+    }
+
+    public static func matching(_ chord: HotkeyChord) -> ScreenshotRepeatChordPreset? {
         allCases.first { $0.chord == chord }
     }
 }

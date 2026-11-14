@@ -85,6 +85,36 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(action("Mở cửa sổ vflow", symbol: "macwindow") { [weak controller] in controller?.openStatusWindow() })
         menu.addItem(action("Chèn lại câu vừa rồi", symbol: "arrow.uturn.backward") { [weak controller] in controller?.reinsertLastSentence() })
         menu.addItem(action("Chụp màn hình", symbol: "camera.viewfinder") { [weak controller] in controller?.startScreenshot(afterDelay: 0.3) })
+        let again = action("Chụp lại vùng vừa chụp", symbol: "arrow.counterclockwise") { [weak controller] in controller?.repeatLastScreenshot(afterDelay: 0.3) }
+        again.isEnabled = controller.hasLastScreenshotRegion
+        menu.addItem(again)
+        let timer = NSMenuItem(title: "Chụp màn hình hẹn giờ", action: nil, keyEquivalent: "")
+        timer.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
+        let timerMenu = NSMenu()
+        for seconds in [3, 5, 10] {
+            timerMenu.addItem(action("Sau \(seconds) giây") { [weak controller] in controller?.startScreenshotCountdown(seconds: seconds) })
+        }
+        timer.submenu = timerMenu
+        menu.addItem(timer)
+        if controller.pinnedScreenshotCount > 0 {
+            menu.addItem(action("Đóng tất cả ảnh ghim (\(controller.pinnedScreenshotCount))", symbol: "pin.slash") { [weak controller] in controller?.closeAllPinnedScreenshots() })
+        }
+        if controller.screenshotHistoryEnabled {
+            let recent = NSMenuItem(title: "Ảnh chụp gần đây", action: nil, keyEquivalent: "")
+            recent.image = NSImage(systemSymbolName: "photo.on.rectangle", accessibilityDescription: nil)
+            let sub = NSMenu()
+            let items = controller.screenshotHistoryItems(limit: 8)
+            if items.isEmpty { sub.addItem(disabled("Chưa có ảnh nào")) }
+            let f = DateFormatter()
+            f.dateFormat = "dd/MM HH:mm:ss"
+            for it in items {
+                sub.addItem(action("\(f.string(from: it.entry.date))  ·  \(ByteCountFormatter.string(fromByteCount: Int64(it.entry.bytes), countStyle: .file))") { [weak controller] in controller?.openScreenshotFile(it.url) })
+            }
+            sub.addItem(.separator())
+            sub.addItem(action("Mở thư mục ảnh chụp") { [weak controller] in controller?.openScreenshotHistoryFolder() })
+            recent.submenu = sub
+            menu.addItem(recent)
+        }
 
         let missing = model.missingPermissions
         if !missing.isEmpty || !model.hotkeysActive {

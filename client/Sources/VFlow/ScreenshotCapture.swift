@@ -14,6 +14,8 @@ struct DisplayShot: @unchecked Sendable {
     let appKitFrame: NSRect
     /// Gốc Quartz toàn cục (góc trên-trái, y xuống) — để đối chiếu với danh sách cửa sổ.
     let quartzOrigin: ShotPoint
+    /// Mã màn hình hệ thống — để chụp lại đúng màn hình này (chụp cuộn).
+    var displayID: CGDirectDisplayID = 0
 
     var bounds: ShotRect { ShotRect(minX: 0, minY: 0, width: Double(size.width), height: Double(size.height)) }
 }
@@ -61,7 +63,8 @@ enum ScreenshotCapture {
             let frame = ShotRect(minX: Double(t.frame.minX), minY: Double(t.frame.minY),
                                  width: Double(t.frame.width), height: Double(t.frame.height))
             shots.append(DisplayShot(image: image, scale: t.scale, size: t.frame.size, appKitFrame: t.frame,
-                                     quartzOrigin: WindowPicker.quartzOrigin(ofScreenFrame: frame, primaryScreenHeight: primaryHeight)))
+                                     quartzOrigin: WindowPicker.quartzOrigin(ofScreenFrame: frame, primaryScreenHeight: primaryHeight),
+                                     displayID: t.id))
         }
         guard !shots.isEmpty else { throw ScreenshotCaptureError.failed("không chụp được màn hình nào") }
         return shots

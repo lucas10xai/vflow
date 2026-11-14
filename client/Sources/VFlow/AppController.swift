@@ -140,45 +140,162 @@ final class AppController: NSObject {
         hotkeyConfig = .defaultConfig
         reinsertChord = .reinsertDefault
         screenshotChord = ScreenshotChordPreset.defaultChord
+        screenshotRepeatChord = ScreenshotRepeatChordPreset.defaultChord
         screenshotEnabled = true
     }
 
     // MARK: chụp màn hình (Cài đặt › Phím tắt; xem `ScreenshotController`)
 
     private let screenshot = ScreenshotController()
+    private var screenshotCountdown: Task<Void, Never>?
 
-    /// Phím tắt chụp màn hình bật/tắt (mặc định BẬT).
+    /// Phím tắt chụp màn hình (và "chụp lại vùng trước") bật/tắt (mặc định BẬT).
     var screenshotEnabled: Bool {
         get { defaults.object(forKey: "screenshotEnabled") as? Bool ?? true }
         set {
             defaults.set(newValue, forKey: "screenshotEnabled")
             hotkeys.screenshotChord = newValue ? screenshotChord : nil
+            hotkeys.screenshotRepeatChord = newValue ? screenshotRepeatChord : nil
         }
     }
 
     /// Tổ hợp chụp màn hình (mặc định ⌃⌘A).
     var screenshotChord: HotkeyChord {
-        get {
-            guard let data = defaults.data(forKey: "hotkeyScreenshotChord"),
-                  let chord = try? JSONDecoder().decode(HotkeyChord.self, from: data) else { return ScreenshotChordPreset.defaultChord }
-            return chord
-        }
+        get { storedChord("hotkeyScreenshotChord") ?? ScreenshotChordPreset.defaultChord }
         set {
-            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "hotkeyScreenshotChord") }
+            storeChord(newValue, key: "hotkeyScreenshotChord")
             if screenshotEnabled { hotkeys.screenshotChord = newValue }
         }
     }
 
+    /// Tổ hợp "Chụp lại vùng vừa chụp" (mặc định ⌃⌘R).
+    var screenshotRepeatChord: HotkeyChord {
+        get { storedChord("hotkeyScreenshotRepeatChord") ?? ScreenshotRepeatChordPreset.defaultChord }
+        set {
+            storeChord(newValue, key: "hotkeyScreenshotRepeatChord")
+            if screenshotEnabled { hotkeys.screenshotRepeatChord = newValue }
+        }
+    }
+
+    private func storedChord(_ key: String) -> HotkeyChord? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(HotkeyChord.self, from: $0) }
+    }
+
+    private func storeChord(_ chord: HotkeyChord, key: String) {
+        if let data = try? JSONEncoder().encode(chord) { defaults.set(data, forKey: key) }
+    }
+
+    // MARK: lịch sử ảnh chụp (TUỲ CHỌN, mặc định TẮT)
+
+    var screenshotHistoryEnabled: Bool {
+        get { defaults.object(forKey: "screenshotHistoryEnabled") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "screenshotHistoryEnabled") }
+    }
+
+    var screenshotHistoryDays: Int {
+        get { defaults.object(forKey: "screenshotHistoryDays") as? Int ?? ScreenshotHistoryPolicy.default.maxAgeDays }
+        set { defaults.set(newValue, forKey: "screenshotHistoryDays") }
+    }
+
+    var screenshotHistoryMaxMB: Int {
+        get { defaults.object(forKey: "screenshotHistoryMaxMB") as? Int ?? ScreenshotHistoryPolicy.default.maxMegabytes }
+        set { defaults.set(newValue, forKey: "screenshotHistoryMaxMB") }
+    }
+
+    /// Luôn đi qua `init` của chính sách để giá trị hỏng trong cài đặt bị kẹp về khoảng hợp lệ.
+    private var screenshotHistoryPolicy: ScreenshotHistoryPolicy {
+        ScreenshotHistoryPolicy(maxAgeDays: screenshotHistoryDays, maxMegabytes: screenshotHistoryMaxMB)
+    }
+
+    private var screenshotHistoryStore: ScreenshotHistoryStore {
+        ScreenshotHistoryStore(directory: URL(fileURLWithPath: vflowHome).appendingPathComponent("screenshots", isDirectory: true))
+    }
+
+    func screenshotHistoryItems(limit: Int) -> [ScreenshotHistoryStore.Item] { Array(screenshotHistoryStore.list().prefix(limit)) }
+    var screenshotHistoryBytes: Int { screenshotHistoryStore.totalBytes() }
+
+    func openScreenshotHistoryFolder() {
+        let dir = screenshotHistoryStore.directory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        NSWorkspace.shared.open(dir)
+    }
+
+    @discardableResult func clearScreenshotHistory() -> Int { screenshotHistoryStore.removeAll() }
+    func openScreenshotFile(_ url: URL) { NSWorkspace.shared.open(url) }
+
+    // MARK: ảnh ghim, vùng gần nhất
+
+    var pinnedScreenshotCount: Int { screenshot.pins.count }
+    func closeAllPinnedScreenshots() { screenshot.pins.closeAll() }
+    var hasLastScreenshotRegion: Bool { screenshot.lastRegion != nil }
+
+    /// Nối các móc của lượt chụp với phần còn lại của app (lịch sử, dịch, HUD, giọng nói). Gọi một lần ở `start()`.
+    private func configureScreenshot() {
+        screenshot.historyStore = { [weak self] in
+            guard let self, self.screenshotHistoryEnabled else { return nil }
+            return self.screenshotHistoryStore
+        }
+        screenshot.historyPolicy = { [weak self] in self?.screenshotHistoryPolicy ?? .default }
+        screenshot.translateUnavailableReason = { [weak self] in
+            ModeAvailability.disabledReason(.translate, cloudLlm: self?.cachedSettings.cloudLlm ?? false)
+        }
+        screenshot.translate = { [weak self] text in
+            guard let self else { return .failure(.network("vflow đã đóng")) }
+            let target = self.cachedSettings.translateTarget
+            let formality = self.cachedSettings.translateFormality
+            switch await self.translateHistory(text: text, target: target, formality: formality) {
+            case .success(let r): return .success(r.text)
+            case .failure(let e): return .failure(e)
+            }
+        }
+        screenshot.onScrollProgress = { [weak self] text in self?.overlay.show(.notice(text)) }
+        screenshot.pins.onCountChange = { [weak self] in self?.refreshUI() }
+        // Giọng nói đang nghe/xử lý trong lúc mở lớp phủ ⇒ báo ngay trong lớp phủ (HUD thường bị lớp phủ che).
+        overlay.onStateChange = { [weak self] state in
+            guard let self, self.screenshot.acceptsDictation else { return }
+            switch state {
+            case .listening?, .listeningLocked?, .listeningCommand?, .listeningTranslate?: self.screenshot.setDictationBadge(.listening)
+            case .transcribing?: self.screenshot.setDictationBadge(.processing)
+            default: self.screenshot.setDictationBadge(nil)
+            }
+        }
+        // Dọn ảnh quá hạn ngay khi khởi động, kể cả khi người dùng đã tắt lịch sử (không để ảnh nằm lại vô thời hạn).
+        screenshotHistoryStore.prune(policy: screenshotHistoryPolicy)
+        ScreenshotDragStaging.cleanup() // tệp kéo-thả còn sót từ lần chạy trước (app thoát đột ngột)
+    }
+
     /// Bắt đầu chụp màn hình (menu thanh trạng thái/Dock/Cài đặt hoặc phím tắt). `afterDelay`: đợi menu vừa chọn đóng
-    /// hẳn trước khi chụp để menu không lọt vào ảnh. Bỏ qua khi đang ghi âm/dịch hoặc đã có một lượt chụp.
-    func startScreenshot(afterDelay: TimeInterval = 0) {
-        guard machine.phase == .idle, !screenshot.isActive else { return }
+    /// hẳn trước khi chụp để menu không lọt vào ảnh. `repeatLast`: mở với VÙNG VỪA CHỤP đã chọn sẵn. Bỏ qua khi đang ghi
+    /// âm/dịch, đang đếm ngược, hoặc đã có một lượt chụp.
+    func startScreenshot(afterDelay: TimeInterval = 0, repeatLast: Bool = false) {
+        guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil else { return }
         guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
         let begin = { [weak self] in
             guard let self else { return }
-            self.screenshot.begin { [weak self] outcome in self?.screenshotFinished(outcome) }
+            self.screenshot.begin(preselectLastRegion: repeatLast) { [weak self] outcome in self?.screenshotFinished(outcome) }
         }
         if afterDelay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + afterDelay) { MainActor.assumeIsolated { begin() } } } else { begin() }
+    }
+
+    /// "Chụp lại vùng vừa chụp": mở lớp phủ với vùng cũ đã chọn sẵn (Enter để sao chép ngay, hoặc chú thích tiếp).
+    func repeatLastScreenshot(afterDelay: TimeInterval = 0) { startScreenshot(afterDelay: afterDelay, repeatLast: true) }
+
+    /// Chụp có hẹn giờ: đếm ngược trên HUD, thu HUD về hẳn rồi mới chụp (để HUD không lọt vào ảnh) — dùng để chụp menu,
+    /// tooltip, trạng thái chỉ hiện khi rê chuột.
+    func startScreenshotCountdown(seconds: Int) {
+        guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil, seconds > 0 else { return }
+        guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
+        screenshotCountdown = Task { @MainActor [weak self] in
+            for n in stride(from: seconds, to: 0, by: -1) {
+                self?.overlay.show(.notice("Chụp màn hình sau \(n) giây…"))
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { self?.screenshotCountdown = nil; return }
+            }
+            self?.overlay.hide()
+            try? await Task.sleep(for: .milliseconds(700)) // HUD thu về notch xong hẳn
+            self?.screenshotCountdown = nil
+            self?.startScreenshot()
+        }
     }
 
     /// Lần đầu: hộp thoại hệ thống (tự thêm vflow vào danh sách Ghi màn hình). Các lần sau (hệ thống không hỏi lại):
@@ -202,6 +319,10 @@ final class AppController: NSObject {
         switch outcome {
         case .copied: overlay.show(.notice("Đã sao chép ảnh chụp"))
         case .saved: overlay.show(.notice("Đã lưu ảnh chụp"))
+        case .pinned: overlay.show(.notice("Đã ghim ảnh — nhấp đúp để đóng"))
+        case .copiedText(let lines): overlay.show(.notice("Đã sao chép \(lines) dòng chữ"))
+        case .scrolled(let w, let h, let note):
+            overlay.show(.notice("Đã chụp cuộn \(w) × \(h) và sao chép" + (note.map { " (\($0))" } ?? "")))
         case .cancelled: break
         case .failed(let message): overlay.show(.error(message))
         }
@@ -403,7 +524,10 @@ final class AppController: NSObject {
         hotkeys.keyConfig = hotkeyConfig
         hotkeys.reinsertChord = reinsertChord
         hotkeys.onScreenshotChord = { [weak self] in self?.startScreenshot() }
+        hotkeys.onScreenshotRepeatChord = { [weak self] in self?.repeatLastScreenshot() }
         hotkeys.screenshotChord = screenshotEnabled ? screenshotChord : nil
+        hotkeys.screenshotRepeatChord = screenshotEnabled ? screenshotRepeatChord : nil
+        configureScreenshot()
 
         if AudioRecorder.permission() == .notDetermined { PermissionKind.microphone.request() }
         startHotkeys()
@@ -1238,7 +1362,11 @@ final class AppController: NSObject {
         let plan = DictationDecision.plan(for: result)
         if plan.clearRetry { retry.clear() }
         var overlayState = plan.overlay
-        if let text = plan.insert {
+        if let text = plan.insert, screenshot.acceptsDictation {
+            // Đang mở lớp phủ chụp màn hình: chữ nói vào Ô CHÚ THÍCH, KHÔNG dán vào ứng dụng ở phía sau.
+            screenshot.insertDictatedText(text)
+            screenshot.setDictationBadge(nil)
+        } else if let text = plan.insert {
             let inserter = makeInserter()
             let outcome = await inserter.insert(text)
             overlayState = DictationDecision.overlay(after: outcome, planned: plan.overlay)

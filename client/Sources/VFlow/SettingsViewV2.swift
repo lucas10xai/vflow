@@ -26,6 +26,12 @@ struct VoiceSettingsTab: View {
     @State private var reinsertPreset: ReinsertChordPreset = .optionCommandV
     @State private var screenshotEnabled = true
     @State private var screenshotPreset: ScreenshotChordPreset = .controlCommandA
+    @State private var screenshotRepeatPreset: ScreenshotRepeatChordPreset = .controlCommandR
+    @State private var shotHistoryEnabled = false
+    @State private var shotHistoryDays = 7
+    @State private var shotHistoryMaxMB = 500
+    @State private var shotHistoryBytes = 0
+    @State private var confirmClearShotHistory = false
     @State private var saveError: String?
 
     var body: some View {
@@ -185,6 +191,11 @@ struct VoiceSettingsTab: View {
         reinsertPreset = ReinsertChordPreset.matching(controller.reinsertChord) ?? .optionCommandV
         screenshotEnabled = controller.screenshotEnabled
         screenshotPreset = ScreenshotChordPreset.matching(controller.screenshotChord) ?? ScreenshotChordPreset.defaultPreset
+        screenshotRepeatPreset = ScreenshotRepeatChordPreset.matching(controller.screenshotRepeatChord) ?? ScreenshotRepeatChordPreset.defaultPreset
+        shotHistoryEnabled = controller.screenshotHistoryEnabled
+        shotHistoryDays = controller.screenshotHistoryDays
+        shotHistoryMaxMB = controller.screenshotHistoryMaxMB
+        shotHistoryBytes = controller.screenshotHistoryBytes
     }
 
     private func saveHotkeys() {
@@ -227,10 +238,35 @@ struct VoiceSettingsTab: View {
             }
             .disabled(!screenshotEnabled)
             .onChange(of: screenshotPreset) { _, v in controller.screenshotChord = v.chord }
+            Picker("Chụp lại vùng vừa chụp", selection: $screenshotRepeatPreset) {
+                ForEach(ScreenshotRepeatChordPreset.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(!screenshotEnabled)
+            .onChange(of: screenshotRepeatPreset) { _, v in controller.screenshotRepeatChord = v.chord }
             Button("Chụp ngay") { controller.startScreenshot(afterDelay: 0.5) }
-            Text("Kéo để chọn vùng, bấm để chọn cả cửa sổ, rồi vẽ chú thích (khung, mũi tên, chữ, làm mờ…) và Sao chép hoặc Lưu. Cần quyền Ghi màn hình; ảnh chỉ nằm trong máy.")
+            Text("Kéo để chọn vùng, bấm để chọn cả cửa sổ, rồi vẽ chú thích (khung, mũi tên, số bước, bút dạ, chữ, làm mờ, che kín…) và Sao chép, Lưu hoặc Ghim lên màn hình. Cần quyền Ghi màn hình; ảnh chỉ nằm trong máy. Chụp cuộn cần thêm quyền Trợ năng. \u{201C}Dịch\u{201D} chỉ gửi CHỮ đã nhận dạng khi bạn bấm nút.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        Section("Lịch sử ảnh chụp") {
+            Toggle("Lưu ảnh chụp vào thư mục riêng", isOn: $shotHistoryEnabled)
+                .onChange(of: shotHistoryEnabled) { _, v in controller.screenshotHistoryEnabled = v }
+            Stepper("Giữ tối đa \(shotHistoryDays) ngày", value: $shotHistoryDays, in: 1...365)
+                .onChange(of: shotHistoryDays) { _, v in controller.screenshotHistoryDays = v }
+            Stepper("Tối đa \(shotHistoryMaxMB) MB", value: $shotHistoryMaxMB, in: 10...5000, step: 50)
+                .onChange(of: shotHistoryMaxMB) { _, v in controller.screenshotHistoryMaxMB = v }
+            Text("Đang dùng \(ByteCountFormatter.string(fromByteCount: Int64(shotHistoryBytes), countStyle: .file)). TẮT mặc định. Ảnh nằm ở <VFLOW_HOME>/screenshots (chỉ bạn đọc được), tự xoá khi quá hạn hoặc quá dung lượng — kể cả khi tính năng đang tắt.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Mở thư mục") { controller.openScreenshotHistoryFolder() }
+            Button("Xoá toàn bộ ảnh chụp đã lưu…", role: .destructive) { confirmClearShotHistory = true }
+                .alert("Xoá toàn bộ ảnh chụp đã lưu?", isPresented: $confirmClearShotHistory) {
+                    Button("Xoá", role: .destructive) {
+                        controller.clearScreenshotHistory()
+                        shotHistoryBytes = controller.screenshotHistoryBytes
+                    }
+                    Button("Huỷ", role: .cancel) {}
+                } message: { Text("Không thể hoàn tác.") }
         }
         Section {
             Button("Đặt lại phím tắt về mặc định") {

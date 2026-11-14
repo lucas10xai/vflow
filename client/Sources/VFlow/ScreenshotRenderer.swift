@@ -56,15 +56,54 @@ enum ScreenshotRenderer {
             ctx.addLine(to: CGPoint(x: g.right.x, y: g.right.y))
             ctx.closePath()
             ctx.fillPath()
+        case .curvedArrow(let from, let to):
+            guard let g = CurvedArrowGeometry.make(from: from, to: to, lineWidth: Double(w)) else { return }
+            ctx.move(to: CGPoint(x: g.tail.x, y: g.tail.y))
+            ctx.addQuadCurve(to: CGPoint(x: g.shaftEnd.x, y: g.shaftEnd.y), control: CGPoint(x: g.control.x, y: g.control.y))
+            ctx.strokePath()
+            ctx.move(to: CGPoint(x: g.tip.x, y: g.tip.y))
+            ctx.addLine(to: CGPoint(x: g.left.x, y: g.left.y))
+            ctx.addLine(to: CGPoint(x: g.right.x, y: g.right.y))
+            ctx.closePath()
+            ctx.fillPath()
         case .pen(let pts):
             guard pts.count >= 2 else { return }
             ctx.addPath(smoothPath(pts))
             ctx.strokePath()
+        case .highlight(let pts):
+            guard pts.count >= 2 else { return }
+            // Nhân màu + nửa trong suốt: nền sáng ra màu dạ, chữ tối bên dưới vẫn đọc được như bút dạ thật.
+            ctx.setBlendMode(.multiply)
+            ctx.setAlpha(0.75)
+            ctx.setLineWidth(CGFloat(a.width.highlightWidth))
+            ctx.setLineCap(.butt)
+            ctx.addPath(smoothPath(pts))
+            ctx.strokePath()
         case .text(let s, let origin):
             drawText(s, at: origin, color: a.color, fontSize: CGFloat(a.width.fontSize), in: ctx)
+        case .step(let number, let center):
+            let radius = CGFloat(StepMarker.radius(for: a.width))
+            ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            drawCenteredNumber(number, at: center, radius: radius, color: StepMarker.textColor(on: a.color), in: ctx)
         case .mosaic(let r):
             drawMosaic(rect: cgRect(r), block: CGFloat(a.width.mosaicBlock), source: source, scale: scale, in: ctx)
+        case .redact(let r):
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1)) // khối đen ĐẶC, không trong suốt
+            ctx.fill(cgRect(r))
         }
+    }
+
+    /// Số bước ở giữa vòng tròn.
+    static func drawCenteredNumber(_ n: Int, at c: ShotPoint, radius: CGFloat, color: ShotColor, in ctx: CGContext) {
+        let fs = CGFloat(StepMarker.fontSize(number: n, radius: Double(radius)))
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fs, weight: .bold), .foregroundColor: nsColor(color)]
+        let s = "\(n)" as NSString
+        let size = s.size(withAttributes: attrs)
+        let gc = NSGraphicsContext(cgContext: ctx, flipped: true)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = gc
+        s.draw(at: NSPoint(x: c.x - size.width / 2, y: c.y - size.height / 2), withAttributes: attrs)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// Nét bút mượt: đi qua trung điểm các đoạn, điểm thật làm điểm điều khiển (đường cong bậc hai).

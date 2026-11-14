@@ -217,6 +217,8 @@ final class OverlayController {
     private var placementScreen: NSScreen?
     /// Chế độ chụp ảnh: không tự ẩn.
     var sticky = false
+    /// Báo mỗi lần HUD đổi trạng thái (`nil` = đã ẩn). Lớp phủ chụp màn hình dùng để biết đang nghe/xử lý giọng nói.
+    var onStateChange: ((OverlayState?) -> Void)?
 
     /// Thời gian chờ hoạt ảnh thu về notch trước khi gỡ panel khỏi màn hình.
     private static let islandCollapseSeconds = 0.45
@@ -256,6 +258,7 @@ final class OverlayController {
         model.size = OverlayPreferences.size(from: defaults)
         model.position = OverlayPreferences.position(from: defaults)
         model.state = state
+        onStateChange?(state)
         let p = OverlayText.present(state)
         placementScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         model.notch = placementScreen.flatMap { Self.notch(on: $0) }
@@ -370,6 +373,7 @@ final class OverlayController {
     }
 
     func hide() {
+        onStateChange?(nil)
         hideTimer?.invalidate()
         hideTimer = nil
         orderOutWork?.cancel()

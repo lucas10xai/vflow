@@ -257,12 +257,115 @@ import Testing
         #expect(g.left.x >= 0, "đầu mũi tên không vượt quá điểm bắt đầu khi mũi tên rất ngắn")
     }
 
-    @Test func everyToolAndColorHasAStableTitleAndMosaicHasNoColor() {
-        #expect(AnnotationTool.allCases.count == 6)
-        #expect(!AnnotationTool.mosaic.usesColor && AnnotationTool.pen.usesColor)
+    @Test func everyToolAndColorHasAStableTitle() {
+        #expect(AnnotationTool.allCases.count == 10)
+        #expect(Set(AnnotationTool.allCases.map(\.symbol)).count == 10, "mỗi công cụ một biểu tượng riêng")
+        #expect(Set(AnnotationTool.allCases.map(\.title)).count == 10)
         for c in ShotColor.allCases { #expect((0...1).contains(c.rgb.r) && (0...1).contains(c.rgb.g) && (0...1).contains(c.rgb.b)) }
         #expect(StrokeWidth.small.lineWidth < StrokeWidth.medium.lineWidth && StrokeWidth.medium.lineWidth < StrokeWidth.large.lineWidth)
         #expect(StrokeWidth.small.fontSize < StrokeWidth.large.fontSize && StrokeWidth.small.mosaicBlock < StrokeWidth.large.mosaicBlock)
+        #expect(StrokeWidth.small.highlightWidth < StrokeWidth.large.highlightWidth)
+    }
+
+    @Test func maskingToolsHaveNoColorAndRedactHasNoWidthEither() {
+        #expect(!AnnotationTool.mosaic.usesColor && !AnnotationTool.redact.usesColor)
+        #expect(AnnotationTool.pen.usesColor && AnnotationTool.highlighter.usesColor && AnnotationTool.step.usesColor)
+        #expect(!AnnotationTool.redact.usesWidth && AnnotationTool.mosaic.usesWidth)
+    }
+
+    @Test func mosaicBlocksAreLargeEnoughToHideSmallText() {
+        for w in StrokeWidth.allCases { #expect(w.mosaicBlock >= 10, "ô nhỏ hơn 10 điểm có thể khôi phục chữ nhỏ") }
+    }
+
+    @Test func redactAndCurvedArrowDraftsFollowTheirRectAndArrowRules() {
+        let r = AnnotationDraft.shape(tool: .redact, from: p(50, 40), to: p(10, 10), constrain: true)
+        #expect(r == .redact(ShotRect(minX: 10, minY: 10, width: 40, height: 30)), "che kín không bị ép vuông")
+        #expect(AnnotationDraft.shape(tool: .redact, from: p(5, 5), to: p(6, 6), constrain: false) == nil)
+        let c = AnnotationDraft.shape(tool: .curvedArrow, from: p(0, 0), to: p(100, 10), constrain: true)
+        guard case .curvedArrow(let from, let to)? = c else { Issue.record("không ra mũi tên cong"); return }
+        #expect(from == p(0, 0) && abs(to.y) < 0.001, "giữ ⇧ ⇒ khoá ngang")
+        #expect(AnnotationDraft.shape(tool: .curvedArrow, from: p(0, 0), to: p(3, 3), constrain: false) == nil)
+        #expect(AnnotationDraft.shape(tool: .step, from: p(0, 0), to: p(50, 50), constrain: false) == nil, "số bước dựng khi bấm, không khi kéo")
+        #expect(AnnotationDraft.shape(tool: .highlighter, from: p(0, 0), to: p(50, 50), constrain: false) == nil)
+        #expect(AnnotationDraft.highlightShape([p(0, 0)]) == nil)
+        #expect(AnnotationDraft.highlightShape([p(0, 0), p(9, 9)]) == .highlight([p(0, 0), p(9, 9)]))
+    }
+
+    @Test func stepNumbersAreTheHighestPlusOneSoUndoReusesTheNumber() {
+        var s = AnnotationStack()
+        func step(_ n: Int) -> Annotation { Annotation(shape: .step(number: n, center: p(Double(n) * 10, 5)), color: .red, width: .medium) }
+        #expect(s.nextStepNumber == 1)
+        s.add(step(1)); s.add(step(2)); s.add(step(3))
+        #expect(s.nextStepNumber == 4)
+        s.undo()
+        #expect(s.nextStepNumber == 3, "hoàn tác bước 3 ⇒ bước kế tiếp lại là 3")
+        s.add(Annotation(shape: .rectangle(ShotRect(minX: 0, minY: 0, width: 5, height: 5)), color: .red, width: .small))
+        #expect(s.nextStepNumber == 3, "chú thích khác không làm nhảy số")
+    }
+
+    @Test func groupedAnnotationsUndoAndRedoAsOneStep() {
+        var s = AnnotationStack()
+        func rect(_ x: Double) -> Annotation { Annotation(shape: .redact(ShotRect(minX: x, minY: 0, width: 5, height: 5)), color: .black, width: .medium) }
+        s.add(rect(0))
+        s.addGroup([rect(10), rect(20), rect(30)])
+        s.add(rect(40))
+        #expect(s.items.count == 5)
+        s.undo()                              // gỡ rect(40) lẻ
+        #expect(s.items.count == 4)
+        s.undo()                              // gỡ CẢ nhóm 3 ô
+        #expect(s.items.map { $0.shape } == [rect(0).shape], "một lần hoàn tác gỡ hết nhóm")
+        s.redo()
+        #expect(s.items.count == 4 && s.items.dropFirst().allSatisfy { $0.group != 0 }, "làm lại trả lại cả nhóm")
+        s.undo()
+        s.add(rect(99))
+        #expect(!s.canRedo, "thêm mới xoá nhánh làm lại, kể cả nhóm")
+        var empty = AnnotationStack()
+        empty.addGroup([])
+        #expect(!empty.canUndo, "nhóm rỗng không tạo bước")
+    }
+
+    @Test func twoGroupsStayDistinct() {
+        var s = AnnotationStack()
+        func r(_ x: Double) -> Annotation { Annotation(shape: .redact(ShotRect(minX: x, minY: 0, width: 5, height: 5)), color: .black, width: .medium) }
+        s.addGroup([r(0), r(10)])
+        s.addGroup([r(20), r(30)])
+        s.undo()
+        #expect(s.items.count == 2, "chỉ gỡ nhóm thứ hai, hai nhóm liền kề không dính nhau")
+    }
+
+    @Test func stepMarkerPicksReadableTextAndShrinksTwoDigits() {
+        #expect(StepMarker.textColor(on: .yellow) == .black && StepMarker.textColor(on: .white) == .black)
+        for c in [ShotColor.red, .green, .blue, .black] { #expect(StepMarker.textColor(on: c) == .white, "\(c)") }
+        #expect(StepMarker.radius(for: .small) < StepMarker.radius(for: .large))
+        #expect(StepMarker.fontSize(number: 12, radius: 14) < StepMarker.fontSize(number: 3, radius: 14))
+    }
+
+    @Test func curvedArrowBendsToOppositeSidesWhenTheDragIsReversedAndEndsTangentToTheCurve() throws {
+        let fwd = try #require(CurvedArrowGeometry.make(from: p(0, 0), to: p(100, 0), lineWidth: 4))
+        let back = try #require(CurvedArrowGeometry.make(from: p(100, 0), to: p(0, 0), lineWidth: 4))
+        #expect(fwd.control.y.magnitude > 20 && abs(fwd.control.x - 50) < 0.001)
+        #expect(fwd.control.y == -back.control.y && fwd.control.y > 0, "kéo ngược chiều ⇒ cong sang bên đối diện của đường thẳng, cùng độ cong")
+        #expect(fwd.tip == p(100, 0))
+        // Cánh đối xứng quanh tiếp tuyến cuối, và nằm SAU mũi nhọn theo tiếp tuyến.
+        let tx = fwd.tip.x - fwd.control.x, ty = fwd.tip.y - fwd.control.y
+        let tl = hypot(tx, ty)
+        let toLeft = (fwd.left.x - fwd.tip.x) * tx / tl + (fwd.left.y - fwd.tip.y) * ty / tl
+        #expect(toLeft < 0, "cánh nằm sau mũi nhọn")
+        #expect(abs(hypot(fwd.left.x - fwd.tip.x, fwd.left.y - fwd.tip.y) - hypot(fwd.right.x - fwd.tip.x, fwd.right.y - fwd.tip.y)) < 1e-9, "hai cánh đối xứng")
+        #expect(CurvedArrowGeometry.make(from: p(0, 0), to: p(3, 3), lineWidth: 4) == nil)
+    }
+}
+
+@Suite struct ScreenshotChordCollisionTests {
+    @Test func noScreenshotChordCollidesWithReinsertOrWithEachOther() {
+        let all = ReinsertChordPreset.allCases.map(\.chord)
+            + ScreenshotChordPreset.allCases.map(\.chord)
+            + ScreenshotRepeatChordPreset.allCases.map(\.chord)
+        for (i, a) in all.enumerated() {
+            for b in all[(i + 1)...] { #expect(a != b, "hai tổ hợp phím trùng nhau") }
+        }
+        #expect(ScreenshotRepeatChordPreset.matching(ScreenshotRepeatChordPreset.defaultChord) == .controlCommandR)
+        for p in ScreenshotRepeatChordPreset.allCases { #expect(p.chord.command, "\(p)") }
     }
 }
 

@@ -33,9 +33,11 @@ final class ScreenshotPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { model.cancel() }
 
     override func keyDown(with event: NSEvent) {
+        let plain = event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
         switch event.keyCode {
         case 53: model.cancel()          // Esc
         case 36, 76: model.copy()        // Return / Enter
+        case 8 where plain: model.onCopyColor?() // C: chép mã màu dưới con trỏ (kính lúp)
         default: super.keyDown(with: event)
         }
     }
@@ -74,6 +76,9 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private var cancellable: AnyCancellable?
     /// `false` khi chụp ảnh ngoài màn hình: NSHostingView không chụp được bằng `cacheDisplay`.
     var showsToolbar = true
+    /// Con trỏ (toạ độ màn hình) khi đang nằm trên màn hình này; `nil` khi ở ngoài.
+    private(set) var mousePoint: ShotPoint?
+    private var cardHost: NSHostingView<ScreenshotResultCardView>?
     /// Ảnh gốc đã phủ lớp tối — dựng MỘT lần; mỗi khung hình chỉ vẽ ảnh này + phần sáng (đã cắt theo vùng chọn), nên
     /// kéo vùng chọn trên màn hình 5K vẫn mượt.
     private lazy var dimmedImage: CGImage? = Self.makeDimmed(shot.image)
@@ -145,7 +150,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for t in trackingAreas { removeTrackingArea(t) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
 
     // MARK: cập nhật khi model đổi
@@ -153,6 +158,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     private func modelChanged() {
         needsDisplay = true
         layoutToolbar()
+        layoutCard()
         if let f = textField {
             if model.tool != .text { commitText(); return }
             f.font = .systemFont(ofSize: CGFloat(model.strokeWidth.fontSize), weight: .semibold)
@@ -177,10 +183,35 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         toolbarHost.frame = NSRect(x: o.x, y: o.y, width: size.width, height: size.height)
     }
 
+    /// Thẻ kết quả (chữ OCR/bản dịch) ở giữa vùng chọn, kẹp trong màn hình; nằm TRÊN thanh công cụ.
+    private func layoutCard() {
+        guard showsToolbar, let card = model.card, model.activeDisplay == index else { cardHost?.isHidden = true; return }
+        let root = ScreenshotResultCardView(model: model, card: card)
+        if let h = cardHost { h.rootView = root } else {
+            let h = NSHostingView(rootView: root)
+            addSubview(h)
+            cardHost = h
+        }
+        guard let host = cardHost else { return }
+        host.isHidden = false
+        let size = host.fittingSize
+        let area = model.selection ?? shot.bounds
+        let x = min(max(area.midX - Double(size.width) / 2, 8), max(8, Double(bounds.width - size.width) - 8))
+        let y = min(max(area.midY - Double(size.height) / 2, 8), max(8, Double(bounds.height - size.height) - 8))
+        host.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
     // MARK: vẽ
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        drawScene(ctx)
+        drawPickingAids(ctx)
+        drawToast(ctx)
+        drawDictationBadge(ctx)
+    }
+
+    private func drawScene(_ ctx: CGContext) {
         let image = shot.image
         if let dimmed = dimmedImage {
             ScreenshotRenderer.drawUpright(dimmed, in: bounds, ctx: ctx)
@@ -248,7 +279,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func drawHint(_ ctx: CGContext) {
-        let text = "Kéo để chọn vùng  ·  Bấm để chọn cửa sổ  ·  Esc để huỷ" as NSString
+        let text = "Kéo để chọn vùng  ·  Bấm để chọn cửa sổ  ·  C: chép mã màu  ·  Esc để huỷ" as NSString
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12.5, weight: .medium), .foregroundColor: NSColor.white]
         let ts = text.size(withAttributes: attrs)
         let r = NSRect(x: (bounds.width - ts.width) / 2 - 14, y: 56, width: ts.width + 28, height: ts.height + 14)
@@ -266,9 +297,13 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseMoved(with event: NSEvent) {
         let p = point(event)
+        trackMouse(p)
         if model.selection == nil { model.updateHover(display: index, at: p) }
         updateCursor(at: p)
     }
+
+    override func mouseEntered(with event: NSEvent) { trackMouse(point(event)) }
+    override func mouseExited(with event: NSEvent) { trackMouse(nil) }
 
     private func updateCursor(at p: ShotPoint) {
         guard let sel = model.selection, model.activeDisplay == index else { NSCursor.crosshair.set(); return }
@@ -311,7 +346,11 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         if let sel = model.selection, model.activeDisplay == index {
             if let tool = model.tool {
                 guard sel.contains(p) else { return }
-                if tool == .text { beginText(at: p) } else { drag = .drawing(start: p, pen: tool == .pen ? [p] : []) }
+                switch tool {
+                case .text: beginText(at: p)
+                case .step: model.commit(.step(number: model.nextStepNumber, center: p)) // bấm là đặt ngay, không kéo
+                default: drag = .drawing(start: p, pen: tool.isFreehand ? [p] : [])
+                }
                 return
             }
             switch ScreenshotSelection.hit(p, selection: sel) {
@@ -329,6 +368,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseDragged(with event: NSEvent) {
         let p = point(event)
+        trackMouse(p)
         switch drag {
         case .none:
             break
@@ -344,10 +384,11 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             model.selection = ScreenshotSelection.resize(original, handle: h, to: p, within: shot.bounds)
         case .drawing(let start, var pen):
             guard let tool = model.tool else { return }
-            if tool == .pen {
+            if tool.isFreehand {
                 AnnotationDraft.penAppend(&pen, p)
                 drag = .drawing(start: start, pen: pen)
-                model.draft = AnnotationDraft.penShape(pen).map { Annotation(shape: $0, color: model.color, width: model.strokeWidth) }
+                let shape = tool == .highlighter ? AnnotationDraft.highlightShape(pen) : AnnotationDraft.penShape(pen)
+                model.draft = shape.map { Annotation(shape: $0, color: model.color, width: model.strokeWidth) }
             } else {
                 let constrain = event.modifierFlags.contains(.shift)
                 model.draft = AnnotationDraft.shape(tool: tool, from: start, to: p, constrain: constrain)
@@ -371,9 +412,9 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             }
         case .drawing(let start, let pen):
             guard let tool = model.tool else { return }
-            let shape = tool == .pen
-                ? AnnotationDraft.penShape(pen)
-                : AnnotationDraft.shape(tool: tool, from: start, to: p, constrain: event.modifierFlags.contains(.shift))
+            let shape = tool == .highlighter ? AnnotationDraft.highlightShape(pen)
+                : (tool == .pen ? AnnotationDraft.penShape(pen)
+                : AnnotationDraft.shape(tool: tool, from: start, to: p, constrain: event.modifierFlags.contains(.shift)))
             if let shape { model.commit(shape) } else { model.draft = nil }
         default:
             break
@@ -432,6 +473,159 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         if selector == #selector(NSResponder.insertNewline(_:)) { commitText(); return true }
         if selector == #selector(NSResponder.cancelOperation(_:)) { cancelText(); return true }
         return false
+    }
+
+    // MARK: đường ngắm, kính lúp, thông báo, nhãn giọng nói
+
+    /// Đang chọn vùng/đổi cỡ (chưa có công cụ vẽ, chưa gõ chữ, chưa có thẻ kết quả) ⇒ hiện đường ngắm + kính lúp.
+    private var pickingAidsActive: Bool {
+        guard mousePoint != nil, !model.isEditingText, model.card == nil else { return false }
+        switch drag {
+        case .newSelection, .resizing: return true
+        case .none: return model.selection == nil
+        default: return false
+        }
+    }
+
+    /// Cập nhật vị trí con trỏ và chỉ vẽ lại những vùng nhỏ bị ảnh hưởng (đường ngắm + kính lúp), không vẽ lại cả
+    /// màn hình 5K mỗi lần chuột nhúc nhích.
+    private func trackMouse(_ p: ShotPoint?) {
+        let before = pickingAidDirtyRects()
+        mousePoint = p
+        let after = pickingAidDirtyRects()
+        for r in before + after { setNeedsDisplay(r) }
+    }
+
+    private func pickingAidDirtyRects() -> [NSRect] {
+        guard pickingAidsActive, let p = mousePoint else { return [] }
+        let m = ScreenshotRenderer.cgRect(MagnifierLayout.rect(cursor: p, bounds: shot.bounds)).insetBy(dx: -16, dy: -16)
+        return [NSRect(x: p.x - 3, y: 0, width: 6, height: bounds.height), NSRect(x: 0, y: p.y - 3, width: bounds.width, height: 6), m]
+    }
+
+    private func drawPickingAids(_ ctx: CGContext) {
+        guard pickingAidsActive, let p = mousePoint else { return }
+        // Đường ngắm: lớp phủ không kích hoạt vflow nên KHÔNG đổi được hình con trỏ hệ thống (macOS bỏ qua) — tự vẽ.
+        ctx.saveGState()
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.38))
+        ctx.setLineWidth(1)
+        ctx.move(to: CGPoint(x: p.x + 0.5, y: 0))
+        ctx.addLine(to: CGPoint(x: p.x + 0.5, y: bounds.height))
+        ctx.move(to: CGPoint(x: 0, y: p.y + 0.5))
+        ctx.addLine(to: CGPoint(x: bounds.width, y: p.y + 0.5))
+        ctx.strokePath()
+        ctx.restoreGState()
+        drawMagnifier(ctx, at: p)
+    }
+
+    /// Màu pixel (sRGB) tại điểm màn hình `p` trên ảnh đóng băng.
+    func pixel(at p: ShotPoint) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        let s = Double(shot.scale)
+        let px = Int(floor(p.x * s)), py = Int(floor(p.y * s))
+        guard px >= 0, py >= 0, px < shot.image.width, py < shot.image.height,
+              let one = shot.image.cropping(to: CGRect(x: px, y: py, width: 1, height: 1)) else { return nil }
+        var data = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (data[0], data[1], data[2])
+    }
+
+    /// Phím C: chép mã màu "#RRGGBB" của pixel dưới con trỏ.
+    func copyColorUnderCursor() {
+        guard let p = mousePoint, let c = pixel(at: p) else { return }
+        let hex = ColorHex.format(r: c.r, g: c.g, b: c.b)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(hex, forType: .string)
+        model.showToast("Đã chép mã màu \(hex)")
+    }
+
+    private func drawMagnifier(_ ctx: CGContext, at p: ShotPoint) {
+        let scale = Double(shot.scale)
+        let cx = Int(floor(p.x * scale)), cy = Int(floor(p.y * scale))
+        guard let win = MagnifierSampling.window(centerPixelX: cx, centerPixelY: cy, imageWidth: shot.image.width, imageHeight: shot.image.height),
+              let crop = shot.image.cropping(to: CGRect(x: win.rect.x, y: win.rect.y, width: win.rect.width, height: win.rect.height)) else { return }
+        let box = ScreenshotRenderer.cgRect(MagnifierLayout.rect(cursor: p, bounds: shot.bounds))
+        let lens = CGRect(x: box.minX, y: box.minY, width: box.width, height: CGFloat(MagnifierLayout.size))
+        let zoom = CGFloat(MagnifierLayout.zoom)
+        let corner: CGFloat = 10
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 12, color: CGColor(gray: 0, alpha: 0.55))
+        ctx.addPath(CGPath(roundedRect: box, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        ctx.setFillColor(CGColor(gray: 0.07, alpha: 0.96))
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: lens, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        ctx.clip()
+        ctx.interpolationQuality = .none // giữ ô pixel vuông, sắc cạnh
+        ScreenshotRenderer.drawUpright(crop, in: lens, ctx: ctx)
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.10))
+        ctx.setLineWidth(0.5)
+        for i in 1..<win.rect.width {
+            let o = CGFloat(i) * zoom
+            ctx.move(to: CGPoint(x: lens.minX + o, y: lens.minY)); ctx.addLine(to: CGPoint(x: lens.minX + o, y: lens.maxY))
+            ctx.move(to: CGPoint(x: lens.minX, y: lens.minY + o)); ctx.addLine(to: CGPoint(x: lens.maxX, y: lens.minY + o))
+        }
+        ctx.strokePath()
+        // Ô pixel dưới con trỏ: viền đen + trắng để thấy trên mọi nền.
+        let cell = CGRect(x: lens.minX + CGFloat(win.centerColumn) * zoom, y: lens.minY + CGFloat(win.centerRow) * zoom, width: zoom, height: zoom)
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.9)); ctx.setLineWidth(2.5); ctx.stroke(cell.insetBy(dx: -0.5, dy: -0.5))
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(1.2); ctx.stroke(cell.insetBy(dx: -0.5, dy: -0.5))
+        ctx.restoreGState()
+
+        let color = pixel(at: p)
+        let hex = color.map { ColorHex.format(r: $0.r, g: $0.g, b: $0.b) } ?? "—"
+        let mono: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white]
+        let dim: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.white.withAlphaComponent(0.55)]
+        ("X \(cx)  Y \(cy)" as NSString).draw(at: NSPoint(x: box.minX + 10, y: lens.maxY + 3), withAttributes: mono)
+        if let c = color {
+            NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1).setFill()
+            let sw = NSRect(x: box.minX + 10, y: lens.maxY + 19, width: 10, height: 10)
+            NSBezierPath(ovalIn: sw).fill()
+            NSColor.white.withAlphaComponent(0.6).setStroke()
+            NSBezierPath(ovalIn: sw).stroke()
+        }
+        (hex as NSString).draw(at: NSPoint(x: box.minX + 26, y: lens.maxY + 17), withAttributes: mono)
+        ("C: chép" as NSString).draw(at: NSPoint(x: box.maxX - 46, y: lens.maxY + 18), withAttributes: dim)
+    }
+
+    private func drawPill(_ text: String, centerX: CGFloat, y: CGFloat, fill: NSColor = NSColor.black.withAlphaComponent(0.8)) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let r = NSRect(x: centerX - size.width / 2 - 14, y: y, width: size.width + 28, height: size.height + 14)
+        fill.setFill()
+        NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+        (text as NSString).draw(at: NSPoint(x: r.minX + 14, y: r.minY + 7), withAttributes: attrs)
+    }
+
+    /// Thông báo ngắn (lớp phủ che HUD của vflow nên tự vẽ).
+    private func drawToast(_ ctx: CGContext) {
+        guard let text = model.toast, index == (model.activeDisplay ?? 0) else { return }
+        drawPill(text, centerX: bounds.midX, y: bounds.height - 72)
+    }
+
+    /// Đang đọc chú thích bằng giọng (giữ phím đọc chính tả): HUD thường bị lớp phủ che nên báo ngay tại đây.
+    private func drawDictationBadge(_ ctx: CGContext) {
+        guard let badge = model.dictation, index == (model.activeDisplay ?? 0) else { return }
+        let text = badge == .listening ? "Đang nghe… thả phím để chèn chữ vào ô chú thích" : "Đang xử lý giọng nói…"
+        drawPill(text, centerX: bounds.midX, y: 96, fill: badge == .listening ? NSColor.systemRed.withAlphaComponent(0.88) : NSColor.black.withAlphaComponent(0.8))
+    }
+
+    /// Chèn chữ nhận dạng từ GIỌNG NÓI vào ô chú thích (tạo ô ở góc vùng chọn nếu chưa có). `false` nếu chưa có vùng
+    /// chọn trên màn hình này.
+    @discardableResult
+    func insertDictatedText(_ text: String) -> Bool {
+        guard let sel = model.selection, model.activeDisplay == index else { return false }
+        if textField == nil {
+            model.tool = .text
+            beginText(at: ShotPoint(x: sel.minX + 18, y: sel.minY + 18))
+        }
+        guard let editor = textField?.currentEditor() as? NSTextView else { return false }
+        editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        fitTextField()
+        return true
     }
 
     // MARK: chụp ảnh ngoài màn hình
