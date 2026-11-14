@@ -3,14 +3,18 @@ import Combine
 import SwiftUI
 import VFlowCore
 
-/// Cửa sổ phủ toàn màn hình, không viền, nhận phím. Phím tắt đi qua đây (không qua view) để vẫn chạy sau khi người
-/// dùng bấm một nút trên thanh công cụ SwiftUI (nút không giữ first responder).
+/// Cửa sổ phủ toàn màn hình, không viền, nhận chuột + phím MÀ KHÔNG kích hoạt vflow (`.nonactivatingPanel`): kích hoạt
+/// từ phím tắt toàn cục khiến ứng dụng đang dùng (nhất là trình duyệt) giành lại focus chỉ vài chục ms sau, làm lớp phủ
+/// không bao giờ dùng được. Phím tắt đi qua panel (không qua view) để vẫn chạy sau khi người dùng bấm một nút trên
+/// thanh công cụ SwiftUI (nút không giữ first responder).
 final class ScreenshotPanel: NSPanel {
     unowned let model: ScreenshotModel
 
     init(model: ScreenshotModel, frame: NSRect) {
         self.model = model
-        super.init(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        becomesKeyOnlyIfNeeded = false
         level = .screenSaver
         isOpaque = true
         backgroundColor = .black
@@ -23,6 +27,8 @@ final class ScreenshotPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// AppKit mặc định đẩy cửa sổ phủ xuống dưới thanh menu/vào trong màn hình ⇒ ảnh đóng băng bị co lệch; trả nguyên khung.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func cancelOperation(_ sender: Any?) { model.cancel() }
 

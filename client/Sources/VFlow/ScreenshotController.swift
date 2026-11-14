@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 import UniformTypeIdentifiers
 import VFlowCore
 
@@ -8,6 +9,16 @@ enum ScreenshotOutcome {
     case saved(URL)
     case cancelled
     case failed(String)
+
+    /// Tên ngắn đưa vào log chẩn đoán (KHÔNG chứa nội dung ảnh hay đường dẫn).
+    var logName: String {
+        switch self {
+        case .copied: "copied"
+        case .saved: "saved"
+        case .cancelled: "cancelled"
+        case .failed: "failed"
+        }
+    }
 }
 
 /// Một lượt chụp màn hình: chụp đóng băng mọi màn hình → phủ cửa sổ chọn vùng/chú thích → sao chép hoặc lưu.
@@ -20,6 +31,11 @@ final class ScreenshotController {
     private var previousApp: NSRunningApplication?
     private var completion: ((ScreenshotOutcome) -> Void)?
     private var observers: [NSObjectProtocol] = []
+    /// Esc khi một ứng dụng KHÁC đang giữ bàn phím (lớp phủ không kích hoạt vflow, xem `ScreenshotPanel`).
+    private var escMonitor: Any?
+    /// Chẩn đoán lượt chụp — chỉ ghi SỰ KIỆN (bắt đầu/đã chụp/đóng vì lý do gì), không ghi nội dung ảnh. Đọc bằng
+    /// `log show --predicate 'subsystem == "org.aios.vflow" AND category == "screenshot"'`.
+    private static let log = Logger(subsystem: "org.aios.vflow", category: "screenshot")
     private let defaults: UserDefaults
     private var busy = false
 
@@ -34,6 +50,7 @@ final class ScreenshotController {
     func begin(completion: @escaping (ScreenshotOutcome) -> Void) {
         guard !busy, !OffscreenRender.enabled else { return }
         busy = true
+        Self.log.info("begin: frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?", privacy: .public) screens=\(NSScreen.screens.count)")
         self.completion = completion
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
@@ -41,9 +58,10 @@ final class ScreenshotController {
         Task { @MainActor in
             do {
                 let shots = try await ScreenshotCapture.captureAllDisplays()
+                Self.log.info("captured: displays=\(shots.count)")
                 present(shots: shots, windows: windows)
             } catch {
-                end(.failed("Không chụp được màn hình (\(error.localizedDescription))"))
+                end(.failed("Không chụp được màn hình (\(error.localizedDescription))"), reason: "capture-error: \(error.localizedDescription)")
             }
         }
     }
@@ -52,24 +70,32 @@ final class ScreenshotController {
         let m = ScreenshotModel(shots: shots, windows: windows)
         m.onCopy = { [weak self] in self?.copyResult() }
         m.onSave = { [weak self] in self?.saveResult() }
-        m.onCancel = { [weak self] in self?.end(.cancelled) }
+        m.onCancel = { [weak self] in self?.end(.cancelled, reason: "user-cancel") }
         model = m
         panels = shots.enumerated().map { i, shot in
             let p = ScreenshotPanel(model: m, frame: shot.appKitFrame)
             p.contentView = ScreenshotCanvasView(index: i, model: m, frame: NSRect(origin: .zero, size: shot.size))
             return p
         }
-        // Màn hình khác đổi cấu hình, hoặc app khác giành focus ⇒ bỏ lượt (không để lớp phủ kẹt không thoát được).
-        let nc = NotificationCenter.default
+        // Chỉ bỏ lượt khi CẤU HÌNH màn hình thật sự đổi (rút/cắm màn hình, đổi độ phân giải). Không bỏ khi vflow mất
+        // focus: trình duyệt (Brave/Chrome) giành lại focus chỉ vài chục ms sau khi ta kích hoạt — trước đây điều đó
+        // làm lớp phủ tắt ngay ("bấm mà không có gì xảy ra"). Thông báo này còn bắn khi chỉ ĐỘ SÁNG/EDR đổi, nên so
+        // sánh khung màn hình thật thay vì tin thông báo.
+        let capturedFrames = shots.map(\.appKitFrame)
         observers = [
-            nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.end(.cancelled) }
-            },
-            nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.end(.cancelled) }
+            NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard NSScreen.screens.map(\.frame) != capturedFrames else { return }
+                    self?.end(.cancelled, reason: "screens-changed")
+                }
             },
         ]
-        NSApp.activate(ignoringOtherApps: true)
+        escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            MainActor.assumeIsolated { self?.end(.cancelled, reason: "esc-global") }
+        }
+        // KHÔNG `NSApp.activate`: kích hoạt vflow từ phím tắt toàn cục làm ứng dụng đang dùng (nhất là trình duyệt) giành
+        // lại focus và Space/toàn màn hình nhảy lung tung. Panel `.nonactivatingPanel` vẫn nhận chuột và bàn phím.
         let mouse = NSEvent.mouseLocation
         let keyIndex = shots.firstIndex { $0.appKitFrame.contains(mouse) } ?? 0
         for (i, p) in panels.enumerated() where i != keyIndex { p.orderFrontRegardless() }
@@ -78,6 +104,7 @@ final class ScreenshotController {
         // Viền cửa sổ dưới con trỏ hiện NGAY (không đợi con trỏ nhúc nhích).
         let frame = shots[keyIndex].appKitFrame
         m.updateHover(display: keyIndex, at: ShotPoint(x: Double(mouse.x - frame.minX), y: Double(frame.maxY - mouse.y)))
+        Self.log.info("presented: panels=\(self.panels.count) keyScreen=\(keyIndex)")
     }
 
     // MARK: kết quả
@@ -89,7 +116,7 @@ final class ScreenshotController {
         canvases.forEach { $0.commitText() }
         guard let m = model, m.selection != nil else { NSSound.beep(); return nil }
         guard let image = m.renderResult(), let size = m.resultPointSize, let png = ScreenshotRenderer.pngData(image) else {
-            end(.failed("Không dựng được ảnh chụp"))
+            end(.failed("Không dựng được ảnh chụp"), reason: "render-failed")
             return nil
         }
         return (image, png, size)
@@ -102,11 +129,15 @@ final class ScreenshotController {
         pb.declareTypes([.png, .tiff], owner: nil)
         pb.setData(r.png, forType: .png)
         if let tiff = NSImage(cgImage: r.image, size: r.size).tiffRepresentation { pb.setData(tiff, forType: .tiff) }
-        end(.copied)
+        end(.copied, reason: "copied")
     }
 
     private func saveResult() {
-        guard let r = renderResult(), let host = NSApp.keyWindow ?? panels.first else { return }
+        guard let r = renderResult() else { return }
+        let host = panels.indices.contains(model?.activeDisplay ?? 0) ? panels[model?.activeDisplay ?? 0] : panels.first
+        guard let host else { return }
+        // Người dùng vừa bấm "Lưu": lúc này mới kích hoạt vflow để hộp thoại Lưu nhận được bàn phím.
+        NSApp.activate()
         let sheet = NSSavePanel()
         sheet.allowedContentTypes = [.png]
         sheet.canCreateDirectories = true
@@ -118,9 +149,9 @@ final class ScreenshotController {
                 do {
                     try r.png.write(to: url, options: .atomic)
                     self.defaults.set(url.deletingLastPathComponent().path, forKey: Self.saveDirectoryKey)
-                    self.end(.saved(url))
+                    self.end(.saved(url), reason: "saved")
                 } catch {
-                    self.end(.failed("Không lưu được ảnh (\(error.localizedDescription))"))
+                    self.end(.failed("Không lưu được ảnh (\(error.localizedDescription))"), reason: "save-failed")
                 }
             }
         }
@@ -136,11 +167,14 @@ final class ScreenshotController {
 
     // MARK: kết thúc
 
-    private func end(_ outcome: ScreenshotOutcome) {
+    private func end(_ outcome: ScreenshotOutcome, reason: String? = nil) {
         guard busy else { return }
         busy = false
+        Self.log.info("end: outcome=\(outcome.logName, privacy: .public) reason=\(reason ?? outcome.logName, privacy: .public)")
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
+        if let m = escMonitor { NSEvent.removeMonitor(m) }
+        escMonitor = nil
         panels.forEach { p in
             p.orderOut(nil)
             p.contentView = nil // gỡ view ⇒ nhả ảnh chụp khỏi RAM
@@ -149,7 +183,8 @@ final class ScreenshotController {
         model = nil
         let app = previousApp
         previousApp = nil
-        app?.activate()
+        // Lớp phủ không kích hoạt vflow; chỉ khi vflow đã thành ứng dụng đang dùng (vd. mở hộp thoại Lưu) mới trả focus.
+        if NSApp.isActive { app?.activate() }
         let done = completion
         completion = nil
         done?(outcome)
