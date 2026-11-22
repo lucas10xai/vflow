@@ -45,7 +45,7 @@ const tone = (rate, seconds, amp = 0.3, channels = 1) => {
   return x;
 };
 
-let home; let token; let port; let server; let settings; let stats; let audio; let sttText; let sttDelay; let logs;
+let home; let token; let port; let server; let settings; let stats; let audio; let sttText; let sttDelay; let logs; let sttCalls;
 /** Ghi đè cài đặt CHỈ cho kho âm thanh (miền thật của audio_history_mb là 50–2000 MB, quá lớn để vượt bằng audio thử). */
 let budgetOverride = {};
 
@@ -58,15 +58,17 @@ before(async () => {
   stats = createStatsStore({ path: path.join(home, 'stats.json'), historyPath: path.join(home, 'history.jsonl') });
   audio = createAudioStore({ home, settings: { get: () => ({ ...settings.get(), ...budgetOverride }) }, pruneIntervalMs: 0 });
   logs = [];
+  sttCalls = [];
   const post = createPostProcessor({ dictionaryPath: path.join(home, 'dictionary.json'), snippets, settings, log: () => {} });
   sttText = 'ĐI PLÔI LÊN STAGING';
   sttDelay = 0;
   const stt = createStt({
     home, config: { default_model: 'fake' },
-    providerFactory: (id) => (id === 'fake' ? {
+    providerFactory: (id) => (id === 'fake' || id === 'whisper-small-multilingual' ? {
       loaded: false,
       async loadModel() { this.loaded = true; },
-      async transcribe({ pcm, sampleRate }) {
+      async transcribe({ pcm, sampleRate, language }) {
+        sttCalls.push({ model: id, language });
         if (sttDelay) await new Promise((r) => setTimeout(r, sttDelay));
         return { text: sttText, audio_ms: Math.round((pcm.length / sampleRate) * 1000), stt_ms: 7 };
       },
@@ -85,8 +87,9 @@ after(async () => {
 beforeEach(async () => {
   sttText = 'ĐI PLÔI LÊN STAGING';
   sttDelay = 0;
+  sttCalls = [];
   budgetOverride = {};
-  settings.update({ audio_history: false, whisper_mode: false, audio_history_mb: 200, audio_history_days: 7 });
+  settings.update({ audio_history: false, whisper_mode: false, audio_history_mb: 200, audio_history_days: 7, stt_language: 'vi' });
   audio.removeAll();
 });
 
@@ -160,6 +163,33 @@ test('/v1/teach: yêu cầu thứ hai khi đang bận ⇒ 429 busy; xong thì nh
   assert.equal((await request(port, token, { method: 'GET', path: '/v1/teach' })).status, 405);
   const noAuth = await request(port, token, { method: 'POST', path: '/v1/teach', contentType: 'audio/wav', body, auth: false });
   assert.equal(noAuth.status, 401);
+});
+
+test('/v1/teach: truyền đúng stt_language ("auto") và query ?lang xuống STT; lang không hợp lệ ⇒ 400 bad_request', async () => {
+  settings.update({ stt_language: 'auto' });
+  const body = encodeWav(tone(16000, 1), 16000);
+
+  const rAuto = await request(port, token, { method: 'POST', path: '/v1/teach?model=whisper-small-multilingual', contentType: 'audio/wav', body });
+  assert.equal(rAuto.status, 200, JSON.stringify(rAuto));
+  assert.equal(sttCalls.at(-1).model, 'whisper-small-multilingual');
+  assert.equal(sttCalls.at(-1).language, 'auto');
+
+  const rEn = await request(port, token, { method: 'POST', path: '/v1/teach?model=whisper-small-multilingual&lang=en', contentType: 'audio/wav', body });
+  assert.equal(rEn.status, 200, JSON.stringify(rEn));
+  assert.equal(sttCalls.at(-1).language, 'en');
+
+  const rBadLang = await request(port, token, { method: 'POST', path: '/v1/teach?model=whisper-small-multilingual&lang=fr', contentType: 'audio/wav', body });
+  assert.equal(rBadLang.status, 400);
+  assert.equal(rBadLang.json.error.code, 'bad_request');
+
+  const rFakeAuto = await request(port, token, { method: 'POST', path: '/v1/teach', contentType: 'audio/wav', body });
+  assert.equal(rFakeAuto.status, 400);
+  assert.equal(rFakeAuto.json.error.code, 'bad_request');
+
+  const rSilent = await request(port, token, { method: 'POST', path: '/v1/teach', contentType: 'audio/wav', body: encodeWav(new Float32Array(1600), 16000) });
+  assert.equal(rSilent.status, 200, JSON.stringify(rSilent));
+  assert.equal(rSilent.json.heard, '');
+  assert.equal(rSilent.json.stt_ms, 0);
 });
 
 // ---------------------------------------------------------------- audio_id + kho WAV

@@ -270,7 +270,7 @@ private func json(_ s: String) -> Data { Data(s.utf8) }
 
     @Test func chữĐánhĐổiWhisperSmallKhớpVíDụNhiệmVụ() throws {
         let e = try #require(ModelCatalog.entry(for: "whisper-small-multilingual"))
-        #expect(e.tradeoffLine == "Việt + Anh · chậm hơn (~1,2 s cho câu 10 giây) · cần ~1 GB bộ nhớ · 610 MB · giấy phép MIT")
+        #expect(e.tradeoffLine == "Việt + Anh · chậm hơn (~1,3 s cho câu 5 giây; ~3 s cho câu 10 giây) · cần ~1 GB bộ nhớ · 610 MB · giấy phép MIT")
         #expect(e.licenseName == "MIT")
     }
 

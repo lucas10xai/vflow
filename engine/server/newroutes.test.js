@@ -47,7 +47,7 @@ const sine = (rate, seconds, amp = 0.3) => {
   return x;
 };
 
-let home; let token; let port; let server; let settings; let stats; let sttCalls;
+let home; let token; let port; let server; let settings; let stats; let sttCalls; let inFlight; let maxInFlight;
 
 before(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'vflow-newroutes-'));
@@ -61,17 +61,25 @@ before(async () => {
   const corrections = createCorrectionsStore({ path: path.join(home, 'corrections.json') });
   const post = createPostProcessor({ dictionaryPath: path.join(home, 'dictionary.json'), snippets, settings, corrections, log: () => {} });
   sttCalls = [];
+  inFlight = 0;
+  maxInFlight = 0;
   const stt = createStt({
     home, config: { default_model: 'fake' },
-    providerFactory: (id) => (id === 'fake' ? {
+    providerFactory: (id) => (id === 'fake' || id === 'whisper-small-multilingual' ? {
       loaded: false,
       async loadModel() { this.loaded = true; },
-      async transcribe({ pcm, sampleRate }) {
-        sttCalls.push({ peak: Math.max(...Array.from(pcm).map(Math.abs)), n: pcm.length });
-        // Độ trễ nhỏ CỐ Ý: để test 429 "busy" của /v1/partial không phụ thuộc may rủi thời điểm
-        // (hai yêu cầu gửi gần như đồng thời phải chắc chắn chồng lấp ở phía server).
-        await new Promise((r) => setTimeout(r, 40));
-        return { text: 'gạch dưới a b c một dấu chấm hai dấu chấm', audio_ms: Math.round((pcm.length / sampleRate) * 1000), stt_ms: 5 };
+      async transcribe({ pcm, sampleRate, language }) {
+        inFlight += 1;
+        if (inFlight > maxInFlight) maxInFlight = inFlight;
+        try {
+          sttCalls.push({ model: id, peak: Math.max(...Array.from(pcm).map(Math.abs)), n: pcm.length, language });
+          // Độ trễ nhỏ CỐ Ý: để test 429 "busy" của /v1/partial không phụ thuộc may rủi thời điểm
+          // (hai yêu cầu gửi gần như đồng thời phải chắc chắn chồng lấp ở phía server).
+          await new Promise((r) => setTimeout(r, 40));
+          return { text: 'gạch dưới a b c một dấu chấm hai dấu chấm', audio_ms: Math.round((pcm.length / sampleRate) * 1000), stt_ms: 5 };
+        } finally {
+          inFlight -= 1;
+        }
       },
     } : null),
   });
@@ -263,4 +271,57 @@ test('POST /v1/partial: chỉ từ điển, không ghi history/thống kê, tố
 
   const statsAfter = await request(port, token, { path: '/v1/stats?weeks=1' });
   assert.deepEqual(statsAfter.json.total_count, statsBefore.json.total_count, '/v1/partial không được ghi thống kê');
+});
+
+test('POST /v1/partial: truyền đúng stt_language ("auto") và query ?lang xuống STT; lang không hợp lệ ⇒ 400 bad_request', async () => {
+  try {
+    await request(port, token, { method: 'PUT', path: '/v1/settings', body: JSON.stringify({ stt_language: 'auto' }) });
+
+    const rAuto = await request(port, token, { method: 'POST', path: '/v1/partial?model=whisper-small-multilingual', body: wav(1), contentType: 'audio/wav' });
+    assert.equal(rAuto.status, 200, JSON.stringify(rAuto));
+    assert.equal(sttCalls.at(-1).model, 'whisper-small-multilingual');
+    assert.equal(sttCalls.at(-1).language, 'auto');
+
+    const rEn = await request(port, token, { method: 'POST', path: '/v1/partial?model=whisper-small-multilingual&lang=en', body: wav(1), contentType: 'audio/wav' });
+    assert.equal(rEn.status, 200, JSON.stringify(rEn));
+    assert.equal(sttCalls.at(-1).language, 'en');
+
+    const rBadLang = await request(port, token, { method: 'POST', path: '/v1/partial?model=whisper-small-multilingual&lang=fr', body: wav(1), contentType: 'audio/wav' });
+    assert.equal(rBadLang.status, 400);
+    assert.equal(rBadLang.json.error.code, 'bad_request');
+
+    const rFakeAuto = await request(port, token, { method: 'POST', path: '/v1/partial', body: wav(1), contentType: 'audio/wav' });
+    assert.equal(rFakeAuto.status, 400);
+    assert.equal(rFakeAuto.json.error.code, 'bad_request');
+  } finally {
+    await request(port, token, { method: 'PUT', path: '/v1/settings', body: JSON.stringify({ stt_language: 'vi' }) });
+  }
+});
+
+test('POST /v1/partial + POST /v1/transcribe đồng thời không chạy stt.transcribe chồng chéo (serialQueue); 2 /v1/partial đồng thời vẫn trả 200 + 429 busy', async () => {
+  maxInFlight = 0;
+  const [pRes1, tRes1] = await Promise.all([
+    request(port, token, { method: 'POST', path: '/v1/partial', body: wav(1), contentType: 'audio/wav' }),
+    request(port, token, { method: 'POST', path: '/v1/transcribe?mode=normal', body: wav(1), contentType: 'audio/wav' }),
+  ]);
+  assert.equal(pRes1.status, 200, JSON.stringify(pRes1));
+  assert.equal(tRes1.status, 200, JSON.stringify(tRes1));
+  assert.equal(maxInFlight, 1, 'partial trước + transcribe sau không được chạy STT chồng chéo');
+
+  maxInFlight = 0;
+  const [tRes2, pRes2] = await Promise.all([
+    request(port, token, { method: 'POST', path: '/v1/transcribe?mode=normal', body: wav(1), contentType: 'audio/wav' }),
+    request(port, token, { method: 'POST', path: '/v1/partial', body: wav(1), contentType: 'audio/wav' }),
+  ]);
+  assert.equal(tRes2.status, 200, JSON.stringify(tRes2));
+  assert.equal(pRes2.status, 200, JSON.stringify(pRes2));
+  assert.equal(maxInFlight, 1, 'transcribe trước + partial sau không được chạy STT chồng chéo');
+
+  const [b1, b2] = await Promise.all([
+    request(port, token, { method: 'POST', path: '/v1/partial', body: wav(1), contentType: 'audio/wav' }),
+    request(port, token, { method: 'POST', path: '/v1/partial', body: wav(1), contentType: 'audio/wav' }),
+  ]);
+  assert.deepEqual([b1.status, b2.status].sort(), [200, 429], JSON.stringify([b1, b2]));
+  const busy = b1.status === 429 ? b1 : b2;
+  assert.equal(busy.json.error.code, 'busy');
 });

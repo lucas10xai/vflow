@@ -62,7 +62,7 @@ public enum ModelCatalog {
             licenseURL: "https://github.com/openai/whisper/blob/main/LICENSE",
             homepageURL: "https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/small.html",
             downloadSizeText: "610 MB",
-            tradeoffLine: "Việt + Anh · chậm hơn (~1,2 s cho câu 10 giây) · cần ~1 GB bộ nhớ · 610 MB · giấy phép MIT",
+            tradeoffLine: "Việt + Anh · chậm hơn (~1,3 s cho câu 5 giây; ~3 s cho câu 10 giây) · cần ~1 GB bộ nhớ · 610 MB · giấy phép MIT",
             measuredCaveat: "Đo bằng giọng tổng hợp (macOS \u{201C}say\u{201D}): WER tiếng Việt thuần 9,6%, tiếng Anh thuần 2,5%, Việt xen Anh 50,0%. Chưa đo bằng giọng người dùng thật."),
         "whisper-base-multilingual": ModelCatalogEntry(
             title: "Whisper base đa ngôn ngữ (sherpa-onnx, CPU)",

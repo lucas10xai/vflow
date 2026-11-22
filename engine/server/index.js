@@ -772,6 +772,8 @@ export function createServer({
     partialBusy = true;
     try {
       const model = url.searchParams.get('model') || stt.defaultModel;
+      const lang = url.searchParams.get('lang') || settings.get().stt_language || 'vi';
+      if (!LANGS.has(lang)) throw new HttpError('bad_request', `lang không hợp lệ: ${lang}`);
       if (!stt.isKnown(model)) throw new HttpError('bad_request', `Không có model "${model}".`);
       let bytes = await readBody(req, MAX_AUDIO_BYTES);
       let wave = decodeAudio(bytes, req.headers['content-type']);
@@ -783,14 +785,15 @@ export function createServer({
       }
       const audioMs = durationMs(wave.samples.length, wave.sampleRate);
       entry.audio_ms = audioMs;
-      await stt.ensure(model);
-      let text = '';
-      let sttMs = 0;
-      if (!isSilence(wave.samples, wave.sampleRate)) {
-        const r = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate });
-        text = r.text;
-        sttMs = r.stt_ms;
-      }
+      const r = await enqueue(async () => {
+        if (res.destroyed || req.socket?.destroyed) return null;
+        await stt.ensure(model);
+        if (isSilence(wave.samples, wave.sampleRate)) return { text: '', sttMs: 0 };
+        const out = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate, language: lang });
+        return { text: out.text, sttMs: out.stt_ms };
+      });
+      if (!r) return;
+      const { text, sttMs } = r;
       entry.stt_ms = sttMs;
       const d = text === '' ? { text: '' } : await callPost(() => post.dictionary.applyPreview(text));
       sendJson(res, 200, { text: d.text, audio_ms: audioMs, stt_ms: sttMs });
@@ -812,6 +815,8 @@ export function createServer({
     teachBusy = true;
     try {
       const model = url.searchParams.get('model') || stt.defaultModel;
+      const lang = url.searchParams.get('lang') || settings.get().stt_language || 'vi';
+      if (!LANGS.has(lang)) throw new HttpError('bad_request', `lang không hợp lệ: ${lang}`);
       if (!stt.isKnown(model)) throw new HttpError('bad_request', `Không có model "${model}".`);
       const bytes = await readBody(req, MAX_AUDIO_BYTES);
       const wave = decodeAudio(bytes, req.headers['content-type']);
@@ -824,7 +829,7 @@ export function createServer({
       let heard = '';
       let sttMs = 0;
       if (!isSilence(wave.samples, wave.sampleRate)) {
-        const r = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate });
+        const r = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate, language: lang });
         heard = normalizeModelText(r.text);
         sttMs = r.stt_ms;
       }
