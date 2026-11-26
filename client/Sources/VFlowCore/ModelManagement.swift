@@ -177,6 +177,12 @@ public enum ModelPickerBuilder {
         if case .notDownloaded(let reason) = row.availability, row.kind == "local" { return reason != "checksum_unverified" }
         return false
     }
+
+    /// Model chọn được NGAY trong Cài đặt: chỉ model cục bộ ĐÃ CÓ tệp (không tải/giấy phép trong ô chọn nhanh —
+    /// model chưa tải đi qua màn hình chọn model). Giữ nguyên thứ tự engine trả về.
+    public static func selectable(_ rows: [ModelPickerRow]) -> [ModelPickerRow] {
+        rows.filter { $0.kind == "local" && $0.availability.isDownloaded }
+    }
 }
 
 /// Xoá model đã tải — vận hành thuần trên hệ tệp (KHÔNG có endpoint HTTP xoá model trong hợp đồng;

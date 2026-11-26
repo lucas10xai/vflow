@@ -116,6 +116,17 @@ private func json(_ s: String) -> Data { Data(s.utf8) }
         #expect(!rows[0].isSelected && rows[1].isSelected)
     }
 
+    @Test func ôChọnNhanhChỉGồmModelCụcBộĐãCóTệp_GiữThứTự() {
+        let rows = ModelPickerBuilder.rows(models: [
+            status("a", loaded: true),
+            status("b", loaded: false, reason: "not_downloaded"),
+            status("c", kind: "remote", loaded: false, reason: "tunnel_down"),
+            status("d", loaded: false, reason: "not_loaded"),
+            status("e", loaded: false, reason: "files_missing"), // có tệp nhưng nạp lỗi vẫn là model đã tải
+        ], selectedID: nil)
+        #expect(ModelPickerBuilder.selectable(rows).map(\.id) == ["a", "d", "e"])
+    }
+
     // BẤT BIẾN: không cho xoá model đang dùng (nhiệm vụ F2, mục 1). "Đang dùng" = người dùng đã chọn
     // THẲNG (isSelected) HOẶC engine đang giữ model đó trong bộ nhớ (loaded == true) — xoá tệp dưới một
     // model đang nạp là rủi ro không cần thiết, dù người dùng chưa từng chọn thẳng nó.

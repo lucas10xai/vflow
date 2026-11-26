@@ -36,6 +36,9 @@ struct VoiceSettingsTab: View {
 
     var body: some View {
         Form {
+            if model.engineReady && !model.engineBlocked {
+                ModelPickerSection(controller: controller) { Task { await load() } }
+            }
             hotkeySections
             body_
         }

@@ -20,12 +20,14 @@
   - **Đọc chú thích bằng giọng:** khi lớp phủ đang mở và đang gõ chữ chú thích, giữ phím nói như thường — chữ nhận dạng được vào ô chú thích, KHÔNG dán vào ứng dụng phía sau (lớp phủ hiện nhãn "Đang nghe…/Đang xử lý…").
   - **Lịch sử ảnh chụp (tuỳ chọn, MẶC ĐỊNH TẮT):** Cài đặt › Phím tắt › Lịch sử ảnh chụp — lưu ảnh vừa sao chép/lưu/ghim vào `<VFLOW_HOME>/screenshots` (thư mục 0700, tệp 0600), tự xoá theo số ngày (mặc định 7) / dung lượng (500 MB) / tối đa 300 ảnh, dọn cả lúc khởi động kể cả khi đang tắt; menu "Ảnh chụp gần đây", mở thư mục, xoá toàn bộ (có hỏi lại).
   - **Mục "Chụp màn hình" trong cửa sổ chính** (thanh bên › Công cụ, ⌘4): nút **Chụp ngay**, **Chụp lại vùng vừa chụp**, **Hẹn giờ** 3/5/10 giây, "Đóng N ảnh ghim", danh sách mọi công cụ có trong lúc chụp, trạng thái quyền Ghi màn hình/Trợ năng (kèm nút mở Cài đặt hệ thống) và "Ảnh chụp gần đây" (bật/tắt lịch sử, ảnh thu nhỏ, Mở/Hiện trong Finder). Bấm chụp từ cửa sổ vflow thì cửa sổ chính/Cài đặt được ẩn trước để không lọt vào ảnh. Phím chuyển mục Từ điển/Snippets đổi từ ⌘4/⌘5 thành ⌘5/⌘6. `--open-tab chupmanhinh`.
+- **Chọn model nhận dạng ngay trong Cài đặt › Giọng nói** (đầu tab, mục "Model nhận dạng"): ô chọn các model ĐÃ TẢI kèm dòng đánh đổi (tốc độ/RAM/giấy phép) của model đang chọn; chọn xong vflow nạp thử model ngay (lỗi hiện tại chỗ, giữ lựa chọn cũ) rồi mới lưu. Tải thêm/xoá/xem giấy phép vẫn ở "Quản lý model…". "Mặc định của engine" = dùng `default_model` trong cấu hình engine.
 
 ### Đổi
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
 
 ### Sửa
 - App không còn treo cứng (giao diện, phím tắt, đồng hồ) khi hệ thống âm thanh (coreaudiod) phản hồi chậm hoặc kẹt lúc bắt đầu ghi âm — thường gặp khi có micro iPhone (Continuity) hoặc thiết bị âm thanh vừa đổi. Việc mở micro giờ chạy trên hàng đợi nền với hạn chót 3 giây; quá hạn thì báo lỗi "micro hoặc âm thanh hệ thống không phản hồi" thay vì đứng im. Áp dụng cả cho ghi âm chính và sheet Dạy từ.
+- Engine: Whisper được nạp ngay với đúng `stt_language` thay vì nạp rỗng rồi dựng lại cả model (~1 GB) ở câu nói đầu tiên — bỏ ~1 giây trễ và đỉnh RAM gấp đôi ở câu đầu sau khi engine khởi động.
 
 ### Đã biết
 - Micro mở chậm hơn 3 giây (dù bình thường) sẽ bị báo lỗi; nhả phím rất nhanh trước khi micro lên gửi âm thanh rỗng như một cú chạm nhanh; engine âm thanh bị kẹt thật sẽ giữ một luồng nền cho tới khi hệ thống nhả.
