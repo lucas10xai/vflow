@@ -84,3 +84,26 @@ test('createLocalProvider (whisper): stt_language=vi|en dẫn tới đúng tham 
   await p.transcribe(input('vi'));
   assert.deepEqual(loadedLanguages, ['', 'vi', 'en', '', 'vi'], 'đổi lại vi sau auto ⇒ nạp lại một lần nữa');
 });
+
+test('createLocalProvider (whisper): loadModel(id, {language}) nạp ĐÚNG ngôn ngữ ngay từ đầu ⇒ câu đầu không phải dựng lại model', async (t) => {
+  const home = fakeWhisperHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const loadedLanguages = [];
+  const p = createLocalProvider({ home, sherpa: fakeWhisperSherpa(loadedLanguages) });
+  const input = (language) => ({ pcm: new Float32Array(16), sampleRate: 16000, language });
+
+  await p.loadModel('whisper-tiny-multilingual', { language: 'vi' });
+  await p.transcribe(input('vi'));
+  assert.deepEqual(loadedLanguages, ['vi'], 'stt_language=vi ⇒ một lần dựng duy nhất, không còn lần dựng rỗng rồi dựng lại');
+});
+
+test('createLocalProvider (whisper): language lạ/"auto" khi nạp ⇒ chuỗi rỗng, KHÔNG BAO GIỜ truyền "auto" hay mã model không hỗ trợ', async (t) => {
+  const home = fakeWhisperHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  for (const language of ['auto', 'xx', undefined]) {
+    const loadedLanguages = [];
+    const p = createLocalProvider({ home, sherpa: fakeWhisperSherpa(loadedLanguages) });
+    await p.loadModel('whisper-tiny-multilingual', { language });
+    assert.deepEqual(loadedLanguages, [''], `language=${language}`);
+  }
+});

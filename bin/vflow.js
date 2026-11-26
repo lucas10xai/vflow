@@ -148,7 +148,7 @@ async function cmdServe(args) {
   const real = await listen(server, port);
   err(`vflow engine đang nghe http://127.0.0.1:${real} (token: ${path.join(home, 'token')}${created ? ', vừa tạo' : ''})`);
   try {
-    await stt.ensure(stt.defaultModel);
+    await stt.ensure(stt.defaultModel, { language: settings.get().stt_language });
     err(`Đã tải model mặc định ${stt.defaultModel}.`);
   } catch (e) {
     err(`CẢNH BÁO: model mặc định ${stt.defaultModel} chưa dùng được: ${/** @type {Error} */ (e).message}`);

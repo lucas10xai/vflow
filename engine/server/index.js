@@ -577,7 +577,7 @@ export function createServer({
 
     const work = enqueue(async () => {
       // Kiểm model trước cả khi im lặng: model hỏng phải báo lỗi, không trả "im lặng" giả.
-      await stt.ensure(model);
+      await stt.ensure(model, { language: lang });
       if (isSilence(wave.samples, wave.sampleRate)) return { silent: true, sttMs: 0, textRaw: '' };
       // "Nói nhỏ" (item 6, contract/engine-api.md mục "Giọng điệu và nói nhỏ"): khuếch đại TRƯỚC
       // STT, hoàn toàn trong máy. Dò im lặng ở TRÊN dùng audio gốc (gain không ảnh hưởng quyết định
@@ -787,7 +787,7 @@ export function createServer({
       entry.audio_ms = audioMs;
       const r = await enqueue(async () => {
         if (res.destroyed || req.socket?.destroyed) return null;
-        await stt.ensure(model);
+        await stt.ensure(model, { language: lang });
         if (isSilence(wave.samples, wave.sampleRate)) return { text: '', sttMs: 0 };
         const out = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate, language: lang });
         return { text: out.text, sttMs: out.stt_ms };
@@ -825,7 +825,7 @@ export function createServer({
       if (audioMs > MAX_TEACH_AUDIO_SECONDS * 1000) {
         throw new HttpError('too_long', `Âm thanh dài ${(audioMs / 1000).toFixed(1)} s, vượt giới hạn ${MAX_TEACH_AUDIO_SECONDS} s (không tự cắt).`);
       }
-      await stt.ensure(model);
+      await stt.ensure(model, { language: lang });
       let heard = '';
       let sttMs = 0;
       if (!isSilence(wave.samples, wave.sampleRate)) {

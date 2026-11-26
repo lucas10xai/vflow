@@ -47,14 +47,17 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
     return p;
   }
 
-  /** @param {string} id */
-  async function ensure(id) {
+  /**
+   * @param {string} id
+   * @param {{ language?: string }} [opts] ngôn ngữ dự kiến cho câu đầu — chỉ dùng khi PHẢI nạp model lúc này.
+   */
+  async function ensure(id, opts) {
     const p = providerFor(id);
     if (!p) throw new SttError('bad_request', `Không có model "${id}".`);
     if (p.loaded) return p;
     let pending = loading.get(id);
     if (!pending) {
-      pending = p.loadModel(id).then(
+      pending = p.loadModel(id, opts).then(
         () => { lastError.delete(id); return p; },
         (err) => {
           lastError.set(id, { reason: err?.reason ?? 'load_failed', message: err?.message ?? String(err) });
@@ -89,7 +92,7 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
       } else if (!languages.includes(language)) {
         throw new SttError('bad_request', `Model "${id}" không hỗ trợ ngôn ngữ "${language}". Hãy đổi model.`);
       }
-      const p = await ensure(id);
+      const p = await ensure(id, { language });
       return p.transcribe(input);
     },
 

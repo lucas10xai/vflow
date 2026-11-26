@@ -93,8 +93,13 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
     get loaded() { return recognizer !== null; },
     get loadMs() { return loadMs; },
 
-    /** @param {string} id */
-    async loadModel(id) {
+    /**
+     * @param {string} id
+     * @param {{ language?: string }} [opts] ngôn ngữ sẽ dùng cho câu đầu tiên (stt_language). Whisper nạp `language`
+     *   vào cấu hình recognizer, nên nạp ĐÚNG ngôn ngữ ngay từ đầu để câu đầu không phải dựng lại cả model ~1 GB lần nữa
+     *   (đo trên máy thật: dựng lại tốn ~1 s và giữ hai bản model trong RAM cho tới khi GC dọn).
+     */
+    async loadModel(id, { language } = {}) {
       const s = LOCAL_MODELS.find((m) => m.id === id);
       if (!s) throw modelUnavailable('unknown_model', `Không có model cục bộ "${id}".`);
       const { files } = await resolveModelFiles(home, id);
@@ -105,12 +110,13 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
       // sherpa-onnx (OfflineWhisperGreedySearchDecoder) coi "auto" là MỘT MÃ NGÔN NGỮ không hợp lệ
       // (chỉ nhận chuỗi rỗng để tự nhận ngôn ngữ, hoặc một mã ISO có trong lang2id của model) ⇒ nếu
       // truyền "auto" addon gọi SHERPA_ONNX_EXIT và TẮT LUÔN tiến trình Node, không ném lỗi JS bắt
-      // được. Nạp lần đầu LUÔN bằng chuỗi rỗng (tự nhận biết, an toàn làm mặc định); transcribe()
-      // nạp lại đúng ngôn ngữ (vi/en/…) khi yêu cầu khác với lần nạp hiện tại — xem buildWhisperRecognizer.
+      // được. Vì vậy chỉ truyền mã model thật sự hỗ trợ; mọi giá trị khác (thiếu, "auto", lạ) ⇒ chuỗi rỗng
+      // (tự nhận biết, an toàn). transcribe() vẫn nạp lại nếu câu sau đòi ngôn ngữ khác — xem buildWhisperRecognizer.
+      const initialLanguage = language && language !== 'auto' && (s.languages ?? []).includes(language) ? language : '';
       if (s.engine === 'offline-transducer' || s.engine === 'online-transducer') {
         modelConfig.transducer = { encoder: files.encoder, decoder: files.decoder, joiner: files.joiner };
       } else if (s.engine === 'whisper') {
-        modelConfig.whisper = { encoder: files.encoder, decoder: files.decoder, language: '', task: 'transcribe' };
+        modelConfig.whisper = { encoder: files.encoder, decoder: files.decoder, language: initialLanguage, task: 'transcribe' };
       }
       const featConfig = { sampleRate: TARGET_RATE, featureDim: 80 };
       try {
@@ -125,7 +131,7 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
       spec = s;
       if (s.engine === 'whisper') {
         whisperFiles = files;
-        whisperLang = '';
+        whisperLang = initialLanguage;
         sherpaLib = lib;
       }
       loadMs = Math.round(performance.now() - t0);
