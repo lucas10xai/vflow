@@ -352,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let c = controller, !terminating else { return .terminateNow }
+        if let module = c.meetingModule, !module.confirmQuit() { return .terminateCancel }
         terminating = true
         Task { @MainActor in
             await c.shutdown()

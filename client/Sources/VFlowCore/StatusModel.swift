@@ -190,8 +190,8 @@ public struct StatusModel: Equatable, Sendable {
         case .failed(let e): return (ErrorText.message(e), [])
         case .running(let owned, let h):
             let who = owned ? "engine con" : "dùng engine có sẵn"
-            let ready = h.models.filter(\.loaded).map(\.id)
-            let line = ready.isEmpty ? "\(who) v\(h.version), CHƯA có model sẵn sàng" : "\(who) v\(h.version), sẵn sàng"
+            let ready = h.models.contains(where: \.isUsable)
+            let line = ready ? "\(who) v\(h.version), sẵn sàng" : "\(who) v\(h.version), CHƯA có model sẵn sàng"
             return (line, h.models)
         }
     }

@@ -238,7 +238,7 @@ Luôn gửi `"stream": false`. Máy chủ đã thấy trả luồng SSE (`data: 
 | `voice_commands` | `[{phrase,action}]` ≤50 | `[]` | `action`: `{type:"key",combo}` hoặc `{type:"text",text}`; chỉ khớp ở CUỐI câu, cần `actions_enabled` |
 | `file_tags`, `file_tag_roots` | bool, `[đường dẫn]` ≤10 | `true`, `[]` | đọc tên tệp ⇒ `@đường/dẫn`; chỉ trong terminal/IDE/công cụ AI và chỉ khi khớp DUY NHẤT |
 | `hook_enabled` | bool | `false` | chạy `<home>/hooks/transcription`; `POST /v1/import` không bao giờ bật được |
-| `model_idle_minutes` | 0–240 | `15` | nhả model STT sau thời gian rảnh, 0 = giữ |
+| `model_idle_minutes` | 0–240 | `15` | nhả model STT sau thời gian rảnh (kết thúc tiến trình con giữ model), 0 = giữ |
 
 `mode=auto`: `site_rules` › `app_rules` › `auto.apps`. Thứ tự xử lý: snippet ⇒ lệnh thoại/enter ⇒ từ điển ⇒ thẻ tệp ⇒ số ⇒ ký hiệu ngữ cảnh ⇒ devspeech/dấu câu/làm sạch ⇒ LLM ⇒ chữ của lệnh thoại ⇒ hook.
 
@@ -251,7 +251,8 @@ Luôn gửi `"stream": false`. Máy chủ đã thấy trả luồng SSE (`data: 
 
 ### Nhận dạng
 - `/v1/transcribe` thêm query `site=<host>`; `mode` nhận `custom:<id>`.
-- `POST /v1/models/warm?model=&lang=` ⇒ `{ok,load_ms}`.
+- `POST /v1/models/warm?model=&lang=` ⇒ `{ok,load_ms}`. `serve` không tự nạp model khi khởi động; client gọi route này lúc bắt đầu ghi. Model đã tải mà chưa nạp có `loaded:false, reason:"not_loaded"` và vẫn dùng được ngay.
+- Tiến trình giữ model chết đột ngột ⇒ các lượt đang chờ nhận `model_unavailable` (`reason:"worker_exited"`), lượt sau tự nạp lại.
 - `POST /v1/audio/<id>/transcribe?model=&mode=&lang=` ⇒ như `/v1/transcribe`, không cộng thống kê, không ghi âm thanh mới.
 - `POST /v1/segments?offset_ms=&model=&lang=` (≤ 10 phút) ⇒ `{segments:[{start_ms,end_ms,text}],audio_ms}`.
 - Model có `reason:"runtime_unsupported"` (hiện là `cohere-transcribe-2-nano`): thư viện sherpa-onnx đang cài chưa chạy được; `pull` và nạp đều từ chối trước khi tải.

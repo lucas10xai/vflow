@@ -5,6 +5,7 @@
 import { performance } from 'node:perf_hooks';
 import { DEFAULT_MODEL, LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum } from './registry.js';
 import { createLocalProvider, loadSherpa } from './local.js';
+import { createIsolatedProvider } from './isolated.js';
 import { createRemoteProvider } from './remote.js';
 import { checkModelRuntime, resolveModelFiles } from './models.js';
 import { SttError } from './errors.js';
@@ -27,12 +28,13 @@ function checkLanguage(id, language) {
 /**
  * @param {{ home: string, config?: any, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch,
  *           sherpa?: () => any, numThreads?: number,
- *           providerFactory?: (id: string) => any, idleMinutes?: () => number,
+ *           providerFactory?: (id: string) => any, idleMinutes?: () => number, isolate?: boolean,
  *           clock?: typeof realClock }} opts
  *   `providerFactory` thay provider thật (dùng trong test server).
+ *   `isolate`: mỗi model cục bộ chạy trong một tiến trình con, nên nhả model là trả hết RAM cho máy.
  */
 export function createStt({ home, config = {}, env = process.env, fetchImpl, sherpa = loadSherpa,
-  numThreads, providerFactory, idleMinutes = () => 15, clock = realClock }) {
+  numThreads, providerFactory, idleMinutes = () => 15, isolate = false, clock = realClock }) {
   /** @type {Map<string, any>} */
   const providers = new Map();
   /** @type {Map<string, Promise<any>>} */
@@ -54,7 +56,8 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
       const spec = findModel(id);
       if (!spec) return null;
       if (spec.kind === 'local') {
-        p = createLocalProvider({ home, sherpa, ...(numThreads ? { numThreads } : {}) });
+        p = isolate ? createIsolatedProvider({ home, numThreads })
+          : createLocalProvider({ home, sherpa, ...(numThreads ? { numThreads } : {}) });
       } else {
         const url = config?.remote?.[spec.configKey]?.url ?? spec.defaultUrl;
         p = createRemoteProvider({ id, url, token: env.VFLOW_REMOTE_TOKEN || null, fetchImpl });

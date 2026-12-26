@@ -34,9 +34,11 @@ if [ "$BUNDLE_MODEL" = "0" ]; then
   echo "• --no-model: bản KHÔNG kèm model (phát hành công khai)"
 fi
 cd "$CLIENT_DIR"
+# Bản dựng riêng trỏ sang gói Swift khác có cùng sản phẩm VFlow; mặc định là gói của repo.
+PACKAGE_DIR="${VFLOW_PACKAGE_DIR:-$CLIENT_DIR}"
 echo "• swift build -c release (VFlow)…"
-swift build -c release --product VFlow -j "${VFLOW_BUILD_JOBS:-2}"
-BIN_DIR="$(swift build -c release --product VFlow --show-bin-path)"
+swift build --package-path "$PACKAGE_DIR" -c release --product VFlow -j "${VFLOW_BUILD_JOBS:-2}"
+BIN_DIR="$(swift build --package-path "$PACKAGE_DIR" -c release --product VFlow --show-bin-path)"
 BIN="$BIN_DIR/VFlow"
 [ -x "$BIN" ] || { echo "LỖI: không thấy nhị phân $BIN" >&2; exit 1; }
 
@@ -92,6 +94,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+# Lấy đúng mức macOS tối thiểu mà nhị phân được dựng cho.
+MIN_MACOS="$(xcrun vtool -show-build "$BIN" | awk '$1 == "minos" {print $2; exit}')"
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 echo "• trích metadata cho Phím tắt…"

@@ -230,14 +230,18 @@ struct MainWindowView: View {
 
     private var sidebar: some View {
         SidebarContent(selectedTab: viewModel.selectedTab, missingPermissionsCount: model.missingPermissions.count,
-                       onSelect: { tab in viewModel.selectedTab = tab },
+                       onSelect: select,
                        onOpenSettings: { controller.openSettingsWindow() })
+    }
+
+    private func select(_ tab: MainTab) {
+        if tab == .meetings, let module = controller.meetingModule { module.show() } else { viewModel.selectedTab = tab }
     }
 
     /// ⌘1…⌘8 chuyển mục thanh bên (nút ẩn — `MainTab.keyboardShortcutDigit`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
-            Button("") { viewModel.selectedTab = tab }
+            Button("") { select(tab) }
                 .keyboardShortcut(KeyEquivalent(tab.keyboardShortcutDigit), modifiers: .command)
                 .buttonStyle(.plain)
                 .frame(width: 0, height: 0)

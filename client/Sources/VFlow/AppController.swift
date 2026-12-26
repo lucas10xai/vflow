@@ -20,6 +20,8 @@ final class AppController: NSObject {
     lazy var talkDraw = TalkDrawController(app: self)
     lazy var screenRecord = ScreenRecordController(app: self)
     lazy var meeting = MeetingController(app: self)
+    /// Có ⇒ mọi lối vào "Cuộc họp" (thanh bên, menu, phím tắt, URL) chuyển sang module này.
+    let meetingModule = OffscreenRender.enabled ? nil : LocalModules.makeMeetingModule()
     lazy var readAloud = ReadAloudController(app: self)
     lazy var fileTranscriptions = FileTranscribeQueue(app: self)
     lazy var urlCommandRouter = UrlCommandRouter(app: self)
@@ -235,7 +237,10 @@ final class AppController: NSObject {
         screenRecord.toggle()
     }
 
+    var isRecordingMeeting: Bool { meetingModule?.isRecording ?? meeting.isActive }
+
     func toggleMeeting() {
+        if let meetingModule { meetingModule.toggle(); return }
         guard !screenRecord.reservesMicrophone else {
             setError("Đang quay màn hình có micro. Dừng quay trước khi ghi cuộc họp.", showOverlay: true)
             return
@@ -717,6 +722,7 @@ final class AppController: NSObject {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshUI() }
         }
+        meetingModule?.start()
         refreshUI()
         if showWindowOnLaunch { openStatusWindow() }
         if WelcomeDecision.shouldAutoShow(hasSeenWelcome: hasSeenWelcome, permissions: PermissionKind.items),
@@ -760,6 +766,8 @@ final class AppController: NSObject {
         }
     }
 
+    private func shutdownMeetingModule() async { await meetingModule?.shutdown() }
+
     /// Thoát: đóng các lượt thu trước, engine con cuối cùng.
     func shutdown() async {
         shuttingDown = true
@@ -780,8 +788,9 @@ final class AppController: NSObject {
         let feedback = OffscreenRender.enabled ? nil : audioFeedback
         async let screen: Void = screenRecord.finishForShutdown()
         async let meetingAudio: Void = meeting.finishForShutdown()
+        async let module: Void = shutdownMeetingModule()
         async let outputRestored = feedback?.finishForShutdown()
-        _ = await (screen, meetingAudio, outputRestored)
+        _ = await (screen, meetingAudio, module, outputRestored)
         await supervisor?.stop()
     }
 
@@ -789,6 +798,7 @@ final class AppController: NSObject {
     /// VFlow.app` khi đang chạy, menu ứng dụng/menu thanh trạng thái, hoặc (nếu bật) tự mở khi
     /// khởi động. `tab`: dùng cho `--open-tab` (chụp ảnh từng tab) và "Cài đặt…" (⌘,).
     func openStatusWindow(tab: MainTab? = nil) {
+        if tab == .meetings, let meetingModule { meetingModule.show(); return }
         refreshUI()
         statusWindow.show(tab: tab)
         if !OffscreenRender.enabled { NSApp.activate() }
@@ -1410,7 +1420,7 @@ final class AppController: NSObject {
     /// Đã nạp, hoặc đã tải mà engine tạm nhả khi rảnh: `prepareRecording` nạp trước ngay lúc bắt đầu ghi.
     private var localModelAvailable: Bool {
         guard case .running(_, let h) = engineState else { return false }
-        return h.models.contains { $0.kind == "local" && ($0.loaded || $0.reason == "not_loaded") }
+        return h.models.contains { $0.kind == "local" && $0.isUsable }
     }
 
     private func tickLivePreview(_ coordinator: LivePreviewCoordinator) async {

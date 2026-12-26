@@ -175,16 +175,10 @@ async function cmdServe(args) {
     dictionaryPath: path.join(home, 'dictionary.json'), config, fetchImpl: fetch, now: () => new Date(),
     snippets, settings, corrections, localLlm, home,
   });
-  const stt = createStt({ home, config, idleMinutes: () => settings.get().model_idle_minutes });
+  const stt = createStt({ home, config, idleMinutes: () => settings.get().model_idle_minutes, isolate: true });
   const server = createServer({ stt, post, token, snippets, settings, stats, audio, home, log, localLlm, callMeetingLlm });
   const real = await listen(server, port);
   err(`vflow engine đang nghe http://127.0.0.1:${real} (token: ${path.join(home, 'token')}${created ? ', vừa tạo' : ''})`);
-  try {
-    await stt.warm(stt.defaultModel, { language: settings.get().stt_language });
-    err(`Đã tải model mặc định ${stt.defaultModel}.`);
-  } catch (e) {
-    err(`CẢNH BÁO: model mặc định ${stt.defaultModel} chưa dùng được: ${/** @type {Error} */ (e).message}`);
-  }
   await new Promise((resolve) => {
     const stop = () => {
       process.off('SIGINT', stop);

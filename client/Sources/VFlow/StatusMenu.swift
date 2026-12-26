@@ -61,7 +61,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         if model.conflictWarning != nil { return ("exclamationmark.triangle", .warning, "vflow: xung đột phím ⌥") }
         if model.missingPermissions.isEmpty == false || !model.hotkeysActive { return ("exclamationmark.triangle", .warning, "vflow: cần xử lý lỗi") }
-        if model.models.contains(where: \.loaded) { return ("mic", .none, "vflow: sẵn sàng") }
+        if model.models.contains(where: \.isUsable) { return ("mic", .none, "vflow: sẵn sàng") }
         if model.engineHasFailed { return ("exclamationmark.triangle", .warning, "vflow: engine lỗi") }
         if !model.models.isEmpty { return ("mic.badge.xmark", .warning, "vflow: engine chạy nhưng chưa có model sẵn sàng") }
         return ("mic.slash", .warning, "vflow: engine chưa sẵn sàng")
@@ -89,7 +89,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(undo)
         menu.addItem(action(controller.talkDraw.isActive ? "Kết thúc vẽ và nói" : "Vẽ và nói", symbol: "pencil.line") { [weak controller] in controller?.toggleTalkDraw() })
         menu.addItem(action(controller.screenRecord.isActive ? "Dừng quay màn hình" : "Quay màn hình", symbol: "record.circle") { [weak controller] in controller?.toggleScreenRecord() })
-        menu.addItem(action(controller.meeting.isActive ? "Dừng ghi cuộc họp" : "Ghi cuộc họp", symbol: "person.2") { [weak controller] in controller?.toggleMeeting() })
+        menu.addItem(action(controller.isRecordingMeeting ? "Dừng ghi cuộc họp" : "Ghi cuộc họp", symbol: "person.2") { [weak controller] in controller?.toggleMeeting() })
         menu.addItem(action(controller.readAloud.isActive ? "Dừng đọc to" : "Đọc to", symbol: "speaker.wave.2") { [weak controller] in controller?.toggleReadAloud() })
         menu.addItem(action("Chụp màn hình", symbol: "camera.viewfinder") { [weak controller] in controller?.startScreenshot(afterDelay: 0.3) })
         let again = action("Chụp lại vùng vừa chụp", symbol: "arrow.counterclockwise") { [weak controller] in controller?.repeatLastScreenshot(afterDelay: 0.3) }
@@ -175,7 +175,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             modelMenu.addItem(disabled("Chưa đọc được /healthz"))
         } else {
             for m in model.models {
-                modelMenu.addItem(disabled(EngineAPI.menuLine(m), symbol: m.loaded ? "checkmark.circle" : "xmark.circle"))
+                modelMenu.addItem(disabled(EngineAPI.menuLine(m), symbol: m.isUsable ? "checkmark.circle" : "xmark.circle"))
             }
         }
         let modelItem = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
@@ -212,7 +212,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// thái đang ghi/dịch (dòng này chỉ nói engine/model, không nói đang ghi âm).
     private static func statusLineSymbol(_ model: StatusModel) -> String {
         if model.engineHasFailed || model.conflictWarning != nil { return "exclamationmark.triangle" }
-        if model.models.contains(where: \.loaded) { return "checkmark.circle" }
+        if model.models.contains(where: \.isUsable) { return "checkmark.circle" }
         return "ellipsis.circle"
     }
 

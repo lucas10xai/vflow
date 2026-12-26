@@ -533,11 +533,11 @@ private struct SystemDisclosure: View {
                 } else {
                     ForEach(model.models, id: \.id) { m in
                         HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: m.loaded ? "checkmark.circle" : "xmark.circle")
-                                .foregroundStyle(m.loaded ? Color.green : Color.orange)
+                            Image(systemName: m.isUsable ? "checkmark.circle" : "xmark.circle")
+                                .foregroundStyle(m.isUsable ? Color.green : Color.orange)
                             Text(m.id).font(.callout)
                             Text("(\(m.kind))").font(.caption).foregroundStyle(.secondary)
-                            Text(m.loaded ? "Sẵn sàng" : ModelReasonText.friendly(m.reason ?? "không rõ"))
+                            Text(m.isUsable ? "Sẵn sàng" : ModelReasonText.friendly(m.reason ?? "không rõ"))
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)

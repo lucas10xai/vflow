@@ -141,6 +141,9 @@ public struct ModelStatus: Equatable, Sendable {
     /// (contract mục Cấu hình: "từng model") — KHÔNG phải một trường chung ở gốc JSON.
     public var languages: [String]? = nil
     public var autoDetect: Bool? = nil
+
+    /// Dùng được ngay: đang nạp, hoặc đã tải về mà engine chưa nạp/đã nhả lúc rảnh (tự nạp khi bắt đầu nói).
+    public var isUsable: Bool { loaded || (kind == "local" && reason == "not_loaded") }
 }
 
 public struct Health: Equatable, Sendable {
@@ -493,9 +496,9 @@ public enum EngineAPI {
               let models = obj["models"] as? [[String: Any]] else { return nil }
         let modelStatus = models.compactMap(decodeModelStatus)
         // Khả năng ngôn ngữ nằm TỪNG model (contract), không có trường chung ở gốc JSON — lấy theo
-        // model ĐANG TẢI XONG (thật sự dùng được); chưa model nào tải xong ⇒ không xác định (`nil`),
+        // model đang nạp, không có thì model đã tải về; chưa có model nào dùng được ⇒ không xác định (`nil`),
         // KHÔNG đoán để UI coi là "chỉ tiếng Việt" một cách an toàn (xem `languageEnabled`).
-        let active = modelStatus.first { $0.loaded }
+        let active = modelStatus.first { $0.loaded } ?? modelStatus.first { $0.isUsable }
         return Health(version: version, models: modelStatus,
                       maxAudioSeconds: obj["max_audio_seconds"] as? Int,
                       languages: active?.languages, autoDetect: active?.autoDetect)
@@ -503,7 +506,7 @@ public enum EngineAPI {
 
     /// Dòng hiển thị trong menu cho một model.
     public static func menuLine(_ m: ModelStatus) -> String {
-        if m.loaded { return "\(m.id) (\(m.kind)): sẵn sàng" }
+        if m.isUsable { return "\(m.id) (\(m.kind)): sẵn sàng" }
         return "\(m.id) (\(m.kind)): chưa tải — \(m.reason ?? "không rõ lý do")"
     }
 
