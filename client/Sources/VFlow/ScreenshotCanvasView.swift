@@ -36,7 +36,8 @@ final class ScreenshotPanel: NSPanel {
         let plain = event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
         switch event.keyCode {
         case 53: model.cancel()          // Esc
-        case 36, 76: model.copy()        // Return / Enter
+        case 36, 76: // Return / Enter
+            if model.card == nil && !model.showsBackdrop { model.copy() } else { super.keyDown(with: event) }
         case 8 where plain: model.onCopyColor?() // C: chép mã màu dưới con trỏ (kính lúp)
         default: super.keyDown(with: event)
         }
@@ -45,7 +46,9 @@ final class ScreenshotPanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         // Đang gõ chữ: ⌘Z/⌘C… thuộc về ô nhập, không phải thanh công cụ.
-        guard !model.isEditingText, flags.contains(.command) else { return super.performKeyEquivalent(with: event) }
+        guard !model.isEditingText, model.card == nil, !model.showsBackdrop, flags.contains(.command) else {
+            return super.performKeyEquivalent(with: event)
+        }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "z": flags.contains(.shift) ? model.redo() : model.undo(); return true
         case "s": model.save(); return true
@@ -79,6 +82,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     /// Con trỏ (toạ độ màn hình) khi đang nằm trên màn hình này; `nil` khi ở ngoài.
     private(set) var mousePoint: ShotPoint?
     private var cardHost: NSHostingView<ScreenshotResultCardView>?
+    private var backdropHost: NSHostingView<ScreenshotBackdropView>?
     /// Ảnh gốc đã phủ lớp tối — dựng MỘT lần; mỗi khung hình chỉ vẽ ảnh này + phần sáng (đã cắt theo vùng chọn), nên
     /// kéo vùng chọn trên màn hình 5K vẫn mượt.
     private lazy var dimmedImage: CGImage? = Self.makeDimmed(shot.image)
@@ -144,6 +148,19 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { modelChanged() }
+    }
+
+    private var imageTransform: CGAffineTransform {
+        guard model.editingImage else { return .identity }
+        let scale = max(0.001, min(1, (bounds.width - 40) / shot.size.width, (bounds.height - 160) / shot.size.height))
+        let x = (bounds.width - shot.size.width * scale) / 2
+        let y = (bounds.height - 112 - shot.size.height * scale) / 2
+        return CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x, ty: y)
+    }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -159,9 +176,10 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         needsDisplay = true
         layoutToolbar()
         layoutCard()
+        layoutBackdrop()
         if let f = textField {
             if model.tool != .text { commitText(); return }
-            f.font = .systemFont(ofSize: CGFloat(model.strokeWidth.fontSize), weight: .semibold)
+            f.font = .systemFont(ofSize: CGFloat(model.strokeWidth.fontSize) * imageTransform.a, weight: .semibold)
             f.textColor = ScreenshotRenderer.nsColor(model.color)
             fitTextField()
         }
@@ -179,13 +197,18 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         toolbarHost.isHidden = !show
         guard show, let sel = model.selection else { return }
         let size = toolbarHost.fittingSize
-        let o = ScreenshotSelection.toolbarOrigin(selection: sel, toolbar: (Double(size.width), Double(size.height)), within: shot.bounds)
+        let shownSelection = ScreenshotRenderer.cgRect(sel).applying(imageTransform).shotRect
+        let o = ScreenshotSelection.toolbarOrigin(selection: shownSelection, toolbar: (Double(size.width), Double(size.height)), within: bounds.shotRect)
         toolbarHost.frame = NSRect(x: o.x, y: o.y, width: size.width, height: size.height)
     }
 
     /// Thẻ kết quả (chữ OCR/bản dịch) ở giữa vùng chọn, kẹp trong màn hình; nằm TRÊN thanh công cụ.
     private func layoutCard() {
-        guard showsToolbar, let card = model.card, model.activeDisplay == index else { cardHost?.isHidden = true; return }
+        guard showsToolbar, !model.showsBackdrop, let card = model.card, model.activeDisplay == index else {
+            cardHost?.removeFromSuperview()
+            cardHost = nil
+            return
+        }
         let root = ScreenshotResultCardView(model: model, card: card)
         if let h = cardHost { h.rootView = root } else {
             let h = NSHostingView(rootView: root)
@@ -193,9 +216,27 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             cardHost = h
         }
         guard let host = cardHost else { return }
+        centerCard(host)
+    }
+
+    private func layoutBackdrop() {
+        guard showsToolbar, model.showsBackdrop, model.activeDisplay == index else {
+            backdropHost?.removeFromSuperview()
+            backdropHost = nil
+            return
+        }
+        if backdropHost == nil {
+            let host = NSHostingView(rootView: ScreenshotBackdropView(model: model))
+            addSubview(host)
+            backdropHost = host
+        }
+        if let backdropHost { centerCard(backdropHost) }
+    }
+
+    private func centerCard<Content>(_ host: NSHostingView<Content>) {
         host.isHidden = false
         let size = host.fittingSize
-        let area = model.selection ?? shot.bounds
+        let area = model.selection.map { ScreenshotRenderer.cgRect($0).applying(imageTransform).shotRect } ?? bounds.shotRect
         let x = min(max(area.midX - Double(size.width) / 2, 8), max(8, Double(bounds.width - size.width) - 8))
         let y = min(max(area.midY - Double(size.height) / 2, 8), max(8, Double(bounds.height - size.height) - 8))
         host.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
@@ -213,6 +254,18 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     private func drawScene(_ ctx: CGContext) {
         let image = shot.image
+        let target = ScreenshotRenderer.cgRect(shot.bounds)
+        if model.editingImage {
+            ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
+            ctx.fill(bounds)
+            ctx.saveGState()
+            ctx.concatenate(imageTransform)
+            ctx.clip(to: target)
+            ScreenshotRenderer.drawUpright(image, in: target, ctx: ctx)
+            ScreenshotRenderer.draw(model.annotations, in: ctx, source: image, scale: shot.scale, bounds: target, draft: model.draft)
+            ctx.restoreGState()
+            return
+        }
         if let dimmed = dimmedImage {
             ScreenshotRenderer.drawUpright(dimmed, in: bounds, ctx: ctx)
         } else {
@@ -234,8 +287,9 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         ctx.clip(to: litRect)
         ScreenshotRenderer.drawUpright(image, in: bounds, ctx: ctx)
         if selection != nil {
-            ScreenshotRenderer.draw(model.annotations, in: ctx, source: image, scale: shot.scale)
-            if let d = model.draft { ScreenshotRenderer.draw(d, in: ctx, source: image, scale: shot.scale) }
+            let crop = ScreenshotRenderer.selectionPixels(source: image, scale: shot.scale, selection: lit)?
+                .applying(CGAffineTransform(scaleX: 1 / shot.scale, y: 1 / shot.scale))
+            ScreenshotRenderer.draw(model.annotations, in: ctx, source: image, scale: shot.scale, bounds: crop ?? litRect, draft: model.draft)
         }
         ctx.restoreGState()
 
@@ -291,7 +345,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     // MARK: chuột
 
     private func point(_ event: NSEvent) -> ShotPoint {
-        let p = convert(event.locationInWindow, from: nil)
+        let p = convert(event.locationInWindow, from: nil).applying(imageTransform.inverted())
         return ShotPoint(x: Double(p.x), y: Double(p.y))
     }
 
@@ -311,6 +365,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
             (sel.contains(p) ? (t == .text ? NSCursor.iBeam : NSCursor.crosshair) : NSCursor.arrow).set()
             return
         }
+        if model.editingImage { NSCursor.arrow.set(); return }
         switch ScreenshotSelection.hit(p, selection: sel) {
         case .handle(let h): Self.cursor(for: h).set()
         case .inside: NSCursor.openHand.set()
@@ -353,6 +408,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
                 }
                 return
             }
+            if model.editingImage { return }
             switch ScreenshotSelection.hit(p, selection: sel) {
             case .handle(let h): drag = .resizing(handle: h, original: sel); layoutToolbar(); return
             case .inside: drag = .moving(start: p, original: sel); layoutToolbar(); return
@@ -361,6 +417,8 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         }
         // Chọn vùng mới (bỏ chú thích cũ — làm lại từ đầu).
         model.clearAnnotations()
+        model.dismissCard()
+        model.showsBackdrop = false
         model.selection = nil
         model.activeDisplay = index
         drag = .newSelection(anchor: p)
@@ -424,7 +482,11 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
     // MARK: chữ
 
     private func beginText(at p: ShotPoint) {
-        let f = Self.makeTextField(at: p, width: model.strokeWidth, color: model.color)
+        let shown = CGPoint(x: p.x, y: p.y).applying(imageTransform)
+        let f = Self.makeTextField(at: ShotPoint(x: shown.x, y: shown.y), width: model.strokeWidth, color: model.color)
+        let fs = CGFloat(model.strokeWidth.fontSize) * imageTransform.a
+        f.font = .systemFont(ofSize: fs, weight: .semibold)
+        f.frame.size.height = ceil(fs * 1.4)
         f.delegate = self
         addSubview(f)
         textField = f
@@ -446,7 +508,9 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         defer { committingText = false }
         window?.makeFirstResponder(self) // chốt luôn chữ đang gõ dở (gõ dấu tiếng Việt)
         let value = f.stringValue
-        let origin = Self.annotationOrigin(for: f)
+        let shown = Self.annotationOrigin(for: f)
+        let point = CGPoint(x: shown.x, y: shown.y).applying(imageTransform.inverted())
+        let origin = ShotPoint(x: point.x, y: point.y)
         f.removeFromSuperview()
         textField = nil
         model.isEditingText = false
@@ -479,7 +543,7 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
 
     /// Đang chọn vùng/đổi cỡ (chưa có công cụ vẽ, chưa gõ chữ, chưa có thẻ kết quả) ⇒ hiện đường ngắm + kính lúp.
     private var pickingAidsActive: Bool {
-        guard mousePoint != nil, !model.isEditingText, model.card == nil else { return false }
+        guard !model.editingImage, mousePoint != nil, !model.isEditingText, model.card == nil else { return false }
         switch drag {
         case .newSelection, .resizing: return true
         case .none: return model.selection == nil
@@ -635,11 +699,12 @@ final class ScreenshotCanvasView: NSView, NSTextFieldDelegate {
         let wasShown = showsToolbar
         showsToolbar = false
         toolbarHost.isHidden = true
+        cardHost?.isHidden = true
+        backdropHost?.isHidden = true
         defer { showsToolbar = wasShown }
         guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return }
         cacheDisplay(in: bounds, to: rep)
-        if let data = rep.representation(using: .png, properties: [:]) {
-            try? data.write(to: URL(fileURLWithPath: path))
+        if let data = rep.representation(using: .png, properties: [:]), (try? data.write(to: URL(fileURLWithPath: path))) != nil {
             print("VFLOW_OFFSCREEN_SAVED \(path)")
         }
     }

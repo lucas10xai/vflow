@@ -26,6 +26,8 @@ public protocol PasteboardStore: AnyObject {
 }
 
 public enum PasteOutcome: Equatable, Sendable {
+    case typed
+    case typingFailedTextLeftOnClipboard(secureInput: Bool)
     /// Đã dán và khôi phục clipboard cũ.
     case pastedRestored
     /// Đã dán; người dùng sao chép thứ khác trong lúc chờ ⇒ không đè.
@@ -36,6 +38,10 @@ public enum PasteOutcome: Equatable, Sendable {
     case pasteFailedTextLeftOnClipboard
     /// Văn bản rỗng ⇒ không đụng clipboard.
     case nothingToPaste
+
+    public var inserted: Bool {
+        self == .typed || self == .pastedRestored || self == .pastedNotRestoredUserChanged
+    }
 }
 
 /// Chọn app cần kích hoạt lại TRƯỚC khi dán (thuần, test được). Chỉ "đòi lại" focus khi chính vflow
@@ -88,11 +94,15 @@ public struct ClipboardInserter {
     }
 
     public func insert(_ text: String) async -> PasteOutcome {
-        guard !text.isEmpty else { return .nothingToPaste }
+        guard !text.isEmpty, !Task.isCancelled else { return .nothingToPaste }
         let saved = pasteboard.snapshot()
         let ours = pasteboard.writeText(text, markerTypes: Self.markerTypes)
         await beforePaste()
         await wait(pasteSettleDelay)
+        if Task.isCancelled {
+            if pasteboard.changeCount == ours { pasteboard.restore(saved) }
+            return .nothingToPaste
+        }
         guard sendPaste() else { return .pasteFailedTextLeftOnClipboard }
         await wait(restoreDelay)
         guard pasteboard.changeCount == ours else { return .pastedNotRestoredUserChanged }

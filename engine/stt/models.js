@@ -4,6 +4,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -13,6 +14,27 @@ import { LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum, modelDir }
 import { SttError, modelUnavailable } from './errors.js';
 
 const MANIFEST = 'manifest.json';
+const require = createRequire(import.meta.url);
+let runtimeVersion;
+
+/** Chỉ đọc metadata của npm, không nạp addon. @param {import('./registry.js').LocalModelSpec} spec */
+export function checkModelRuntime(spec) {
+  if (!spec.minRuntime) return;
+  if (runtimeVersion === undefined) {
+    try {
+      runtimeVersion = require('sherpa-onnx-node/package.json').version;
+    } catch {
+      throw modelUnavailable('runtime_missing', 'Chưa cài sherpa-onnx-node; hãy cài lại engine vflow.');
+    }
+  }
+  const required = spec.minRuntime.split('.').map(Number);
+  const installed = /^(\d+)\.(\d+)\.(\d+)$/.exec(runtimeVersion)?.slice(1).map(Number);
+  const firstDifference = installed?.findIndex((n, i) => n !== required[i]);
+  if (!installed || (firstDifference >= 0 && installed[firstDifference] < required[firstDifference])) {
+    throw modelUnavailable('runtime_unsupported',
+      `Model "${spec.id}" cần sherpa-onnx-node ${spec.minRuntime} trở lên; bản đang cài: ${runtimeVersion}.`);
+  }
+}
 
 /**
  * @typedef {Record<string, string>} ModelFiles  đường dẫn tuyệt đối
@@ -39,9 +61,10 @@ export async function resolveModelFiles(home, id) {
   }
   /** @type {any} */
   const files = {};
-  for (const role of Object.keys(spec.files)) {
+  for (const [role, rule] of Object.entries(spec.files)) {
     const rel = manifest?.files?.[role]?.path;
-    if (typeof rel !== 'string' || rel.includes('..') || path.isAbsolute(rel)) {
+    if (typeof rel !== 'string' || rel.includes('..') || path.isAbsolute(rel)
+      || (typeof rule === 'string' && rel !== rule)) {
       throw modelUnavailable('manifest_corrupt', `Manifest của model "${id}" thiếu tệp ${role}.`);
     }
     const abs = path.join(dir, rel);
@@ -64,6 +87,7 @@ export async function listModels(home) {
   const out = [];
   for (const spec of LOCAL_MODELS) {
     try {
+      checkModelRuntime(spec);
       const { dir, manifest } = await resolveModelFiles(home, spec.id);
       out.push({
         id: spec.id, kind: 'local', title: spec.title, license: spec.license,
@@ -151,6 +175,7 @@ export async function pullModel(home, id, opts = {}) {
   const spec = findModel(id);
   if (!spec) throw new SttError('bad_request', `Không có model "${id}". Có: ${[...LOCAL_MODELS, ...REMOTE_MODELS].map((m) => m.id).join(', ')}`);
   if (spec.kind !== 'local') throw new SttError('bad_request', `Model "${id}" chạy từ xa, không cần tải.`);
+  checkModelRuntime(spec);
   if (!hasVerifiedChecksum(spec)) {
     throw modelUnavailable('checksum_unverified', `Model "${id}" chưa có checksum đã xác minh (upstream không công bố, vflow chưa tự tải để băm); từ chối tải để không bỏ qua kiểm toàn vẹn.`);
   }
@@ -193,16 +218,20 @@ export async function pullModel(home, id, opts = {}) {
       await extractTar(archive, ex);
       const root = path.join(ex, spec.source.root);
       const names = await fsp.readdir(root);
-      for (const role of Object.keys(spec.files)) {
-        const n = pickFile(names, spec.files[role]);
-        if (!n) throw new SttError('internal', `Gói ${f.name} không có tệp ${role} (${spec.files[role]}).`);
-        await fsp.rename(path.join(root, n), path.join(newDir, n));
+      for (const [role, rule] of Object.entries(spec.files)) {
+        const n = typeof rule === 'string' ? rule : pickFile(names, rule);
+        if (!n || !fs.existsSync(path.join(root, n))) {
+          throw new SttError('internal', `Gói ${f.name} không có tệp ${role} (${rule}).`);
+        }
+        const dest = path.join(newDir, n);
+        if (path.dirname(dest) !== newDir) await fsp.mkdir(path.dirname(dest), { recursive: true });
+        await fsp.rename(path.join(root, n), dest);
       }
       for (const d of spec.keepDirs ?? []) {
         const src = path.join(root, d);
         if (fs.existsSync(src)) await fsp.rename(src, path.join(newDir, d));
       }
-      for (const n of names.filter((x) => /^readme/i.test(x))) {
+      for (const n of names.filter((x) => /^(readme|license|notice)/i.test(x))) {
         if (fs.existsSync(path.join(root, n))) await fsp.rename(path.join(root, n), path.join(newDir, n));
       }
     } else {
@@ -217,9 +246,9 @@ export async function pullModel(home, id, opts = {}) {
     const names = await fsp.readdir(newDir);
     /** @type {any} */
     const files = {};
-    for (const role of Object.keys(spec.files)) {
-      const n = pickFile(names, spec.files[role]);
-      if (!n) throw new SttError('internal', `Thiếu tệp ${role} sau khi tải.`);
+    for (const [role, rule] of Object.entries(spec.files)) {
+      const n = typeof rule === 'string' ? rule : pickFile(names, rule);
+      if (!n || !fs.existsSync(path.join(newDir, n))) throw new SttError('internal', `Thiếu tệp ${role} sau khi tải.`);
       files[role] = { path: n, sha256: await sha256File(path.join(newDir, n)) };
     }
     const allUpstream = sources.every((s) => s.sha256_expected && /^github|^huggingface/.test(s.sha256_source ?? ''));

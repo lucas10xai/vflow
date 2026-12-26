@@ -6,10 +6,11 @@
  * Bản streaming (`zipformer-vi-30m-streaming`) có thêm `createSession({ onPartial })`.
  */
 import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
-import { LOCAL_MODELS } from './registry.js';
-import { resolveModelFiles } from './models.js';
+import { LOCAL_MODELS, QWEN3_LANGUAGES } from './registry.js';
+import { checkModelRuntime, resolveModelFiles } from './models.js';
 import { SttError, modelUnavailable } from './errors.js';
 import { TARGET_RATE, durationMs, resample, toFloat32 } from './audio.js';
 import { transcribeChunked, DEFAULT_CHUNK_SECONDS, DEFAULT_OVERLAP_SECONDS } from './chunked.js';
@@ -35,10 +36,8 @@ export function loadSherpa() {
 
 /**
  * Model transducer (zipformer) xuất token chữ HOA (bảng token không phân biệt hoa/thường) ⇒ đổi về
- * chữ thường để dùng được khi đọc chính tả. Whisper đã tự trả hoa/thường và dấu câu đúng cho MỌI
- * ngôn ngữ kể cả tiếng Việt — không được đụng vào, kể cả khi `language` yêu cầu là "vi" (bug đã
- * gặp: khoá theo `language` thay vì theo loại engine làm mất hoa/dấu câu Whisper trả cho câu
- * tiếng Việt).
+ * chữ thường để dùng được khi đọc chính tả. Whisper, Cohere và Qwen3 tự trả hoa/thường và dấu câu;
+ * giữ nguyên cả khi ngôn ngữ yêu cầu là tiếng Việt.
  * @param {string} text
  * @param {boolean} rawTransducer `true` khi văn bản đến từ engine transducer thô (zipformer).
  */
@@ -72,6 +71,7 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
   /** @type {Record<string,string>|null} */ let whisperFiles = null;
   /** @type {string|null} */ let whisperLang = null;
   /** @type {any} */ let sherpaLib = null;
+  /** @type {Map<string, Promise<any>>|undefined} */ let whisperReloads;
 
   /**
    * Tạo recognizer Whisper với `language` sherpa-onnx đã được MAP SẴN ('' cho tự nhận biết, mã ISO
@@ -87,11 +87,56 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
     return sherpaLib.OfflineRecognizer.createAsync({ featConfig, modelConfig, decodingMethod: 'greedy_search' });
   }
 
+  /** @param {string} language */
+  function checkProviderLanguage(language) {
+    if (language === 'auto') {
+      if (!spec.autoDetect) throw new SttError('bad_request', `Model "${spec.id}" không hỗ trợ tự nhận ngôn ngữ (auto). Hãy chọn ngôn ngữ cụ thể hoặc đổi model.`);
+    } else if (!(spec.languages ?? ['vi']).includes(language)) {
+      throw new SttError('bad_request', `Model "${spec.id}" không hỗ trợ ngôn ngữ "${language}". Hãy đổi model.`);
+    }
+  }
+
+  /** @param {string} language */
+  function reloadWhisperLanguage(language) {
+    const sherpaLang = language === 'auto' ? '' : language;
+    if (sherpaLang === whisperLang) return null;
+    const reloads = whisperReloads ??= new Map();
+    let pending = reloads.get(sherpaLang);
+    if (!pending) {
+      pending = buildWhisperRecognizer(sherpaLang).then((next) => {
+        recognizer = next;
+        whisperLang = sherpaLang;
+        return next;
+      }, (err) => {
+        throw modelUnavailable('load_failed', `Không nạp lại được model "${spec.id}" cho ngôn ngữ "${language}": ${/** @type {Error} */ (err).message}`, err);
+      }).finally(() => reloads.delete(sherpaLang));
+      reloads.set(sherpaLang, pending);
+    }
+    return pending;
+  }
+
   const provider = {
     kind: 'local',
     get id() { return spec?.id ?? null; },
     get loaded() { return recognizer !== null; },
     get loadMs() { return loadMs; },
+    unload() {
+      // Addon không có API hủy tường minh. Bỏ tham chiếu để GC có thể giải phóng handle native.
+      recognizer = null;
+      spec = null;
+      whisperFiles = null;
+      whisperLang = null;
+      sherpaLib = null;
+      whisperReloads = undefined;
+      loadMs = null;
+    },
+
+    /** @param {string} language */
+    warmLanguage(language) {
+      if (spec?.engine !== 'whisper') return null;
+      checkProviderLanguage(language);
+      return reloadWhisperLanguage(language);
+    },
 
     /**
      * @param {string} id
@@ -102,6 +147,7 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
     async loadModel(id, { language } = {}) {
       const s = LOCAL_MODELS.find((m) => m.id === id);
       if (!s) throw modelUnavailable('unknown_model', `Không có model cục bộ "${id}".`);
+      checkModelRuntime(s);
       const { files } = await resolveModelFiles(home, id);
       const lib = sherpa();
       const t0 = performance.now();
@@ -117,6 +163,15 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
         modelConfig.transducer = { encoder: files.encoder, decoder: files.decoder, joiner: files.joiner };
       } else if (s.engine === 'whisper') {
         modelConfig.whisper = { encoder: files.encoder, decoder: files.decoder, language: initialLanguage, task: 'transcribe' };
+      } else if (s.engine === 'cohere-transcribe') {
+        modelConfig.cohereTranscribe = { encoder: files.encoder, decoder: files.decoder };
+      } else if (s.engine === 'qwen3-asr') {
+        modelConfig.tokens = '';
+        modelConfig.qwen3Asr = {
+          convFrontend: files.convFrontend, encoder: files.encoder, decoder: files.decoder,
+          tokenizer: path.dirname(files.vocab),
+          temperature: 0,
+        };
       }
       const featConfig = { sampleRate: TARGET_RATE, featureDim: 80 };
       try {
@@ -146,27 +201,14 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
       if (!recognizer || !spec) throw modelUnavailable('not_loaded', 'Chưa tải model (gọi loadModel trước).');
       // Chốt chặn thứ hai (createStt() đã kiểm năng lực ngôn ngữ trước khi gọi tới đây); giữ ở đây
       // để provider vẫn an toàn nếu được gọi trực tiếp, không qua stt.transcribe().
-      if (language === 'auto') {
-        if (spec.autoDetect !== true) throw new SttError('bad_request', `Model "${spec.id}" không hỗ trợ tự nhận ngôn ngữ (auto). Hãy chọn ngôn ngữ cụ thể hoặc đổi model.`);
-      } else if (!(spec.languages ?? ['vi']).includes(language)) {
-        throw new SttError('bad_request', `Model "${spec.id}" không hỗ trợ ngôn ngữ "${language}". Hãy đổi model.`);
+      checkProviderLanguage(language);
+      const engine = spec.engine;
+      let rec = recognizer;
+      if (engine === 'whisper') {
+        const pending = reloadWhisperLanguage(language);
+        if (pending) rec = await pending;
       }
-      if (spec.engine === 'whisper') {
-        // Map 'auto' -> '' TRƯỚC khi chạm tới sherpa-onnx (xem bẫy ở loadModel) — "auto" không bao
-        // giờ được truyền xuống addon. Chỉ nạp lại khi ngôn ngữ thực sự khác lần nạp hiện tại.
-        const sherpaLang = language === 'auto' ? '' : language;
-        if (sherpaLang !== whisperLang) {
-          let next;
-          try {
-            next = await buildWhisperRecognizer(sherpaLang);
-          } catch (err) {
-            throw modelUnavailable('load_failed', `Không nạp lại được model "${spec.id}" cho ngôn ngữ "${language}": ${/** @type {Error} */ (err).message}`, err);
-          }
-          recognizer = next;
-          whisperLang = sherpaLang;
-        }
-      }
-      if (spec.engine === 'online-transducer') {
+      if (engine === 'online-transducer') {
         const s = provider.createSession();
         s.accept(pcm, sampleRate);
         return s.finish();
@@ -174,10 +216,16 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
       const t0 = performance.now();
       const samples = prepare(pcm, sampleRate);
       const decodeOnce = async (chunk) => {
-        const stream = recognizer.createStream();
+        const stream = rec.createStream();
+        // Nano nhận mã ISO hoặc literal "auto" trên TỪNG stream (khác Whisper). Mã lạ
+        // đã bị chặn phía trên trước khi chạm native. Với clip < 4 s nên truyền mã nếu biết.
+        if (engine === 'cohere-transcribe') stream.setOption('language', language);
+        if (engine === 'qwen3-asr' && language !== 'auto') {
+          stream.setOption('language', QWEN3_LANGUAGES[language]);
+        }
         stream.acceptWaveform({ samples: chunk, sampleRate: TARGET_RATE });
-        const result = await recognizer.decodeAsync(stream);
-        return normalizeModelText(result?.text, spec.engine === 'offline-transducer');
+        const result = await rec.decodeAsync(stream);
+        return normalizeModelText(result?.text, engine === 'offline-transducer');
       };
       const text = samples.length > CHUNK_THRESHOLD_SECONDS * TARGET_RATE
         ? await transcribeChunked(samples, TARGET_RATE, decodeOnce, { chunkSeconds: DEFAULT_CHUNK_SECONDS, overlapSeconds: DEFAULT_OVERLAP_SECONDS })
@@ -228,8 +276,9 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
           if (done) throw new SttError('bad_request', 'Phiên streaming đã kết thúc.');
           done = true;
           const t0 = performance.now();
-          // Đệm 0,5 s im lặng để encoder xả nốt khung cuối (như ví dụ của sherpa-onnx).
-          stream.acceptWaveform({ samples: new Float32Array(TARGET_RATE / 2), sampleRate: TARGET_RATE });
+          // Đệm 0,8 s im lặng để encoder xả nốt khúc cuối: phải dài hơn một khúc (vietnote: 640 ms);
+          // 0,5 s như ví dụ của sherpa-onnx làm mất chữ cuối câu.
+          stream.acceptWaveform({ samples: new Float32Array(TARGET_RATE * 0.8), sampleRate: TARGET_RATE });
           stream.inputFinished();
           pump();
           busyMs += performance.now() - t0;

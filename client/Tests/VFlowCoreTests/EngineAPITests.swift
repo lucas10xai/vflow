@@ -80,6 +80,16 @@ private func err(_ code: String, _ msg: String) -> Data { json(#"{"error":{"code
         #expect(plan.overlay == .notice("Không nghe thấy gì"))
     }
 
+    /// Dịch hỏng trả chữ rỗng: phải nói đúng lý do và giữ âm thanh để thử lại, không báo "không nghe thấy gì".
+    @Test(arguments: ["llm_timeout", "local_llm_unsuitable", "translate_guard", "ma_la"])
+    func failedTranslationReportsReasonAndKeepsAudio(_ reason: String) throws {
+        let body = json(#"{"text":"","mode":"translate","model":"m","post":{"degraded":true,"degraded_reason":"\#(reason)"}}"#)
+        let plan = DictationDecision.plan(for: .success(try EngineAPI.parseTranscribe(status: 200, data: body).get()))
+        #expect(plan.insert == nil && !plan.clearRetry)
+        #expect(plan.overlay == .notice(DegradedText.nothingInserted(reason)))
+        #expect(plan.overlay != .notice(OverlayText.heardNothing))
+    }
+
     @Test func whitespaceOnlyTextIsNotInserted() {
         let r = TranscribeResult(text: "  \n", silence: false, mode: "normal", model: "m", rewriteError: nil, totalMs: nil)
         #expect(DictationDecision.plan(for: .success(r)).insert == nil)
@@ -236,15 +246,6 @@ private func err(_ code: String, _ msg: String) -> Data { json(#"{"error":{"code
     @Test func sendsTextToCloudMatchesContractList() {
         for m in DictationMode.allCases {
             #expect(m.sendsTextToCloud == Self.contractSendsTextToCloud.contains(m), "\(m): sendsTextToCloud lệch với hợp đồng")
-        }
-    }
-
-    /// Một nguồn duy nhất: mô tả hiển thị ở Tổng quan/Cài đặt/menu đều đọc từ `subtitle`/`sendsTextToCloud`
-    /// của `DictationMode` này, nên chỉ cần kiểm chuỗi "gửi chữ" trong `subtitle` khớp đúng cờ gọi LLM.
-    @Test func subtitleMentionsSendingTextOnlyWhenModeCallsLLM() {
-        for m in DictationMode.allCases {
-            let mentionsSendingText = m.subtitle.lowercased().contains("gửi chữ")
-            #expect(mentionsSendingText == m.sendsTextToCloud, "\(m): mô tả \"\(m.subtitle)\" không khớp sendsTextToCloud=\(m.sendsTextToCloud)")
         }
     }
 

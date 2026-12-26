@@ -5,13 +5,13 @@ import Foundation
 // "điểm" (point) theo hệ GÓC TRÊN-TRÁI, trục y hướng XUỐNG, gốc ở góc trên-trái của MÀN HÌNH đang chụp
 // (trừ khi ghi rõ là toạ độ Quartz toàn cục). Lớp AppKit (`ScreenshotCanvasView`…) đổi từ/đến NSView/NSScreen.
 
-public struct ShotPoint: Equatable, Sendable {
+public struct ShotPoint: Codable, Equatable, Sendable {
     public var x: Double
     public var y: Double
     public init(x: Double, y: Double) { self.x = x; self.y = y }
 }
 
-public struct ShotRect: Equatable, Sendable {
+public struct ShotRect: Codable, Equatable, Sendable {
     public var minX: Double
     public var minY: Double
     public var width: Double

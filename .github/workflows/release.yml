@@ -6,10 +6,8 @@ name: Phát hành
 #
 # Quy trình đầy đủ và danh sách kiểm trước khi phát hành: docs/release-process.md
 #
-# KHÔNG dùng bí mật ký của chủ dự án: bản dựng ký ad-hoc (không có danh tính ký trong keychain của
-# runner nên client/scripts/lib-signing.sh tự rơi về "-"), KHÔNG công chứng. Người dùng phải tự gỡ chặn
-# macOS — ghi rõ trong ghi chú phát hành (.github/RELEASE_NOTES_FOOTER.md). Chỉ dùng GITHUB_TOKEN tự
-# cấp của workflow để tạo Release.
+# Nếu đủ bí mật Apple, ký Developer ID và công chứng; nếu thiếu, ký ad-hoc và ghi rõ trong ghi chú.
+# Chạy thử mặc định ký ad-hoc; có thể bật riêng nhánh thử công chứng.
 #
 # KHÔNG kèm model (giấy phép CC-BY-NC-ND-4.0 — xem NOTICE): dựng bằng build-app.sh --no-model và
 # kiểm lại sau khi dựng rằng gói không chứa model nào.
@@ -24,6 +22,10 @@ on:
         description: 'Chạy thử: dựng + test + zip nhưng KHÔNG tạo GitHub Release'
         type: boolean
         default: true
+      sign_dry_run:
+        description: 'Chạy thử cả ký Developer ID và công chứng nếu đã cấu hình đủ bí mật'
+        type: boolean
+        default: false
       runner:
         description: 'Nhãn runner (chỉ để thử; bỏ trống = macos-latest)'
         type: string
@@ -53,6 +55,8 @@ jobs:
     steps:
       - name: Lấy mã nguồn
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Cài Node.js 22
         uses: actions/setup-node@v7
@@ -153,8 +157,21 @@ jobs:
           grep -q -- '--no-model' client/scripts/build-app.sh \
             || { echo "LỖI: client/scripts/build-app.sh chưa hỗ trợ --no-model — không thể dựng bản công khai không kèm model." >&2; exit 1; }
 
-      - name: Dựng VFlow.app (không kèm model, ký ad-hoc)
-        run: client/scripts/build-app.sh --no-model
+      - name: Dựng VFlow.app (không kèm model)
+        run: client/scripts/build-app.sh --no-model --unsigned
+
+      - name: Ký và kiểm công chứng nếu đủ bí mật
+        id: signing
+        env:
+          VFLOW_DEVELOPER_ID_P12_BASE64: ${{ (env.DRY_RUN != 'true' || inputs.sign_dry_run) && secrets.VFLOW_DEVELOPER_ID_P12_BASE64 || '' }}
+          VFLOW_DEVELOPER_ID_P12_PASSWORD: ${{ (env.DRY_RUN != 'true' || inputs.sign_dry_run) && secrets.VFLOW_DEVELOPER_ID_P12_PASSWORD || '' }}
+          VFLOW_ASC_KEY_P8_BASE64: ${{ (env.DRY_RUN != 'true' || inputs.sign_dry_run) && secrets.VFLOW_ASC_KEY_P8_BASE64 || '' }}
+          VFLOW_ASC_KEY_ID: ${{ (env.DRY_RUN != 'true' || inputs.sign_dry_run) && secrets.VFLOW_ASC_KEY_ID || '' }}
+          VFLOW_ASC_ISSUER_ID: ${{ (env.DRY_RUN != 'true' || inputs.sign_dry_run) && secrets.VFLOW_ASC_ISSUER_ID || '' }}
+        run: |
+          set -euo pipefail
+          signing="$(client/scripts/sign-release.sh client/build/VFlow.app)"
+          echo "mode=$signing" >> "$GITHUB_OUTPUT"
 
       - name: Kiểm bản dựng (không model, arm64, chữ ký, phiên bản)
         env:
@@ -164,7 +181,7 @@ jobs:
           app=client/build/VFlow.app
           [ -d "$app" ] || { echo "LỖI: không thấy $app" >&2; exit 1; }
           # 1) KHÔNG có model nào trong gói.
-          models="$(find "$app" \( -name '*.onnx' -o -path '*/Resources/models/*' \) -print)"
+          models="$(find "$app" \( -iname '*.onnx' -o -iname '*.gguf' -o -path '*/Resources/models/*' \) -print)"
           if [ -n "$models" ]; then
             echo "LỖI: bản công khai không được chứa model, nhưng thấy:" >&2
             echo "$models" >&2
@@ -173,19 +190,23 @@ jobs:
           # 2) Chỉ arm64.
           archs="$(lipo -archs "$app/Contents/MacOS/VFlow")"
           [ "$archs" = "arm64" ] || { echo "LỖI: nhị phân VFlow có kiến trúc '$archs', cần đúng 'arm64'" >&2; exit 1; }
-          # 3) Chữ ký ad-hoc hợp lệ (không có danh tính ký của chủ dự án trên runner).
+          # 3) Chữ ký hợp lệ.
           codesign --verify --deep --strict "$app"
           codesign -dv "$app" 2>&1 | sed -n '1,12p'
           # 4) Phiên bản trong Info.plist khớp.
           plist_v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
           core="${VERSION%%-*}"
           [ "$plist_v" = "$core" ] || { echo "LỖI: Info.plist $plist_v ≠ $core" >&2; exit 1; }
+          scheme="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$app/Contents/Info.plist")"
+          [ "$scheme" = "vflow" ]
+          [ -s "$app/Contents/Resources/Metadata.appintents/extract.actionsdata" ]
           du -sh "$app"
 
-      - name: Nén zip và tạo SHA-256
+      - name: Nén zip, kiểm gói tải xuống và sinh cask
         id: pack
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
           name="vflow-${VERSION}-macos-arm64"
@@ -200,21 +221,39 @@ jobs:
           rm -rf verify && mkdir verify
           ditto -x -k "dist/${name}.zip" verify
           codesign --verify --deep --strict verify/VFlow.app
+          if [ "$SIGNING_MODE" = notarized ]; then
+            xcrun stapler validate verify/VFlow.app
+            spctl --assess --type execute --verbose=2 verify/VFlow.app
+          else
+            signature="$(codesign -dv verify/VFlow.app 2>&1)"
+            grep -qx 'Signature=adhoc' <<< "$signature"
+          fi
           [ -f verify/LICENSE ] || { echo "LỖI: zip thiếu LICENSE" >&2; exit 1; }
           [ -f verify/NOTICE ] || { echo "LỖI: zip thiếu NOTICE" >&2; exit 1; }
+          node client/scripts/check-release-engine.mjs verify/VFlow.app
           rm -rf verify stage
+          scripts/update-homebrew-cask.sh "$VERSION" "dist/${name}.zip" "$SIGNING_MODE" dist
           echo "name=$name" >> "$GITHUB_OUTPUT"
           ls -la dist
 
       - name: Soạn ghi chú phát hành
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
           {
             echo "## vflow ${VERSION}"
             echo
             cat "$RUNNER_TEMP/changelog-section.md"
+            echo
+            if [ "$SIGNING_MODE" = notarized ]; then
+              echo '### Chữ ký macOS'
+              echo
+              echo 'Bản này đã ký Developer ID, được Apple công chứng và có vé công chứng đính kèm.'
+            else
+              cat .github/RELEASE_NOTES_ADHOC.md
+            fi
             echo
             cat .github/RELEASE_NOTES_FOOTER.md
           } > "$RUNNER_TEMP/release-notes.md"

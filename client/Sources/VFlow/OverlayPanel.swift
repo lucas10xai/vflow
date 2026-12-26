@@ -220,6 +220,13 @@ final class OverlayController {
     /// Báo mỗi lần HUD đổi trạng thái (`nil` = đã ẩn). Lớp phủ chụp màn hình dùng để biết đang nghe/xử lý giọng nói.
     var onStateChange: ((OverlayState?) -> Void)?
 
+    static let undoCancellationMessage = "Đã huỷ — bấm phím nói để hoàn tác"
+
+    func dismissUndoNotice() {
+        guard model.state == .notice(Self.undoCancellationMessage) else { return }
+        hide(animate: false)
+    }
+
     /// Thời gian chờ hoạt ảnh thu về notch trước khi gỡ panel khỏi màn hình.
     private static let islandCollapseSeconds = 0.45
 
@@ -253,7 +260,7 @@ final class OverlayController {
 
     /// `thenRestore`: sau khi `state` tự ẩn (vd. cảnh báo "còn ~20s" trong lúc vẫn đang ghi), hiện
     /// lại trạng thái này thay vì ẩn hẳn thanh — tránh thanh "Đang nghe" biến mất giữa chừng.
-    func show(_ state: OverlayState, thenRestore: OverlayState? = nil) {
+    func show(_ state: OverlayState, thenRestore: OverlayState? = nil, autoHideAfter: TimeInterval? = nil) {
         // Đọc lại cài đặt mỗi lần hiện: đổi Vị trí/Cỡ ở Cài đặt có hiệu lực ngay lần ghi kế tiếp.
         model.size = OverlayPreferences.size(from: defaults)
         model.position = OverlayPreferences.position(from: defaults)
@@ -277,7 +284,7 @@ final class OverlayController {
         expand()
         hideTimer?.invalidate()
         hideTimer = nil
-        if let after = p.autoHide, !sticky {
+        if let after = autoHideAfter ?? p.autoHide, !sticky {
             hideTimer = Timer.scheduledTimer(withTimeInterval: after, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     if let thenRestore { self?.show(thenRestore) } else { self?.hide() }
@@ -372,13 +379,13 @@ final class OverlayController {
         }
     }
 
-    func hide() {
+    func hide(animate: Bool = true) {
         onStateChange?(nil)
         hideTimer?.invalidate()
         hideTimer = nil
         orderOutWork?.cancel()
         orderOutWork = nil
-        guard model.position == .island, panel.isVisible, !OffscreenRender.enabled else {
+        guard animate, model.position == .island, panel.isVisible, !OffscreenRender.enabled else {
             model.presented = false
             panel.orderOut(nil)
             return
@@ -393,7 +400,11 @@ final class OverlayController {
     }
 
     private func announce(_ state: OverlayState, label: String) {
-        if case .listening = state { return } // không cắt lời người dùng khi đang nói
+        // Không phát lời VoiceOver lúc micro mở, kể cả HUD hiện dịch/ghi khoá/Command Mode.
+        switch state {
+        case .listening, .listeningLocked, .listeningCommand, .listeningTranslate: return
+        default: break
+        }
         NSAccessibility.post(element: panel, notification: .announcementRequested,
                              userInfo: [.announcement: label, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }

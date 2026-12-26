@@ -11,7 +11,7 @@ Công cụ "giữ phím, nói, nhả phím, chữ hiện vào ô đang gõ" gi�
 Nền tảng dùng thật: **macOS (Mac Core)**. Một máy Windows chỉ là máy dựng/kiểm thử (không GPU, ~4,9 GB RAM trống lúc khảo sát, đã có Node 22, chưa có Python/ffmpeg).
 
 ## Không làm (non-goals)
-Tài khoản, thanh toán, telemetry/analytics, tự cập nhật, STT đám mây, client Windows, đồng bộ từ điển lên mạng.
+Tài khoản, thanh toán, telemetry/analytics, tự thay app khi có bản mới (chỉ kiểm tra và tải khi người dùng bật hoặc bấm), STT đám mây, client Windows, đồng bộ từ điển lên mạng.
 
 ## Giả định đã khảo sát (nguồn công khai, CHƯA đo bằng giọng người dùng thật)
 - Zipformer-30M-RNNT-6000h (`hynt/Zipformer-30M-RNNT-6000h`, có bản streaming): 30 triệu tham số, ~6.000 giờ tiếng Việt; gói `sherpa-onnx-zipformer-vi-30M-int8-2026-02-09` chạy bằng `sherpa-onnx` trên CPU.

@@ -5,7 +5,7 @@ import Foundation
 // dời/đổi cỡ sau khi vẽ không làm lệch chú thích; lúc xuất ảnh mọi thứ bị cắt theo vùng chọn.
 
 public enum AnnotationTool: String, CaseIterable, Sendable {
-    case rectangle, ellipse, arrow, curvedArrow, pen, highlighter, text, step, mosaic, redact
+    case rectangle, ellipse, arrow, curvedArrow, pen, highlighter, text, step, mosaic, redact, spotlight
 
     public var title: String {
         switch self {
@@ -19,6 +19,7 @@ public enum AnnotationTool: String, CaseIterable, Sendable {
         case .step: "Đánh số bước"
         case .mosaic: "Làm mờ (mosaic)"
         case .redact: "Che kín"
+        case .spotlight: "Spotlight (làm tối bên ngoài)"
         }
     }
 
@@ -35,20 +36,19 @@ public enum AnnotationTool: String, CaseIterable, Sendable {
         case .step: "1.circle"
         case .mosaic: "squareshape.split.3x3"
         case .redact: "rectangle.fill"
+        case .spotlight: "viewfinder"
         }
     }
 
-    /// Công cụ có chọn được màu (làm mờ và che kín thì không: che kín luôn là khối đen đặc).
-    public var usesColor: Bool { self != .mosaic && self != .redact }
+    public var usesColor: Bool { self != .mosaic && self != .redact && self != .spotlight }
 
-    /// Công cụ có chọn được độ dày (che kín không có).
-    public var usesWidth: Bool { self != .redact }
+    public var usesWidth: Bool { self != .redact && self != .spotlight }
 
     /// Vẽ tự do bằng cách rê chuột (nhiều điểm) thay vì kéo hai đầu.
     public var isFreehand: Bool { self == .pen || self == .highlighter }
 }
 
-public enum ShotColor: String, CaseIterable, Sendable {
+public enum ShotColor: String, CaseIterable, Codable, Sendable {
     case red, yellow, green, blue, white, black
 
     public var title: String {
@@ -77,7 +77,7 @@ public enum ShotColor: String, CaseIterable, Sendable {
 
 /// Ba mức nét. Một lựa chọn duy nhất quyết định luôn cỡ chữ, cỡ ô mosaic, bề rộng bút dạ và cỡ số bước, để thanh công cụ
 /// chỉ cần một bộ chọn.
-public enum StrokeWidth: String, CaseIterable, Sendable {
+public enum StrokeWidth: String, CaseIterable, Codable, Sendable {
     case small, medium, large
 
     public var title: String {
@@ -108,8 +108,8 @@ public enum StrokeWidth: String, CaseIterable, Sendable {
     }
 }
 
-public struct Annotation: Equatable, Sendable {
-    public enum Shape: Equatable, Sendable {
+public struct Annotation: Codable, Equatable, Sendable {
+    public enum Shape: Codable, Equatable, Sendable {
         case rectangle(ShotRect)
         case ellipse(ShotRect)
         case arrow(from: ShotPoint, to: ShotPoint)
@@ -124,6 +124,8 @@ public struct Annotation: Equatable, Sendable {
         case mosaic(ShotRect)
         /// Khối đen đặc, che hẳn nội dung bên dưới.
         case redact(ShotRect)
+        case spotlight(ShotRect)
+        case translatedText(String, rect: ShotRect)
     }
 
     public var shape: Shape
@@ -142,13 +144,27 @@ public struct Annotation: Equatable, Sendable {
 public struct AnnotationStack: Equatable, Sendable {
     public static let maxCount = 200
     public private(set) var items: [Annotation] = []
-    private var redoBatches: [[Annotation]] = []
+
+    private struct Change: Equatable, Sendable {
+        var index: Int
+        var removed: [Annotation]
+        var inserted: [Annotation]
+    }
+
+    private var undos: [Change] = []
+    private var redos: [Change] = []
     private var nextGroup = 1
 
     public init() {}
 
-    public var canUndo: Bool { !items.isEmpty }
-    public var canRedo: Bool { !redoBatches.isEmpty }
+    public init(restoring items: [Annotation]) {
+        self.items = Array(items.suffix(Self.maxCount))
+        nextGroup = min(self.items.map(\.group).max() ?? 0, 1_000_000) + 1
+        rebuildUndo()
+    }
+
+    public var canUndo: Bool { !undos.isEmpty }
+    public var canRedo: Bool { !redos.isEmpty }
 
     /// Số đánh dấu bước kế tiếp: lớn nhất đang có + 1 (hoàn tác bước 3 rồi thêm thì lại ra 3).
     public var nextStepNumber: Int {
@@ -159,38 +175,75 @@ public struct AnnotationStack: Equatable, Sendable {
         return highest + 1
     }
 
-    public mutating func add(_ a: Annotation) {
-        if items.count >= Self.maxCount { items.removeFirst() }
-        items.append(a)
-        redoBatches.removeAll()
-    }
+    public mutating func add(_ a: Annotation) { append([a]) }
 
     /// Thêm nhiều chú thích như MỘT bước (một lần hoàn tác gỡ hết). Mảng rỗng ⇒ không làm gì.
     public mutating func addGroup(_ new: [Annotation]) {
         guard !new.isEmpty else { return }
-        let g = nextGroup
+        let group = nextGroup
         nextGroup += 1
-        for var a in new {
-            if items.count >= Self.maxCount { items.removeFirst() }
-            a.group = g
-            items.append(a)
+        append(new.suffix(Self.maxCount).map { item in
+            var a = item
+            a.group = group
+            return a
+        })
+    }
+
+    /// Sửa/xoá một chú thích tại vị trí cũ, không dời các chú thích còn lại.
+    public mutating func replace(at index: Int, with shape: Annotation.Shape?) {
+        guard items.indices.contains(index), items[index].shape != shape else { return }
+        let old = items[index]
+        let inserted = shape.map { [Annotation(shape: $0, color: old.color, width: old.width, group: old.group)] } ?? []
+        let change = Change(index: index, removed: [old], inserted: inserted)
+        apply(change, reversed: false)
+        record(change)
+    }
+
+    private mutating func append(_ new: [Annotation]) {
+        let overflow = max(0, items.count + new.count - Self.maxCount)
+        if overflow > 0 {
+            items.removeFirst(overflow)
+            rebuildUndo()
         }
-        redoBatches.removeAll()
+        let change = Change(index: items.count, removed: [], inserted: new)
+        items.append(contentsOf: new)
+        record(change)
+    }
+
+    private mutating func record(_ change: Change) {
+        undos.append(change)
+        redos.removeAll()
+        if undos.count > Self.maxCount * 2 { undos.removeFirst() }
+    }
+
+    private mutating func rebuildUndo() {
+        undos.removeAll(keepingCapacity: true)
+        var i = 0
+        while i < items.count {
+            let group = items[i].group
+            var end = i + 1
+            while group != 0 && end < items.count && items[end].group == group { end += 1 }
+            undos.append(Change(index: i, removed: [], inserted: Array(items[i..<end])))
+            i = end
+        }
+    }
+
+    private mutating func apply(_ change: Change, reversed: Bool) {
+        let oldCount = reversed ? change.inserted.count : change.removed.count
+        items.replaceSubrange(change.index..<(change.index + oldCount), with: reversed ? change.removed : change.inserted)
     }
 
     @discardableResult public mutating func undo() -> Bool {
-        guard let last = items.popLast() else { return false }
-        var batch = [last]
-        if last.group != 0 {
-            while let prev = items.last, prev.group == last.group { batch.insert(items.removeLast(), at: 0) }
-        }
-        redoBatches.append(batch)
+        guard let change = undos.popLast() else { return false }
+        apply(change, reversed: true)
+        redos.append(change)
         return true
     }
 
     @discardableResult public mutating func redo() -> Bool {
-        guard let batch = redoBatches.popLast() else { return false }
-        items.append(contentsOf: batch)
+        guard let change = redos.popLast() else { return false }
+        apply(change, reversed: false)
+        undos.append(change)
         return true
     }
 }
@@ -205,14 +258,15 @@ public enum AnnotationDraft {
     /// `constrain` (giữ ⇧): hình vuông/tròn đều, mũi tên khoá theo bội 45°.
     public static func shape(tool: AnnotationTool, from a: ShotPoint, to b: ShotPoint, constrain: Bool) -> Annotation.Shape? {
         switch tool {
-        case .rectangle, .ellipse, .mosaic, .redact:
-            let square = constrain && tool != .mosaic && tool != .redact
+        case .rectangle, .ellipse, .mosaic, .redact, .spotlight:
+            let square = constrain && (tool == .rectangle || tool == .ellipse || tool == .spotlight)
             let r = square ? Self.square(from: a, to: b) : ShotRect.between(a, b)
             guard r.width >= minExtent, r.height >= minExtent else { return nil }
             switch tool {
             case .rectangle: return .rectangle(r)
             case .ellipse: return .ellipse(r)
             case .mosaic: return .mosaic(r)
+            case .spotlight: return .spotlight(r)
             default: return .redact(r)
             }
         case .arrow, .curvedArrow:

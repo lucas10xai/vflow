@@ -58,32 +58,63 @@ public final class ScreenshotHistoryStore: @unchecked Sendable {
         self.fm = fileManager
     }
 
-    /// Ghi một ảnh PNG rồi dọn theo `policy`. Trả về đường dẫn tệp.
+    /// Chỉ gọi khi lịch sử đã bật. Tài liệu riêng chứa ảnh gốc, không phải tệp dùng để xuất/chia sẻ.
     @discardableResult
-    public func add(png: Data, at date: Date = Date(), policy: ScreenshotHistoryPolicy = .default) throws -> URL {
+    public func add(png: Data, document: ScreenshotDocument? = nil, at date: Date = Date(), policy: ScreenshotHistoryPolicy = .default) throws -> URL {
+        let editable = try document?.encode()
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) // thư mục đã có sẵn với quyền rộng hơn
         var url = directory.appendingPathComponent(ScreenshotNaming.fileName(date: date))
         var n = 2
-        while fm.fileExists(atPath: url.path) {
+        while fm.fileExists(atPath: url.path) || fm.fileExists(atPath: documentURL(for: url).path) {
             let base = (ScreenshotNaming.fileName(date: date) as NSString).deletingPathExtension
             url = directory.appendingPathComponent("\(base)-\(n).png")
             n += 1
         }
         try png.write(to: url, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600, .modificationDate: date], ofItemAtPath: url.path)
-        _ = prune(policy: policy, now: date)
+        defer { _ = prune(policy: policy, now: date) }
+        if let editable {
+            let staging = directory.appendingPathComponent(".vflow-edit-\(UUID().uuidString)")
+            guard fm.createFile(atPath: staging.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            defer { try? fm.removeItem(at: staging) }
+            let file = try FileHandle(forWritingTo: staging)
+            defer { try? file.close() }
+            try file.write(contentsOf: editable)
+            try fm.moveItem(at: staging, to: documentURL(for: url))
+        }
         return url
+    }
+
+    private func documentURL(for png: URL) -> URL {
+        let base = png.deletingPathExtension().lastPathComponent
+        return directory.appendingPathComponent(".\(base).vflowshot")
+    }
+
+    /// Chỉ nhận PNG trong chính kho này; không bao giờ đọc tệp phụ cạnh một ảnh người dùng mở từ bên ngoài.
+    public func editableDocument(for png: URL) throws -> ScreenshotDocument? {
+        guard png.isFileURL, png.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path,
+              isHistoryPNG(png), fm.fileExists(atPath: png.path) else { return nil }
+        let url = documentURL(for: png)
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        return try ScreenshotDocument.decode(Data(contentsOf: url))
+    }
+
+    private func isHistoryPNG(_ url: URL) -> Bool {
+        url.pathExtension == "png" && url.lastPathComponent.hasPrefix("vflow-screenshot-")
     }
 
     /// Mới nhất trước.
     public func list() -> [Item] {
         guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) else { return [] }
         return urls.compactMap { url -> Item? in
-            guard url.pathExtension == "png", url.lastPathComponent.hasPrefix("vflow-screenshot-"),
-                  let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+            guard isHistoryPNG(url), let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
                   let date = v.contentModificationDate else { return nil }
-            return Item(entry: ScreenshotHistoryEntry(name: url.lastPathComponent, date: date, bytes: v.fileSize ?? 0), url: url)
+            let editableSize = (try? documentURL(for: url).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            return Item(entry: ScreenshotHistoryEntry(name: url.lastPathComponent, date: date,
+                                                      bytes: (v.fileSize ?? 0) + editableSize), url: url)
         }.sorted { $0.entry.date > $1.entry.date }
     }
 
@@ -96,16 +127,40 @@ public final class ScreenshotHistoryStore: @unchecked Sendable {
         let doomed = Set(policy.prune(entries: items.map(\.entry), now: now))
         var removed = 0
         for item in items where doomed.contains(item.entry.name) {
-            if (try? fm.removeItem(at: item.url)) != nil { removed += 1 }
+            if removePair(item.url) { removed += 1 }
         }
+        cleanupDocuments(orphansOnly: true)
         return removed
     }
 
-    /// Xoá TOÀN BỘ ảnh trong lịch sử; trả về số tệp đã xoá.
+    /// Xoá bản gốc chỉnh sửa khi tắt lịch sử. Giữ các PNG đã làm phẳng.
+    public func removeEditableDocuments() { cleanupDocuments(orphansOnly: false) }
+
+    private func cleanupDocuments(orphansOnly: Bool) {
+        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for file in urls {
+            if file.lastPathComponent.hasPrefix(".vflow-edit-") {
+                try? fm.removeItem(at: file)
+            } else if file.pathExtension == "vflowshot", file.lastPathComponent.hasPrefix(".vflow-screenshot-") {
+                let base = file.deletingPathExtension().lastPathComponent.dropFirst()
+                let png = directory.appendingPathComponent("\(base).png")
+                if !orphansOnly || !fm.fileExists(atPath: png.path) { try? fm.removeItem(at: file) }
+            }
+        }
+    }
+
+    private func removePair(_ png: URL) -> Bool {
+        let editable = documentURL(for: png)
+        if fm.fileExists(atPath: editable.path), (try? fm.removeItem(at: editable)) == nil { return false }
+        return (try? fm.removeItem(at: png)) != nil
+    }
+
+    /// Xoá TOÀN BỘ ảnh trong lịch sử; trả về số ảnh đã xoá.
     @discardableResult
     public func removeAll() -> Int {
         var removed = 0
-        for item in list() where (try? fm.removeItem(at: item.url)) != nil { removed += 1 }
+        for item in list() where removePair(item.url) { removed += 1 }
+        removeEditableDocuments()
         return removed
     }
 }

@@ -58,32 +58,40 @@ public enum ContrastText: Sendable {
     }
 }
 
-/// Nhãn "Trong máy"/"Gửi chữ qua 9Router" cho mỗi chế độ — lấy TRỰC TIẾP từ
-/// `DictationMode.sendsTextToCloud` (nguồn mô tả duy nhất, contract/engine-api.md), không viết lại
-/// tay danh sách chế độ nào gửi đám mây.
+/// Một nhãn riêng tư chung cho Tổng quan, Cài đặt và menu; nội dung tuỳ theo nơi xử lý thực tế.
 public enum ModeCloudLabel {
     public static let local = "Trong máy"
-    public static let cloud = "Gửi chữ qua máy chủ của bạn"
+    public static let cloud = "Gửi chữ qua máy chủ đã cấu hình"
+    public static let cloudOff = "Đám mây tắt — không gửi chữ"
 
-    public static func text(_ mode: DictationMode) -> String {
-        mode.sendsTextToCloud ? cloud : local
+    public static func text(_ mode: DictationMode, provider: LlmProvider, cloudLlm: Bool) -> String {
+        if mode == .auto { return "Theo luật ứng dụng và website" }
+        return text(usesLlm: mode.sendsTextToCloud, provider: provider, cloudLlm: cloudLlm)
+    }
+
+    public static func text(usesLlm: Bool, provider: LlmProvider, cloudLlm: Bool) -> String {
+        guard usesLlm, provider == .remote else { return local }
+        return cloudLlm ? cloud : cloudOff
     }
 }
 
-/// Chế độ nào bị VÔ HIỆU HOÁ (không cho chọn, kể cả im lặng) khi `cloud_llm` tắt — nguồn DUY NHẤT
-/// dùng ở cả `OverviewView` (lưới chế độ) và `StatusMenu` (menu thanh trạng thái/Dock) để hai nơi
-/// không bao giờ lệch nhau. CHỈ `translate`: khác với `tidy`/`email` (vẫn CHỌN được, chỉ rơi về kết
-/// quả cục bộ kèm `degraded_reason:"cloud_disabled"` — xem contract), Dịch không có bản cục bộ nào
-/// hợp lý khi tắt đám mây nên phải chặn NGAY ở UI, không để người dùng chọn rồi mới báo lỗi.
+/// Dịch từ xa cần cho phép gửi chữ. Gọn/Thư ở chế độ từ xa có thể rơi về bản làm sạch.
+/// Với LLM trong máy, cần model đã tải; `nil` nghĩa là chưa xác định, không phải đã tải.
 public enum ModeAvailability {
-    /// `nil` ⇒ chọn được bình thường; chuỗi ⇒ lý do vô hiệu hoá (hiện cạnh ô chọn/tooltip).
-    public static func disabledReason(_ mode: DictationMode, cloudLlm: Bool) -> String? {
-        guard mode == .translate, !cloudLlm else { return nil }
-        return "Đám mây đang tắt — bật ở Cài đặt › Nâng cao"
+    public static func disabledReason(_ mode: DictationMode, provider: LlmProvider, cloudLlm: Bool,
+                                      localModelInstalled: Bool?) -> String? {
+        guard mode.sendsTextToCloud else { return nil }
+        if provider == .local { return localDisabledReason(localModelInstalled) }
+        if mode == .translate, !cloudLlm { return "Đám mây đang tắt — bật ở Cài đặt › Nâng cao" }
+        return nil
     }
 
-    public static func isDisabled(_ mode: DictationMode, cloudLlm: Bool) -> Bool {
-        disabledReason(mode, cloudLlm: cloudLlm) != nil
+    public static func localDisabledReason(_ installed: Bool?) -> String? {
+        switch installed {
+        case true?: nil
+        case false?: "Chưa tải model trong máy — tải ở Cài đặt › Nâng cao"
+        case nil: "Chưa xác định trạng thái model trong máy — xem Cài đặt › Nâng cao"
+        }
     }
 }
 

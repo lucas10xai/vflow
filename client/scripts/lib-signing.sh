@@ -27,11 +27,11 @@ VFLOW_SIGN_IDENTITY_NAME="vflow Local Signing"
 vflow_signing_state() {
   local keychain="${1:-}"
   local name="$VFLOW_SIGN_IDENTITY_NAME"
-  if security find-identity -v -p codesigning ${keychain:+"$keychain"} 2>/dev/null | grep -qF "\"$name\""; then
+  if security find-identity -v -p codesigning ${keychain:+"$keychain"} 2>/dev/null | grep -F "\"$name\"" >/dev/null; then
     echo "valid"
     return 0
   fi
-  if security find-identity -p codesigning ${keychain:+"$keychain"} 2>/dev/null | grep -qF "\"$name\""; then
+  if security find-identity -p codesigning ${keychain:+"$keychain"} 2>/dev/null | grep -F "\"$name\"" >/dev/null; then
     echo "untrusted"
     return 0
   fi
@@ -81,7 +81,34 @@ vflow_signing_check_dr() {
   local dr
   dr="$(codesign -dr- "$app" 2>&1 || true)"
   echo "$dr"
-  if echo "$dr" | grep -q "cdhash"; then
+  if [[ "$dr" == *cdhash* ]]; then
     echo "CẢNH BÁO: designated requirement vẫn dựa trên cdhash (ad-hoc) — ký \"ổn định\" KHÔNG có tác dụng giữ quyền macOS giữa các lần dựng/cài. Chạy client/scripts/make-signing-identity.sh --yes." >&2
   fi
 }
+
+# Ký từ trong ra ngoài. Tham số keychain thứ ba chỉ có ở luồng Developer ID;
+# Node và addon cùng Team ID nên không cần tắt Library Validation.
+vflow_sign_app() (
+  set -euo pipefail
+  local app="$1" identity="$2" keychain="${3:-}"
+  local engine="$app/Contents/Resources/engine"
+  local packaging
+  packaging="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../packaging/macos" && pwd)"
+  local -a args=(--force --sign "$identity")
+  local -a node_args=() app_args=()
+  if [ -n "$keychain" ]; then
+    args+=(--keychain "$keychain" --options runtime --timestamp)
+    node_args=(--entitlements "$packaging/node.entitlements.plist")
+    app_args=(--entitlements "$packaging/vflow.entitlements.plist")
+  fi
+
+  if [ -d "$engine" ]; then
+    find "$engine" -type f \( -name '*.node' -o -name '*.dylib' \) -print0 |
+      while IFS= read -r -d '' binary; do
+        codesign "${args[@]}" "$binary"
+      done
+    codesign "${args[@]}" ${node_args[@]+"${node_args[@]}"} "$engine/node/bin/node"
+  fi
+  codesign "${args[@]}" ${app_args[@]+"${app_args[@]}"} --identifier org.aios.vflow "$app"
+  codesign --verify --deep --strict "$app"
+)

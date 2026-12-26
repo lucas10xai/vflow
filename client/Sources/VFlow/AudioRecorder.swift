@@ -443,7 +443,7 @@ final class AudioRecorder: @unchecked Sendable {
     /// Dùng `withUnsafeMutablePointer` tường minh: con trỏ trong `AudioValueTranslation` phải CÒN
     /// SỐNG đến hết lúc `AudioObjectGetPropertyData` chạy, không chỉ lúc khởi tạo struct (cảnh báo
     /// "temporary pointer" của Swift nếu viết `&cfUID` trực tiếp trong initializer).
-    private static func audioDeviceID(forUID uid: String) -> AudioDeviceID? {
+    static func audioDeviceID(forUID uid: String) -> AudioDeviceID? {
         var cfUID = uid as CFString
         var deviceID = AudioDeviceID(0)
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDeviceForUID,

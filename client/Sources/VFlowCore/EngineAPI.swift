@@ -29,10 +29,10 @@ public enum DictationMode: String, CaseIterable, Sendable {
         case .auto: "Tự chọn theo ứng dụng: Lập trình trong terminal/IDE, Làm sạch trong thư/chat, Thường ở nơi khác. Muốn dùng Gọn hoặc Thư hãy chọn thủ công."
         case .normal: "Trong máy — chỉ nhận dạng giọng nói + từ điển"
         case .clean: "Trong máy — bỏ từ đệm, sửa dấu câu cơ bản"
-        case .email: "Gửi chữ qua 9Router — viết lại thành thư chuyên nghiệp"
-        case .tidy: "Gửi chữ qua 9Router — thêm dấu câu, bỏ từ đệm, tự sửa giữa câu"
+        case .email: "Viết lại thành thư chuyên nghiệp"
+        case .tidy: "Thêm dấu câu, bỏ từ đệm và tự sửa giữa câu"
         case .dev: "Trong máy — đọc kiểu lập trình (gạch dưới, snake_case…)"
-        case .translate: "Gửi chữ qua máy chủ của bạn để dịch sang ngôn ngữ đã chọn"
+        case .translate: "Dịch sang ngôn ngữ đã chọn"
         }
     }
 }
@@ -116,10 +116,11 @@ public struct TranscribeResult: Equatable, Sendable {
     /// `post.rewrite.error` khi chế độ email viết lại hỏng (text vẫn dùng được).
     public var rewriteError: String?
     public var totalMs: Int?
+    public var hookError: String? = nil
     /// Chữ gốc do STT trả (chưa qua từ điển/viết lại) — dùng cho Lịch sử, không hiện ở thanh trạng thái.
     public var textRaw: String = ""
     public var audioMs: Int?
-    /// `post.actions` — hiện chỉ có `"enter"` (xem `EnterAction`).
+    /// `post.actions` — `"enter"` hoặc `"key:<tổ hợp>"`. Chỉ chạy khi chèn lượt nói, không chạy ở bản xem trước.
     public var actions: [String] = []
     /// `post.degraded`/`post.degraded_reason` (contract mục "Chế độ", item 7): `true` kèm một trong
     /// `"llm_timeout"|"llm_error"|"guard"|"cloud_disabled"` khi kết quả là bản dự phòng cục bộ thay
@@ -170,14 +171,24 @@ public enum EngineAPI {
     }
 
     public static func transcribeRequest(port: Int, token: String, pcm: Data, mode: DictationMode,
-                                         app: String?, model: String? = nil, timeout: TimeInterval = 150) -> URLRequest {
+                                         app: String?, model: String? = nil, timeout: TimeInterval = 150,
+                                         site: String? = nil, lang: SpeechLanguage? = nil) -> URLRequest {
+        transcribeRequest(port: port, token: token, pcm: pcm, mode: mode.rawValue, app: app, model: model,
+                          timeout: timeout, site: site, lang: lang)
+    }
+
+    public static func transcribeRequest(port: Int, token: String, pcm: Data, mode: String,
+                                         app: String?, model: String? = nil, timeout: TimeInterval = 150,
+                                         site: String? = nil, lang: SpeechLanguage? = nil) -> URLRequest {
         var c = URLComponents()
         c.scheme = "http"
         c.host = host
         c.port = port
         c.path = "/v1/transcribe"
-        var q = [URLQueryItem(name: "mode", value: mode.rawValue)]
+        var q = [URLQueryItem(name: "mode", value: mode)]
         if let app, !app.isEmpty { q.append(URLQueryItem(name: "app", value: app)) }
+        if let site, !site.isEmpty { q.append(URLQueryItem(name: "site", value: site)) }
+        if let lang { q.append(URLQueryItem(name: "lang", value: lang.rawValue)) }
         // Model đang dùng (lựa chọn của người dùng ở Cài đặt › Nâng cao) — vắng mặt ⇒ engine tự lấy
         // `default_model` từ cấu hình (hành vi cũ, không đổi khi chưa ai chọn model nào).
         if let model, !model.isEmpty { q.append(URLQueryItem(name: "model", value: model)) }
@@ -214,6 +225,7 @@ public enum EngineAPI {
         }
         let post = obj["post"] as? [String: Any]
         let rewrite = post?["rewrite"] as? [String: Any]
+        let hook = post?["hook"] as? [String: Any]
         let timings = obj["timings_ms"] as? [String: Any]
         return .success(TranscribeResult(
             text: text,
@@ -222,6 +234,7 @@ public enum EngineAPI {
             model: obj["model"] as? String ?? "",
             rewriteError: rewrite?["error"] as? String,
             totalMs: timings?["total"] as? Int,
+            hookError: hook?["error"] as? String,
             textRaw: obj["text_raw"] as? String ?? "",
             audioMs: obj["audio_ms"] as? Int,
             actions: (post?["actions"] as? [String]) ?? [],
@@ -358,13 +371,30 @@ public enum EngineAPI {
         let sttLanguage = SpeechLanguage(rawValue: obj["stt_language"] as? String ?? "") ?? .vietnamese
         let translateTarget = obj["translate_target"] as? String ?? "en"
         let translateFormality = Tone(rawValue: obj["translate_formality"] as? String ?? "") ?? .neutral
+        func records<T: Decodable>(_ key: String, as type: T.Type) -> [T] {
+            guard let values = obj[key] as? [[String: Any]] else { return [] }
+            let decoder = JSONDecoder()
+            return values.compactMap { value in
+                guard let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+                return try? decoder.decode(type, from: data)
+            }
+        }
         return AppSettings(cloudLlm: cloudLlm, llmModel: llmModel, llmTimeoutMs: llmTimeoutMs,
                            actionsEnabled: actionsEnabled, silenceStopSeconds: silenceStopSeconds,
                            statsEnabled: statsEnabled, appRules: appRules, voicePunctuation: voicePunctuation,
                            tone: tone, whisperMode: whisperMode, learnFromEdits: learnFromEdits,
                            livePreview: livePreview, contextSymbols: contextSymbols,
                            audioHistory: audioHistory, audioHistoryMb: audioHistoryMb, audioHistoryDays: audioHistoryDays,
-                           sttLanguage: sttLanguage, translateTarget: translateTarget, translateFormality: translateFormality)
+                           sttLanguage: sttLanguage, translateTarget: translateTarget, translateFormality: translateFormality,
+                           numberFormat: obj["number_format"] as? Bool ?? true,
+                           llmProvider: LlmProvider(rawValue: obj["llm_provider"] as? String ?? "") ?? .remote,
+                           localLlmModel: obj["local_llm_model"] as? String,
+                           customModes: records("custom_modes", as: CustomMode.self),
+                           siteRules: obj["site_rules"] as? [String: String] ?? [:],
+                           voiceCommands: records("voice_commands", as: VoiceCommand.self),
+                           fileTags: obj["file_tags"] as? Bool ?? true, fileTagRoots: obj["file_tag_roots"] as? [String] ?? [],
+                           hookEnabled: obj["hook_enabled"] as? Bool ?? false,
+                           modelIdleMinutes: obj["model_idle_minutes"] as? Int ?? 15)
     }
 
     // MARK: Command Mode

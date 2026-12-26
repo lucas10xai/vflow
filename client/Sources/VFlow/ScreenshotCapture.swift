@@ -47,7 +47,7 @@ enum ScreenshotCapture {
 
     /// Chụp mọi màn hình cùng lúc (không có con trỏ). Phải gọi TRƯỚC khi hiện cửa sổ phủ.
     @MainActor
-    static func captureAllDisplays() async throws -> [DisplayShot] {
+    static func captureAllDisplays(excludingWindowID: Int?) async throws -> [DisplayShot] {
         let screens = NSScreen.screens
         guard let primary = screens.first else { throw ScreenshotCaptureError.noDisplay }
         let primaryHeight = Double(primary.frame.height)
@@ -56,7 +56,7 @@ enum ScreenshotCapture {
             guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
             return (CGDirectDisplayID(n.uint32Value), s.backingScaleFactor, s.frame)
         }
-        let images = try await captureImages(targets.map { ($0.id, $0.scale) })
+        let images = try await captureImages(targets.map { ($0.id, $0.scale) }, excludingWindowID: excludingWindowID)
         var shots: [DisplayShot] = []
         for t in targets {
             guard let image = images[t.id] else { continue }
@@ -70,8 +70,9 @@ enum ScreenshotCapture {
         return shots
     }
 
-    private static func captureImages(_ displays: [(CGDirectDisplayID, CGFloat)]) async throws -> [CGDirectDisplayID: CGImage] {
+    private static func captureImages(_ displays: [(CGDirectDisplayID, CGFloat)], excludingWindowID: Int?) async throws -> [CGDirectDisplayID: CGImage] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let excluded = content.windows.filter { Int($0.windowID) == excludingWindowID }
         var out: [CGDirectDisplayID: CGImage] = [:]
         for (id, scale) in displays {
             guard let display = content.displays.first(where: { $0.displayID == id }) else { continue }
@@ -79,7 +80,7 @@ enum ScreenshotCapture {
             cfg.width = Int((CGFloat(display.width) * scale).rounded())   // `display.width` tính bằng điểm
             cfg.height = Int((CGFloat(display.height) * scale).rounded())
             cfg.showsCursor = false
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let filter = SCContentFilter(display: display, excludingWindows: excluded)
             out[id] = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
         }
         return out

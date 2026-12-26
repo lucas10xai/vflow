@@ -1,4 +1,7 @@
 import AppKit
+import Combine
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import os
 import UniformTypeIdentifiers
@@ -57,9 +60,15 @@ final class ScreenshotController {
     /// `log show --predicate 'subsystem == "org.aios.vflow" AND category == "screenshot"'`.
     static let log = Logger(subsystem: "org.aios.vflow", category: "screenshot")
     let defaults: UserDefaults
-    private var busy = false
+    var busy = false
+    var analysisJob: Task<Void, Never>?
+    let thumbnail = ScreenshotThumbnailController()
+    private var thumbnailPreference: AnyCancellable?
+    var canOpenEditor: () -> Bool = { true }
 
     static let saveDirectoryKey = "screenshotSaveDirectory"
+    static let thumbnailEnabledKey = "screenshotThumbnailEnabled"
+    var thumbnailEnabled: Bool { defaults.object(forKey: Self.thumbnailEnabledKey) as? Bool ?? true }
 
     /// Vùng của lượt chụp gần nhất đã cho ra ảnh (giữ trong RAM, không lưu đĩa).
     private(set) var lastRegion: ScreenshotRegionMemory?
@@ -68,7 +77,7 @@ final class ScreenshotController {
     let pins = ScreenshotPinController()
     /// Kho lịch sử ảnh chụp — `nil` khi người dùng chưa bật (mặc định TẮT). Do `AppController` cấp.
     var historyStore: () -> ScreenshotHistoryStore? = { nil }
-    /// Dịch chữ (gửi CHỮ, không phải ảnh, ra máy chủ dịch do người dùng cấu hình). Do `AppController` cấp.
+    /// Dịch chữ bằng model trong máy hoặc máy chủ đã cấu hình; không chuyển ảnh. Do `AppController` cấp.
     var translate: ((String) async -> Result<String, ClientError>)?
     /// Lý do không dịch được (vd. chưa bật "Dịch" ở Cài đặt); `nil` = dùng được.
     var translateUnavailableReason: () -> String? = { nil }
@@ -79,6 +88,13 @@ final class ScreenshotController {
 
     init(defaults: UserDefaults = VFlowDefaults.resolve()) {
         self.defaults = defaults
+        thumbnailPreference = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if let self, !self.thumbnailEnabled { self.thumbnail.dismiss() }
+                }
+            }
     }
 
     /// Đang chụp hoặc đang hiện lớp phủ — chặn bắt đầu lượt thứ hai.
@@ -87,16 +103,18 @@ final class ScreenshotController {
     /// Bắt đầu lượt chụp. Gọi sau khi đã có quyền Ghi màn hình (`ScreenshotCapture.hasPermission`).
     /// `preselectLastRegion`: mở lớp phủ với VÙNG VỪA CHỤP đã chọn sẵn ("Chụp lại vùng vừa chụp").
     func begin(preselectLastRegion: Bool = false, completion: @escaping (ScreenshotOutcome) -> Void) {
-        guard !busy, !OffscreenRender.enabled else { return }
+        guard !isActive, !OffscreenRender.enabled else { return }
+        let thumbnailID = thumbnail.windowID
+        thumbnail.dismiss()
         busy = true
         Self.log.info("begin: frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?", privacy: .public) screens=\(NSScreen.screens.count)")
         self.completion = completion
         let front = NSWorkspace.shared.frontmostApplication
         previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
-        let windows = ScreenshotCapture.windowList()
+        let windows = ScreenshotCapture.windowList().filter { $0.id != thumbnailID }
         Task { @MainActor in
             do {
-                let shots = try await ScreenshotCapture.captureAllDisplays()
+                let shots = try await ScreenshotCapture.captureAllDisplays(excludingWindowID: thumbnailID)
                 Self.log.info("captured: displays=\(shots.count)")
                 present(shots: shots, windows: windows, preselect: preselectLastRegion)
             } catch {
@@ -105,12 +123,18 @@ final class ScreenshotController {
         }
     }
 
-    private func present(shots: [DisplayShot], windows: [WindowInfo], preselect: Bool) {
-        let m = ScreenshotModel(shots: shots, windows: windows)
+    func present(shots: [DisplayShot], windows: [WindowInfo], preselect: Bool, edit: ScreenshotEditSource? = nil) {
+        if edit != nil {
+            let front = NSWorkspace.shared.frontmostApplication
+            previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+        }
+        let m = ScreenshotModel(shots: shots, windows: windows, edit: edit)
         m.onCopy = { [weak self] in self?.copyResult() }
         m.onSave = { [weak self] in self?.saveResult() }
         m.onCancel = { [weak self] in self?.end(.cancelled, reason: "user-cancel") }
         m.onOCR = { [weak self] in self?.runOCR() }
+        m.onCodes = { [weak self] in self?.runCodes() }
+        m.onTable = { [weak self] in self?.runTable() }
         m.onSuggestMask = { [weak self] in self?.runSuggestMask() }
         m.onTranslate = { [weak self] in self?.runTranslate() }
         m.onPin = { [weak self] in self?.pinResult() }
@@ -129,14 +153,14 @@ final class ScreenshotController {
         model = m
         panels = shots.enumerated().map { i, shot in
             let p = ScreenshotPanel(model: m, frame: shot.appKitFrame)
-            p.contentView = ScreenshotCanvasView(index: i, model: m, frame: NSRect(origin: .zero, size: shot.size))
+            p.contentView = ScreenshotCanvasView(index: i, model: m, frame: NSRect(origin: .zero, size: shot.appKitFrame.size))
             return p
         }
         // Chỉ bỏ lượt khi CẤU HÌNH màn hình thật sự đổi (rút/cắm màn hình, đổi độ phân giải). Không bỏ khi vflow mất
         // focus: trình duyệt (Brave/Chrome) giành lại focus chỉ vài chục ms sau khi ta kích hoạt — trước đây điều đó
         // làm lớp phủ tắt ngay ("bấm mà không có gì xảy ra"). Thông báo này còn bắn khi chỉ ĐỘ SÁNG/EDR đổi, nên so
         // sánh khung màn hình thật thay vì tin thông báo.
-        let capturedFrames = shots.map(\.appKitFrame)
+        let capturedFrames = NSScreen.screens.map(\.frame)
         observers = [
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -147,7 +171,7 @@ final class ScreenshotController {
         ]
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53 else { return }
-            MainActor.assumeIsolated { self?.end(.cancelled, reason: "esc-global") }
+            MainActor.assumeIsolated { self?.model?.cancel() }
         }
         // KHÔNG `NSApp.activate`: kích hoạt vflow từ phím tắt toàn cục làm ứng dụng đang dùng (nhất là trình duyệt) giành
         // lại focus và Space/toàn màn hình nhảy lung tung. Panel `.nonactivatingPanel` vẫn nhận chuột và bàn phím.
@@ -157,8 +181,10 @@ final class ScreenshotController {
         panels[keyIndex].makeKeyAndOrderFront(nil)
         panels[keyIndex].makeFirstResponder(panels[keyIndex].contentView)
         // Viền cửa sổ dưới con trỏ hiện NGAY (không đợi con trỏ nhúc nhích).
-        let frame = shots[keyIndex].appKitFrame
-        m.updateHover(display: keyIndex, at: ShotPoint(x: Double(mouse.x - frame.minX), y: Double(frame.maxY - mouse.y)))
+        if edit == nil {
+            let frame = shots[keyIndex].appKitFrame
+            m.updateHover(display: keyIndex, at: ShotPoint(x: Double(mouse.x - frame.minX), y: Double(frame.maxY - mouse.y)))
+        }
         Self.log.info("presented: panels=\(self.panels.count) keyScreen=\(keyIndex)")
     }
 
@@ -167,25 +193,24 @@ final class ScreenshotController {
     var canvases: [ScreenshotCanvasView] { panels.compactMap { $0.contentView as? ScreenshotCanvasView } }
 
     /// Chốt chữ đang gõ dở rồi dựng ảnh cuối + PNG. `nil` ⇒ chưa có vùng chọn.
-    func renderResult() -> (image: CGImage, png: Data, size: CGSize)? {
+    func renderResult() -> ScreenshotImageOutput? {
         canvases.forEach { $0.commitText() }
-        guard let m = model, m.selection != nil else { NSSound.beep(); return nil }
-        guard let image = m.renderResult(), let size = m.resultPointSize, let png = ScreenshotRenderer.pngData(image) else {
-            end(.failed("Không dựng được ảnh chụp"), reason: "render-failed")
+        guard let m = model, m.selection != nil else { model?.showToast("Hãy chọn vùng trước"); return nil }
+        guard let image = m.renderResult(), let png = ScreenshotRenderer.pngData(image) else {
+            m.showToast("Không dựng được ảnh — hãy thử giảm kích thước khung nền", seconds: 4)
             return nil
         }
-        return (image, png, size)
+        return ScreenshotImageOutput(image: image, png: png, size: m.pointSize(of: image),
+                                     edit: (thumbnailEnabled || historyStore() != nil) ? m.editSource() : nil)
     }
 
     private func copyResult() {
         guard let r = renderResult() else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.declareTypes([.png, .tiff], owner: nil)
-        pb.setData(r.png, forType: .png)
-        if let tiff = NSImage(cgImage: r.image, size: r.size).tiffRepresentation { pb.setData(tiff, forType: .tiff) }
-        recordHistory(png: r.png)
+        guard r.copyToClipboard() else { model?.showToast("Không sao chép được ảnh"); return }
+        let frame = model?.selectedShot?.appKitFrame
+        recordHistory(png: r.png, edit: r.edit)
         end(.copied, reason: "copied")
+        showThumbnail(r, near: frame)
     }
 
     private func saveResult() {
@@ -194,24 +219,35 @@ final class ScreenshotController {
         guard let host else { return }
         // Người dùng vừa bấm "Lưu": lúc này mới kích hoạt vflow để hộp thoại Lưu nhận được bàn phím.
         NSApp.activate()
+        let sheet = makeSavePanel()
+        sheet.beginSheetModal(for: host) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self, response == .OK, let url = sheet.url else { return } // Huỷ hộp thoại ⇒ quay lại chỉnh sửa
+                do {
+                    try self.savePNG(r.png, to: url)
+                    let frame = self.model?.selectedShot?.appKitFrame
+                    self.recordHistory(png: r.png, edit: r.edit)
+                    self.end(.saved(url), reason: "saved")
+                    self.showThumbnail(r, near: frame)
+                } catch {
+                    self.model?.showToast("Không lưu được ảnh (\(error.localizedDescription))", seconds: 4)
+                }
+            }
+        }
+    }
+
+    func savePNG(_ png: Data, to url: URL) throws {
+        try png.write(to: url, options: .atomic)
+        defaults.set(url.deletingLastPathComponent().path, forKey: Self.saveDirectoryKey)
+    }
+
+    func makeSavePanel() -> NSSavePanel {
         let sheet = NSSavePanel()
         sheet.allowedContentTypes = [.png]
         sheet.canCreateDirectories = true
         sheet.nameFieldStringValue = ScreenshotNaming.fileName(date: Date())
         sheet.directoryURL = lastSaveDirectory()
-        sheet.beginSheetModal(for: host) { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self, response == .OK, let url = sheet.url else { return } // Huỷ hộp thoại ⇒ quay lại chỉnh sửa
-                do {
-                    try r.png.write(to: url, options: .atomic)
-                    self.defaults.set(url.deletingLastPathComponent().path, forKey: Self.saveDirectoryKey)
-                    self.recordHistory(png: r.png)
-                    self.end(.saved(url), reason: "saved")
-                } catch {
-                    self.end(.failed("Không lưu được ảnh (\(error.localizedDescription))"), reason: "save-failed")
-                }
-            }
-        }
+        return sheet
     }
 
     /// Thư mục lưu lần trước; chưa có thì Pictures (Desktop/Documents bị macOS hỏi quyền riêng nên tránh).
@@ -227,9 +263,11 @@ final class ScreenshotController {
     func end(_ outcome: ScreenshotOutcome, reason: String? = nil, notify: Bool = true) {
         guard busy else { return }
         busy = false
-        if outcome.producedImage, let m = model, let sel = m.selection, let i = m.activeDisplay, i < m.shots.count {
-            lastRegion = ScreenshotRegionMemory(displayFrame: m.shots[i].appKitFrame.shotRect, rect: sel)
+        if outcome.producedImage, let m = model, !m.editingImage, let sel = m.selection, let shot = m.selectedShot {
+            lastRegion = ScreenshotRegionMemory(displayFrame: shot.appKitFrame.shotRect, rect: sel)
         }
+        analysisJob?.cancel()
+        analysisJob = nil
         Self.log.info("end: outcome=\(outcome.logName, privacy: .public) reason=\(reason ?? outcome.logName, privacy: .public)")
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
@@ -256,9 +294,24 @@ final class ScreenshotController {
 
 /// `--demo-screenshot --render-offscreen --out <tiền tố>`: dựng một lượt chụp GIẢ (ảnh tổng hợp, KHÔNG chụp màn hình
 /// thật, không cần quyền) rồi ghi ra `<tiền tố>-canvas.png` (lớp phủ), `<tiền tố>-toolbar.png` (thanh công cụ) và
-/// `<tiền tố>-export.png` (ảnh cuối cùng sao chép/lưu). Dùng để nhìn bố cục mà không bao giờ hiện cửa sổ.
+/// `<tiền tố>-export.png` (ảnh cuối cùng sao chép/lưu) cùng các mẫu nền, mã QR, bảng, ảnh mở lại và ảnh thu nhỏ.
 @MainActor
 enum ScreenshotDemo {
+    static func qrImage(_ text: String) -> CGImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        guard let output = filter.outputImage, let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        let w = image.width * 8, h = image.height * 8
+        guard let bitmap = CGContext(data: nil, width: w + 64, height: h + 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
+        bitmap.fill(CGRect(x: 0, y: 0, width: w + 64, height: h + 64))
+        bitmap.interpolationQuality = .none
+        bitmap.draw(image, in: CGRect(x: 32, y: 32, width: w, height: h))
+        return bitmap.makeImage()
+    }
+
     static func syntheticScreen(width: Int, height: Int, scale: Int) -> CGImage? {
         let w = width * scale, h = height * scale
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -287,6 +340,10 @@ enum ScreenshotDemo {
                      "Tổng kết: tăng 12% so với quý trước."]
         for (i, s) in lines.enumerated() {
             (s as NSString).draw(at: NSPoint(x: win.minX + 28, y: win.maxY - 80 - CGFloat(i) * 36), withAttributes: i == 0 ? title : body)
+        }
+        if let qr = qrImage("https://example.org/vflow?anh=mau") {
+            ctx.interpolationQuality = .none
+            ctx.draw(qr, in: CGRect(x: win.maxX - 125, y: win.minY + 30, width: 95, height: 95))
         }
         NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()
@@ -323,15 +380,46 @@ enum ScreenshotDemo {
         m.color = .blue
         m.commit(.curvedArrow(from: ShotPoint(x: 620, y: 330), to: ShotPoint(x: 520, y: 252)))
         m.commit(.redact(ShotRect(minX: 470, minY: 252, width: 150, height: 24)))
+        m.commit(.spotlight(ShotRect(minX: 156, minY: 131, width: 574, height: 256)))
+        m.commitGroup([.translatedText("Third-quarter revenue report", rect: ShotRect(minX: 148, minY: 139, width: 310, height: 22)),
+                       .translatedText("Quarterly growth: 12%", rect: ShotRect(minX: 148, minY: 310, width: 211, height: 20))])
         m.tool = .rectangle
 
         let canvas = ScreenshotCanvasView(index: 0, model: m, frame: NSRect(origin: .zero, size: size))
         canvas.snapshot(to: "\(outPrefix)-canvas.png")
         OffscreenRender.capture(ScreenshotToolbar(model: m).padding(12), size: CGSize(width: 520, height: 210),
                                 colorScheme: .dark, to: "\(outPrefix)-toolbar.png")
-        if let result = m.renderResult(), let png = ScreenshotRenderer.pngData(result) {
-            try? png.write(to: URL(fileURLWithPath: "\(outPrefix)-export.png"))
-            print("VFLOW_OFFSCREEN_SAVED \(outPrefix)-export.png (\(result.width)×\(result.height))")
+        if let result = m.renderResult() { save(result, to: "\(outPrefix)-export.png") }
+        m.backdrop = ScreenshotBackdrop(aspect: .landscape)
+        OffscreenRender.capture(ScreenshotBackdropView(model: m), size: CGSize(width: 384, height: 344), fixedHeight: false,
+                                colorScheme: .dark, to: "\(outPrefix)-background-preview.png")
+        if let result = m.renderResult() {
+            save(result, to: "\(outPrefix)-background.png")
+            let thumb = ScreenshotThumbnailView(preview: NSImage(cgImage: result, size: m.pointSize(of: result)),
+                                               edit: {}, copy: {}, save: {}, close: {}, drag: { NSItemProvider() }, hover: { _ in })
+            OffscreenRender.capture(thumb.padding(8), size: CGSize(width: 244, height: 180), colorScheme: .dark,
+                                    to: "\(outPrefix)-thumbnail.png")
+        }
+        if let edit = m.editSource(), let doc = try? ScreenshotDocument.decode(edit.document().encode()),
+           let reopened = NSBitmapImageRep(data: doc.originalPNG)?.cgImage {
+            let pointSize = CGSize(width: CGFloat(reopened.width) / doc.scale, height: CGFloat(reopened.height) / doc.scale)
+            let s = DisplayShot(image: reopened, scale: doc.scale, size: pointSize, appKitFrame: shot.appKitFrame, quartzOrigin: shot.quartzOrigin)
+            let restored = ScreenshotEditSource(image: reopened, scale: doc.scale, annotations: doc.annotations, backdrop: doc.backdrop)
+            let editor = ScreenshotModel(shots: [s], windows: [], edit: restored)
+            ScreenshotCanvasView(index: 0, model: editor, frame: NSRect(origin: .zero, size: size)).snapshot(to: "\(outPrefix)-reopen.png")
+        }
+        let code = ScreenshotResultCard(title: "QR / mã vạch", text: "", note: "Nội dung mẫu", extra: .codes(["https://example.org/vflow?anh=mau", "EAN: 9780306406157"]))
+        OffscreenRender.capture(ScreenshotResultCardView(model: m, card: code), size: CGSize(width: 400, height: 280), fixedHeight: false,
+                                colorScheme: .dark, to: "\(outPrefix)-codes.png")
+        let boxes = [["Mặt hàng", "Số lượng"], ["Bút", "12"], ["Vở", "9"]].enumerated().flatMap { row, cells in
+            cells.enumerated().map { column, value in
+                OCRBox(text: value, x: 0.1 + Double(column) * 0.5, y: 0.8 - Double(row) * 0.2, width: 0.2, height: 0.08)
+            }
+        }
+        if let table = ScreenshotOCRTable.infer(boxes) {
+            let card = ScreenshotResultCard(title: "Bảng trong ảnh", text: table.tsv, note: "Bố cục mẫu", extra: .table(table))
+            OffscreenRender.capture(ScreenshotResultCardView(model: m, card: card), size: CGSize(width: 400, height: 280), fixedHeight: false,
+                                    colorScheme: .dark, to: "\(outPrefix)-table.png")
         }
         // Hai trạng thái còn lại: vùng chọn với tay nắm (chưa chọn công cụ) và lúc đang rê chọn cửa sổ (chưa có vùng chọn).
         m.tool = nil
@@ -340,5 +428,15 @@ enum ScreenshotDemo {
         picking.hover = ShotRect(minX: 120, minY: 70, width: 660, height: 410)
         picking.hoverDisplay = 0
         ScreenshotCanvasView(index: 0, model: picking, frame: NSRect(origin: .zero, size: size)).snapshot(to: "\(outPrefix)-picking.png")
+    }
+
+    private static func save(_ image: CGImage, to path: String) {
+        guard let png = ScreenshotRenderer.pngData(image) else { return }
+        do {
+            try png.write(to: URL(fileURLWithPath: path))
+            print("VFLOW_OFFSCREEN_SAVED \(path) (\(image.width)×\(image.height))")
+        } catch {
+            FileHandle.standardError.write(Data("VFLOW_OFFSCREEN: không lưu được ảnh mẫu\n".utf8))
+        }
     }
 }

@@ -56,12 +56,16 @@ final class ModelManagementViewModel: ObservableObject {
         }
     }
 
-    func requestDownload(_ id: String) { pendingAcceptID = id }
+    func requestDownload(_ id: String) {
+        guard let row = rows.first(where: { $0.id == id }), ModelPickerBuilder.canDownload(row) else { return }
+        pendingAcceptID = id
+    }
     func cancelDownloadRequest() { pendingAcceptID = nil }
 
     func confirmDownload(_ id: String) {
         pendingAcceptID = nil
-        guard ModelDownloadCoordination.canStart(activeID: downloadingID, requestedID: id) else { return }
+        guard let row = rows.first(where: { $0.id == id }), ModelPickerBuilder.canDownload(row),
+              ModelDownloadCoordination.canStart(activeID: downloadingID, requestedID: id) else { return }
         guard let d = controller.makeModelDownloader(modelID: id) else {
             loadError = .configInvalid("Chưa resolve được cấu hình engine nên chưa tải được model.")
             return
@@ -194,6 +198,7 @@ private struct ModelRow: View {
             actions
         }
         .padding(.vertical, Theme.Spacing.xs)
+        .opacity(row.availability.runtimeUnsupported ? 0.7 : 1)
         .accessibilityElement(children: .combine)
     }
 
@@ -204,7 +209,7 @@ private struct ModelRow: View {
     }
 
     @ViewBuilder private var statusBadge: some View {
-        if row.isSelected {
+        if row.isSelected && !row.availability.runtimeUnsupported {
             Label("Đang dùng", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         } else {
             Text(row.availability.statusText).font(.caption).foregroundStyle(.secondary)
@@ -213,7 +218,9 @@ private struct ModelRow: View {
 
     @ViewBuilder private var actions: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            if row.isSelected {
+            if row.availability.runtimeUnsupported {
+                Button("Không thể tải") {}.disabled(true).help(row.availability.statusText)
+            } else if row.isSelected {
                 Text("Đang dùng cho lần đọc chính tả tiếp theo").font(.caption).foregroundStyle(.secondary)
             } else if row.availability.isDownloaded {
                 Button(viewModel.activatingID == row.id ? "Đang nạp…" : "Dùng model này") { viewModel.select(row.id) }

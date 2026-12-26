@@ -35,23 +35,14 @@ import Testing
         #expect(ContrastText.contrastRatio(a, b) >= 1)
     }
 
-    // MARK: ModeCloudLabel — khớp contract/engine-api.md (tidy, email gửi đám mây; còn lại trong máy)
-
-    @Test func modeCloudLabelMatchesContractForEachMode() {
-        let expectedCloud: Set<DictationMode> = [.tidy, .email, .translate]
-        for m in DictationMode.allCases {
-            let expected = expectedCloud.contains(m) ? ModeCloudLabel.cloud : ModeCloudLabel.local
-            #expect(ModeCloudLabel.text(m) == expected, "chế độ \(m) phải có nhãn \"\(expected)\"")
+    @Test func privacyLabelDistinguishesRemotePermissionFromLocalProvider() {
+        for mode in [DictationMode.tidy, .email, .translate] {
+            #expect(ModeCloudLabel.text(mode, provider: .remote, cloudLlm: true) == ModeCloudLabel.cloud)
+            #expect(ModeCloudLabel.text(mode, provider: .remote, cloudLlm: false) == ModeCloudLabel.cloudOff)
+            #expect(ModeCloudLabel.text(mode, provider: .local, cloudLlm: true) == ModeCloudLabel.local)
         }
-    }
-
-    @Test func modeCloudLabelDerivedFromContractFlagNotHardcoded() {
-        // Phá nhánh: nếu hàm hardcode sai một chế độ, test này bắt được vì so sánh trực tiếp với
-        // `sendsTextToCloud` (nguồn thật), không lặp lại danh sách tay ở trên.
-        for m in DictationMode.allCases {
-            let expected = m.sendsTextToCloud ? ModeCloudLabel.cloud : ModeCloudLabel.local
-            #expect(ModeCloudLabel.text(m) == expected)
-        }
+        #expect(ModeCloudLabel.text(.clean, provider: .remote, cloudLlm: true) == ModeCloudLabel.local)
+        #expect(ModeCloudLabel.text(.auto, provider: .remote, cloudLlm: true) != ModeCloudLabel.local)
     }
 
     // MARK: ModelReasonText

@@ -8,7 +8,7 @@ import Testing
     }
 
     @Test func everyTabIsReachableByItsFlagAndHasASidebarGroup() {
-        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "tudien", "snippet"]
+        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "tudien", "snippet", "files", "meetings"]
         #expect(Set(flags.compactMap { MainTab(flag: $0) }) == Set(MainTab.allCases))
         for tab in MainTab.allCases { #expect(MainTab.Group.allCases.contains(tab.group)) }
     }

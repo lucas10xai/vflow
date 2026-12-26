@@ -2,12 +2,11 @@
 # Đóng gói Node 22 + mã engine + node_modules (chỉ darwin-arm64) + model zipformer-vi-30m (trừ khi
 # VFLOW_BUNDLE_MODEL=0) + LICENSES vào VFlow.app/Contents/Resources/ để app TỰ ĐỦ (không cần repo hay
 # Node hệ thống trên máy chạy).
-# Dùng: client/scripts/bundle-engine.sh <đường-dẫn-VFlow.app> [danh tính ký, mặc định "-" = ad-hoc]
-# Gọi từ build-app.sh (mặc định có bundle); build-app.sh --no-bundle bỏ qua script này.
+# Dùng: client/scripts/bundle-engine.sh <đường-dẫn-VFlow.app>
+# Gọi từ build-app.sh trước khi ký; build-app.sh --no-bundle bỏ qua script này.
 set -euo pipefail
 
-APP="${1:?dùng: bundle-engine.sh <đường-dẫn-VFlow.app> [danh tính ký]}"
-SIGN_IDENTITY="${2:--}"
+APP="${1:?dùng: bundle-engine.sh <đường-dẫn-VFlow.app>}"
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 CLIENT_DIR="$(cd "$SCRIPTS_DIR/.." && pwd)"
 REPO="$(cd "$CLIENT_DIR/.." && pwd)"
@@ -55,18 +54,19 @@ if [ ! -x "$NODE_EXTRACT_DIR/bin/node" ]; then
   tar -xzf "$NODE_TARBALL_PATH" -C "$CACHE"
 fi
 
-# ── 2. Mã engine: bin/, engine/ (bỏ *.test.js; đã có eval/*.js theo quyết định coordinator vì
-#       bin/vflow.js import tĩnh eval/metrics.js, eval/bench.js, eval/evaluate.js — xem README "Nợ
-#       kỹ thuật"), config/dictionary.seed.json, package.json ─────────────────────────────────────
+# ── 2. Mã CLI/MCP và toàn bộ engine (gồm llm/, files/, meeting/, mcp/), bỏ các tệp test ───────────
+# CLI cũng import tĩnh eval/*.js, nên phải chép cả những module đó.
 echo "• mã engine…"
 rm -rf "$ENGINE_DEST"
 mkdir -p "$ENGINE_DEST"
 cp -R "$REPO/bin" "$ENGINE_DEST/bin"
 cp -R "$REPO/engine" "$ENGINE_DEST/engine"
-find "$ENGINE_DEST/bin" "$ENGINE_DEST/engine" -name "*.test.js" -delete
-mkdir -p "$ENGINE_DEST/eval"
-cp "$REPO"/eval/*.js "$ENGINE_DEST/eval/" 2>/dev/null || true
-find "$ENGINE_DEST/eval" -name "*.test.js" -delete
+mkdir -p "$ENGINE_DEST/eval/prompts"
+cp "$REPO"/eval/*.js "$ENGINE_DEST/eval/"
+cp "$REPO/eval/prompts/terms.json" "$ENGINE_DEST/eval/prompts/terms.json"
+find "$ENGINE_DEST/bin" "$ENGINE_DEST/engine" "$ENGINE_DEST/eval" -type f \
+  \( -name '*.test.js' -o -name '*.test.mjs' \) -delete
+install -m 755 "$SCRIPTS_DIR/vflow-launcher.sh" "$ENGINE_DEST/bin/vflow"
 mkdir -p "$ENGINE_DEST/config"
 cp "$REPO/config/dictionary.seed.json" "$ENGINE_DEST/config/dictionary.seed.json"
 cp "$REPO/package.json" "$ENGINE_DEST/package.json"
@@ -78,10 +78,12 @@ echo "• npm ci --omit=dev (chỉ darwin-arm64)…"
 ( cd "$ENGINE_DEST" && "$NODE_EXTRACT_DIR/bin/node" "$NODE_EXTRACT_DIR/lib/node_modules/npm/bin/npm-cli.js" ci --omit=dev --no-audit --no-fund >/dev/null )
 rm -f "$ENGINE_DEST/package-lock.json"
 # Kiểm không lẫn gói nền tảng khác (win-x64…) — phải không có, nếu có là lỗi npm ci trên máy sai kiến trúc.
-if ls "$ENGINE_DEST/node_modules" 2>/dev/null | grep -qE '^sherpa-onnx-(win|linux)'; then
-  echo "LỖI: node_modules lẫn gói sherpa-onnx không phải darwin-arm64 — kiểm lại máy/kiến trúc chạy npm ci." >&2
-  exit 1
-fi
+for pkg in "$ENGINE_DEST"/node_modules/sherpa-onnx-{win,linux}*; do
+  if [ -e "$pkg" ]; then
+    echo "LỖI: node_modules lẫn gói sherpa-onnx không phải darwin-arm64 — kiểm lại máy/kiến trúc chạy npm ci." >&2
+    exit 1
+  fi
+done
 [ -d "$ENGINE_DEST/node_modules/sherpa-onnx-darwin-arm64" ] || { echo "LỖI: thiếu sherpa-onnx-darwin-arm64 sau npm ci." >&2; exit 1; }
 
 # ── 4. Node (chỉ nhị phân bin/node — không npm/npx/include/share để nhỏ gọn) ────────────────────
@@ -104,7 +106,7 @@ if [ ! -f "$SRC_MODEL/manifest.json" ]; then
 fi
 DEST_MODELS="$RES/models"
 mkdir -p "$DEST_MODELS"
-rm -rf "$DEST_MODELS/$MODEL_ID"
+rm -rf "${DEST_MODELS:?}/${MODEL_ID:?}"
 cp -R "$SRC_MODEL" "$DEST_MODELS/$MODEL_ID"
 # Kiểm lại sha256 từng tệp khai trong manifest sau khi chép vào bundle — không tin suông bản gốc.
 python3 -I - "$DEST_MODELS/$MODEL_ID" <<'PYEOF'
@@ -146,13 +148,6 @@ BẢN DỰNG NÀY KHÔNG KÈM MODEL. Model KHÔNG nằm trong gói phát hành c
 người dùng (~/.vflow/models) SAU KHI người dùng đọc giấy phép ở trên và bấm đồng ý.
 EOF
 fi
-
-# ── 7. Ký MỌI nhị phân lồng nhau (cùng danh tính truyền vào — ổn định nếu có, ad-hoc nếu không) ──
-echo "• ký nhị phân lồng nhau (danh tính: $SIGN_IDENTITY)…"
-find "$ENGINE_DEST" \( -name "*.node" -o -name "*.dylib" \) -print0 | while IFS= read -r -d '' f; do
-  codesign --force -s "$SIGN_IDENTITY" "$f"
-done
-codesign --force -s "$SIGN_IDENTITY" "$ENGINE_DEST/node/bin/node"
 
 SIZE="$(du -sh "$APP" | cut -f1)"
 echo "Xong: engine đóng gói vào $ENGINE_DEST ($SIZE tổng cộng $APP)"

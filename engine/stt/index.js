@@ -2,28 +2,45 @@
  * Bộ quản lý STT: chọn provider theo id model, tải lười, báo trạng thái cho /healthz.
  * Model yêu cầu không dùng được ⇒ `model_unavailable` có lý do; KHÔNG tự chuyển sang model khác.
  */
+import { performance } from 'node:perf_hooks';
 import { DEFAULT_MODEL, LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum } from './registry.js';
 import { createLocalProvider, loadSherpa } from './local.js';
 import { createRemoteProvider } from './remote.js';
-import { resolveModelFiles } from './models.js';
+import { checkModelRuntime, resolveModelFiles } from './models.js';
 import { SttError } from './errors.js';
 
 export { SttError } from './errors.js';
 export { DEFAULT_MODEL, ALL_MODEL_IDS, vflowHome } from './registry.js';
 
+const realClock = { now: () => performance.now(), setTimeout, clearTimeout };
+
+/** @param {string} id @param {string} language */
+function checkLanguage(id, language) {
+  const spec = findModel(id);
+  if (language === 'auto') {
+    if (!spec?.autoDetect) throw new SttError('bad_request', `Model "${id}" không hỗ trợ tự nhận ngôn ngữ (auto). Hãy chọn ngôn ngữ cụ thể hoặc đổi model.`);
+  } else if (!(spec?.languages ?? ['vi']).includes(language)) {
+    throw new SttError('bad_request', `Model "${id}" không hỗ trợ ngôn ngữ "${language}". Hãy đổi model.`);
+  }
+}
+
 /**
  * @param {{ home: string, config?: any, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch,
  *           sherpa?: () => any, numThreads?: number,
- *           providerFactory?: (id: string) => any }} opts
+ *           providerFactory?: (id: string) => any, idleMinutes?: () => number,
+ *           clock?: typeof realClock }} opts
  *   `providerFactory` thay provider thật (dùng trong test server).
  */
-export function createStt({ home, config = {}, env = process.env, fetchImpl, sherpa = loadSherpa, numThreads, providerFactory }) {
+export function createStt({ home, config = {}, env = process.env, fetchImpl, sherpa = loadSherpa,
+  numThreads, providerFactory, idleMinutes = () => 15, clock = realClock }) {
   /** @type {Map<string, any>} */
   const providers = new Map();
   /** @type {Map<string, Promise<any>>} */
   const loading = new Map();
   /** @type {Map<string, {reason:string, message:string}>} */
   const lastError = new Map();
+  /** @type {Map<string, {active: number, since: number, timer: NodeJS.Timeout|null}>} */
+  const activity = new Map();
 
   const defaultModel = typeof config.default_model === 'string' ? config.default_model : DEFAULT_MODEL;
 
@@ -51,13 +68,13 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
    * @param {string} id
    * @param {{ language?: string }} [opts] ngôn ngữ dự kiến cho câu đầu — chỉ dùng khi PHẢI nạp model lúc này.
    */
-  async function ensure(id, opts) {
+  async function ensureLoaded(id, opts) {
     const p = providerFor(id);
     if (!p) throw new SttError('bad_request', `Không có model "${id}".`);
     if (p.loaded) return p;
     let pending = loading.get(id);
     if (!pending) {
-      pending = p.loadModel(id, opts).then(
+      pending = Promise.resolve().then(() => p.loadModel(id, opts)).then(
         () => { lastError.delete(id); return p; },
         (err) => {
           lastError.set(id, { reason: err?.reason ?? 'load_failed', message: err?.message ?? String(err) });
@@ -69,31 +86,88 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
     return pending;
   }
 
+  /** @param {string} id @param {NonNullable<ReturnType<typeof activity.get>>} state */
+  function scheduleIdle(id, state) {
+    if (state.timer !== null) clock.clearTimeout(state.timer);
+    state.timer = null;
+    if (state.active > 0) return;
+    const p = providers.get(id);
+    if (!p?.loaded) { activity.delete(id); return; }
+    const minutes = idleMinutes();
+    if (!(minutes > 0)) return;
+    const remaining = minutes * 60_000 - (clock.now() - state.since);
+    if (remaining <= 0) {
+      p.unload?.();
+      providers.delete(id);
+      activity.delete(id);
+      return;
+    }
+    state.timer = clock.setTimeout(() => {
+      state.timer = null;
+      scheduleIdle(id, state);
+    }, Math.min(2_147_483_647, Math.ceil(remaining)));
+    state.timer.unref?.();
+  }
+
+  /** @template T @param {string} id @param {() => Promise<T>} run */
+  async function whileActive(id, run) {
+    // Model từ xa không giữ trọng số trong tiến trình này.
+    if (findModel(id)?.kind === 'remote') return run();
+    let state = activity.get(id);
+    if (!state) {
+      state = { active: 0, since: 0, timer: null };
+      activity.set(id, state);
+    }
+    if (state.timer !== null) clock.clearTimeout(state.timer);
+    state.timer = null;
+    state.active++;
+    try {
+      return await run();
+    } finally {
+      if (--state.active === 0) {
+        state.since = clock.now();
+        scheduleIdle(id, state);
+      }
+    }
+  }
+
   return {
     defaultModel,
     /** @param {string} id */
     isKnown: (id) => providerFor(id) !== null,
-    ensure,
+    /** @param {string} id @param {{ language?: string }} [opts] */
+    ensure(id, opts) {
+      return whileActive(id, () => ensureLoaded(id, opts));
+    },
+
+    // Gọi khi cài đặt đổi; không đặt lại mốc rảnh nếu chỉ chỉnh ngưỡng.
+    refreshIdleTimers() {
+      for (const [id, state] of activity) scheduleIdle(id, state);
+    },
+
+    /** @param {string} id @param {{ language?: string }} [opts] */
+    async warm(id, { language = 'vi' } = {}) {
+      checkLanguage(id, language);
+      return whileActive(id, async () => {
+        const current = providers.get(id);
+        const start = clock.now();
+        if (!current?.loaded) await ensureLoaded(id, { language });
+        else if (!await current.warmLanguage?.(language)) return { load_ms: 0 };
+        return { load_ms: Math.round(clock.now() - start) };
+      });
+    },
 
     /**
      * @param {string} id
      * @param {{ pcm: Int16Array|Float32Array, sampleRate: number, language?: string }} input
      */
     async transcribe(id, input) {
-      // Kiểm năng lực ngôn ngữ TRƯỚC khi tải model (ensure) — model không khai
-      // `languages`/`autoDetect` thì coi như chỉ nói được tiếng Việt. Một nơi duy nhất, áp cho
-      // MỌI provider (local/remote/giả trong test), và không lãng phí tải model khi ngôn ngữ sai.
-      const spec = findModel(id);
       const language = input.language ?? 'vi';
-      const languages = spec?.languages ?? ['vi'];
-      const autoDetect = spec?.autoDetect === true;
-      if (language === 'auto') {
-        if (!autoDetect) throw new SttError('bad_request', `Model "${id}" không hỗ trợ tự nhận ngôn ngữ (auto). Hãy chọn ngôn ngữ cụ thể hoặc đổi model.`);
-      } else if (!languages.includes(language)) {
-        throw new SttError('bad_request', `Model "${id}" không hỗ trợ ngôn ngữ "${language}". Hãy đổi model.`);
-      }
-      const p = await ensure(id, { language });
-      return p.transcribe(input);
+      checkLanguage(id, language);
+      return whileActive(id, async () => {
+        const p = await ensureLoaded(id, { language });
+        return p.transcribe(input);
+      });
     },
 
     /** Trạng thái từng model; `loaded:false` luôn kèm `reason`. */
@@ -106,6 +180,7 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
         const err = lastError.get(spec.id);
         if (err) { out.push({ id: spec.id, kind: 'local', loaded: false, reason: err.reason, ...capabilities }); continue; }
         try {
+          checkModelRuntime(spec);
           await resolveModelFiles(home, spec.id);
           out.push({ id: spec.id, kind: 'local', loaded: false, reason: 'not_loaded', ...capabilities });
         } catch (e) {

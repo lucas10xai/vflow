@@ -128,6 +128,24 @@ test('validateImportPackage: settings.audio_history:true bị loại và báo ig
   assert.deepEqual(off.ignoredSettingsKeys, []);
 });
 
+test('xuất/nhập giữ cài đặt mới nhưng gói không được kích hoạt hook', () => {
+  const settings = {
+    hook_enabled: true, number_format: false, llm_provider: 'local', local_llm_model: 'test-model',
+    custom_modes: [{ id: 'rut-gon', name: 'Rút gọn', prompt: 'Chỉ giữ phần chính.' }],
+    site_rules: { 'notes.example': 'custom:rut-gon' }, file_tags: true, file_tag_roots: ['/tmp/mau'],
+    voice_commands: [{ phrase: 'mở bảng lệnh', action: { type: 'key', combo: 'cmd+shift+k' } }],
+    model_idle_minutes: 30,
+  };
+  const exported = buildExport({ dictionary: { entries: [] }, snippets: { entries: [] }, settings, stats: { backfilled: true, days: {} } });
+  assert.equal(exported.settings.hook_enabled, true);
+  const { hook_enabled, ...rest } = settings;
+  const imported = validateImportPackage(JSON.parse(JSON.stringify(exported)));
+  assert.deepEqual(imported.settings, rest);
+  assert.deepEqual(imported.ignoredSettingsKeys, ['hook_enabled']);
+  assert.deepEqual(validateImportPackage(pkg({ settings: { hook_enabled: false } })).settings, { hook_enabled: false });
+  assert.throws(() => validateImportPackage(pkg({ settings: { hook_enabled: 'true' } })), /settings: hook_enabled/);
+});
+
 test('validateImportPackage: gói xuất từ bản cũ có settings.vocab_boost (khoá đã gỡ) KHÔNG làm hỏng cả gói — bỏ qua và báo ignored', () => {
   const r = validateImportPackage({ format: 'vflow-export', version: 1, settings: { vocab_boost: false, tone: 'formal' } });
   assert.deepEqual(r.settings, { tone: 'formal' });

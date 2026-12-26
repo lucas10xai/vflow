@@ -111,6 +111,16 @@ private func json(_ s: String) -> Data { Data(s.utf8) }
         #expect(rows[0].catalog == nil)
     }
 
+    @Test func runtimeChưaHỗTrợKhôngThểTảiHoặcChọn() throws {
+        let rows = ModelPickerBuilder.rows(models: [status("cohere-transcribe-2-nano", loaded: false, reason: "runtime_unsupported")],
+                                          selectedID: nil)
+        let row = try #require(rows.first)
+        #expect(!ModelPickerBuilder.canDownload(row))
+        #expect(!ModelPickerBuilder.canDelete(row))
+        #expect(ModelPickerBuilder.selectable(rows).isEmpty)
+        #expect(row.availability.statusText.contains("chưa hỗ trợ"))
+    }
+
     @Test func isSelectedChỉKhiĐúngId() {
         let rows = ModelPickerBuilder.rows(models: [status("a", loaded: true), status("b", loaded: false, reason: "not_loaded")], selectedID: "b")
         #expect(!rows[0].isSelected && rows[1].isSelected)

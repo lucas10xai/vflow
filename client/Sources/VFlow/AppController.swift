@@ -5,12 +5,25 @@ import VFlowCore
 /// Nối các phần: phím nóng ⇒ micro ⇒ engine ⇒ dán ⇒ thanh trạng thái.
 @MainActor
 final class AppController: NSObject {
-    private let overlay = OverlayController()
+    let overlay = OverlayController()
     private let hotkeys = HotkeyMonitor()
-    private let recorder = AudioRecorder()
+    let recorder = AudioRecorder()
     private let pasteboard = SystemPasteboard()
-    private var machine = HotkeyStateMachine()
+    var machine = HotkeyStateMachine()
     private var retry = RetryBuffer()
+    private var retryTarget: RecordingTarget?
+    private var cancelled = CancelledRecordingBuffer<CancelledTake>()
+    private var cancelExpiry: Task<Void, Never>?
+    private var warmTask: Task<Void, Never>?
+    private lazy var audioFeedback = RecordingAudioFeedback(output: SystemRecordingAudioOutput(defaults: defaults))
+    private let inPlaceCorrections = InPlaceCorrectionObserver()
+    lazy var talkDraw = TalkDrawController(app: self)
+    lazy var screenRecord = ScreenRecordController(app: self)
+    lazy var meeting = MeetingController(app: self)
+    lazy var readAloud = ReadAloudController(app: self)
+    lazy var fileTranscriptions = FileTranscribeQueue(app: self)
+    lazy var urlCommandRouter = UrlCommandRouter(app: self)
+    lazy var updateChecker = UpdateChecker(app: self)
     private var supervisor: EngineSupervisor?
     /// Spec engine đã resolve (nếu thành công) — nguồn duy nhất cho cổng thật, tách khỏi
     /// `supervisor` để `resolvedPort()` không bao giờ suy đoán cổng mặc định (xem `EnginePortResolution`).
@@ -23,8 +36,25 @@ final class AppController: NSObject {
     private var healthTimer: Timer?
     private var hotkeyRetryTimer: Timer?
     private var inflight: Task<Void, Never>?
-    private var targetApp: String?
-    private var recordingStartedAt: TimeInterval = 0
+    private var shuttingDown = false
+    private struct RecordingTarget: Sendable {
+        let app: String?
+        let model: String?
+        let site: Task<String?, Never>?
+        let screenshotAnnotation: Bool
+    }
+    private enum RecordingKind: Sendable { case dictation, command, drawing }
+    private struct CancelledTake: Sendable {
+        let target: RecordingTarget
+        let mode: String
+        let kind: RecordingKind
+        let selection: Task<String?, Never>?
+        let audioStartedAt: TimeInterval?
+    }
+    private var recordingTarget: RecordingTarget?
+    private var recordingKind: RecordingKind?
+    private var recordingMode = DictationMode.auto.rawValue
+    private var drawingAudioStartedAt: TimeInterval?
     /// Lấy đoạn đang chọn (AX/⌘C) chạy song song với ghi âm lệnh Command Mode (xem `SelectionCapture`).
     private var commandSelectionTask: Task<String?, Never>?
     /// Đã hiện cảnh báo "còn ~20s" cho lần ghi hiện tại chưa (tránh lặp lại mỗi tick).
@@ -47,18 +77,22 @@ final class AppController: NSObject {
     private var lastAnnouncedVadCountdown: Int?
     /// Cache của `GET/PUT /v1/settings` — dùng để quyết định gửi Enter (xem `EnterAction`); mặc
     /// định khớp `DEFAULT_SETTINGS` của engine cho tới khi đọc được bản thật.
-    private(set) var cachedSettings = AppSettings(cloudLlm: true, llmModel: nil, llmTimeoutMs: 8000, actionsEnabled: true)
-    private let session: URLSession
+    private(set) var cachedSettings = AppSettings(cloudLlm: true, llmModel: nil, llmTimeoutMs: 8000, actionsEnabled: true) {
+        didSet { if !cachedSettings.learnFromEdits { inPlaceCorrections.stop() } }
+    }
+    private var hasLoadedSettings = false
+    var localLlmStatus: LocalLlmStatus?
+    let session: URLSession
     private let home = FileManager.default.homeDirectoryForCurrentUser.path
     /// `<VFLOW_HOME>` thật (mặc định `~/.vflow`) — token, lịch sử… Tôn trọng biến môi trường để
     /// thử nghiệm không đụng dữ liệu thật (xem `VFlowHome`).
-    private let vflowHome = VFlowHome.resolve()
+    let vflowHome = VFlowHome.resolve()
     /// UserDefaults DUY NHẤT của app — `.standard` nếu không có `VFLOW_HOME` (hành vi cũ, app
     /// thật), suite riêng cô lập nếu có (xem `VFlowCore.VFlowDefaults`). TẤT CẢ truy cập
     /// UserDefaults trong lớp AppKit đi qua đây, không gọi `UserDefaults.standard` trực tiếp nơi
     /// khác.
-    private let defaults = VFlowDefaults.resolve()
-    private lazy var historyStore = HistoryStore(path: vflowHome + "/history.jsonl")
+    let defaults = VFlowDefaults.resolve()
+    lazy var historyStore = HistoryStore(path: vflowHome + "/history.jsonl")
     private let conflictDetector = ConflictDetector()
     private let runningApps: RunningAppsProvider = WorkspaceRunningApps()
 
@@ -99,7 +133,10 @@ final class AppController: NSObject {
 
     var mode: DictationMode {
         get { DictationMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .auto }
-        set { defaults.set(newValue.rawValue, forKey: "mode") }
+        set {
+            defaults.set(newValue.rawValue, forKey: "mode")
+            defaults.removeObject(forKey: "customModeId")
+        }
     }
 
     /// Công tắc "Hiện cửa sổ này khi mở app" (mặc định bật).
@@ -142,12 +179,85 @@ final class AppController: NSObject {
         screenshotChord = ScreenshotChordPreset.defaultChord
         screenshotRepeatChord = ScreenshotRepeatChordPreset.defaultChord
         screenshotEnabled = true
+        talkDrawChord = .talkDrawDefault
+        screenRecordChord = .screenRecordDefault
+        readAloudChord = .readAloudDefault
+        talkDrawEnabled = true
+        screenRecordEnabled = true
+        readAloudEnabled = true
+    }
+
+    var talkDrawEnabled: Bool {
+        get { enabled(byDefault: "talkDrawEnabled") }
+        set { defaults.set(newValue, forKey: "talkDrawEnabled"); hotkeys.talkDrawChord = newValue ? talkDrawChord : nil }
+    }
+
+    var screenRecordEnabled: Bool {
+        get { enabled(byDefault: "screenRecordEnabled") }
+        set { defaults.set(newValue, forKey: "screenRecordEnabled"); hotkeys.screenRecordChord = newValue ? screenRecordChord : nil }
+    }
+
+    var readAloudEnabled: Bool {
+        get { enabled(byDefault: "readAloudEnabled") }
+        set { defaults.set(newValue, forKey: "readAloudEnabled"); hotkeys.readAloudChord = newValue ? readAloudChord : nil }
+    }
+
+    var talkDrawChord: HotkeyChord {
+        get { storedChord("hotkeyTalkDrawChord") ?? .talkDrawDefault }
+        set { storeChord(newValue, key: "hotkeyTalkDrawChord"); if talkDrawEnabled { hotkeys.talkDrawChord = newValue } }
+    }
+
+    var screenRecordChord: HotkeyChord {
+        get { storedChord("hotkeyScreenRecordChord") ?? .screenRecordDefault }
+        set { storeChord(newValue, key: "hotkeyScreenRecordChord"); if screenRecordEnabled { hotkeys.screenRecordChord = newValue } }
+    }
+
+    var readAloudChord: HotkeyChord {
+        get { storedChord("hotkeyReadAloudChord") ?? .readAloudDefault }
+        set { storeChord(newValue, key: "hotkeyReadAloudChord"); if readAloudEnabled { hotkeys.readAloudChord = newValue } }
+    }
+
+    private func enabled(byDefault key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
+
+    private var screenshotAvailable: Bool { !screenshot.isActive && screenshotCountdown == nil && !screenshotScheduled }
+
+    func toggleTalkDraw() {
+        if talkDraw.isActive { talkDraw.toggle(); return }
+        guard machine.phase == .idle, screenshotAvailable, !screenRecord.isActive else { return }
+        clearCancelledTake()
+        talkDraw.toggle()
+    }
+
+    func toggleScreenRecord() {
+        if screenRecord.isActive { screenRecord.toggle(); return }
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive else { return }
+        clearCancelledTake()
+        screenRecord.toggle()
+    }
+
+    func toggleMeeting() {
+        guard !screenRecord.reservesMicrophone else {
+            setError("Đang quay màn hình có micro. Dừng quay trước khi ghi cuộc họp.", showOverlay: true)
+            return
+        }
+        meeting.toggle()
+    }
+
+    func toggleReadAloud() {
+        guard !machine.isRecording else { return }
+        readAloud.toggle()
+    }
+
+    func handleOpenURL(_ url: URL) {
+        guard !shuttingDown else { return }
+        urlCommandRouter.handle(url)
     }
 
     // MARK: chụp màn hình (Cài đặt › Phím tắt; xem `ScreenshotController`)
 
-    private let screenshot = ScreenshotController()
+    let screenshot = ScreenshotController()
     private var screenshotCountdown: Task<Void, Never>?
+    private var screenshotScheduled = false
 
     /// Phím tắt chụp màn hình (và "chụp lại vùng trước") bật/tắt (mặc định BẬT).
     var screenshotEnabled: Bool {
@@ -189,7 +299,10 @@ final class AppController: NSObject {
 
     var screenshotHistoryEnabled: Bool {
         get { defaults.object(forKey: "screenshotHistoryEnabled") as? Bool ?? false }
-        set { defaults.set(newValue, forKey: "screenshotHistoryEnabled") }
+        set {
+            defaults.set(newValue, forKey: "screenshotHistoryEnabled")
+            if !newValue { screenshotHistoryStore.removeEditableDocuments() }
+        }
     }
 
     var screenshotHistoryDays: Int {
@@ -223,6 +336,16 @@ final class AppController: NSObject {
     @discardableResult func clearScreenshotHistory() -> Int { screenshotHistoryStore.removeAll() }
     func openScreenshotFile(_ url: URL) { NSWorkspace.shared.open(url) }
 
+    func editScreenshotFile(_ url: URL, fromHistory: Bool = false) {
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive, !screenRecord.isActive else { return }
+        screenshot.openImage(url, fromHistory: fromHistory)
+    }
+
+    func chooseScreenshotImageToEdit() {
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive, !screenRecord.isActive else { return }
+        screenshot.chooseImageToEdit()
+    }
+
     // MARK: ảnh ghim, vùng gần nhất
 
     var pinnedScreenshotCount: Int { screenshot.pins.count }
@@ -231,13 +354,20 @@ final class AppController: NSObject {
 
     /// Nối các móc của lượt chụp với phần còn lại của app (lịch sử, dịch, HUD, giọng nói). Gọi một lần ở `start()`.
     private func configureScreenshot() {
+        screenshot.canOpenEditor = { [weak self] in
+            guard let self else { return false }
+            return !self.shuttingDown && self.machine.phase == .idle && !self.talkDraw.isActive && !self.screenRecord.isActive
+        }
         screenshot.historyStore = { [weak self] in
             guard let self, self.screenshotHistoryEnabled else { return nil }
             return self.screenshotHistoryStore
         }
         screenshot.historyPolicy = { [weak self] in self?.screenshotHistoryPolicy ?? .default }
         screenshot.translateUnavailableReason = { [weak self] in
-            ModeAvailability.disabledReason(.translate, cloudLlm: self?.cachedSettings.cloudLlm ?? false)
+            guard let self else { return nil }
+            return ModeAvailability.disabledReason(.translate, provider: self.cachedSettings.llmProvider,
+                                                   cloudLlm: self.cachedSettings.cloudLlm,
+                                                   localModelInstalled: self.selectedLocalLlmInstalled)
         }
         screenshot.translate = { [weak self] text in
             guard let self else { return .failure(.network("vflow đã đóng")) }
@@ -261,6 +391,7 @@ final class AppController: NSObject {
         }
         // Dọn ảnh quá hạn ngay khi khởi động, kể cả khi người dùng đã tắt lịch sử (không để ảnh nằm lại vô thời hạn).
         screenshotHistoryStore.prune(policy: screenshotHistoryPolicy)
+        if !screenshotHistoryEnabled { screenshotHistoryStore.removeEditableDocuments() }
         ScreenshotDragStaging.cleanup() // tệp kéo-thả còn sót từ lần chạy trước (app thoát đột ngột)
     }
 
@@ -269,11 +400,16 @@ final class AppController: NSObject {
     /// bấm từ cửa sổ vflow ⇒ ẩn cửa sổ chính/Cài đặt trước để chúng không lọt vào ảnh. Bỏ qua khi đang ghi âm/dịch,
     /// đang đếm ngược, hoặc đã có một lượt chụp.
     func startScreenshot(afterDelay: TimeInterval = 0, repeatLast: Bool = false, hidingWindows: Bool = false) {
-        guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil else { return }
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive, !screenRecord.isActive else { return }
         guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
         if hidingWindows { hideAppWindowsForCapture() }
+        clearCancelledTake()
+        screenshotScheduled = true
         let begin = { [weak self] in
             guard let self else { return }
+            self.screenshotScheduled = false
+            guard !self.shuttingDown, self.machine.phase == .idle, self.screenshotAvailable,
+                  !self.talkDraw.isActive, !self.screenRecord.isActive else { return }
             self.screenshot.begin(preselectLastRegion: repeatLast) { [weak self] outcome in self?.screenshotFinished(outcome) }
         }
         if afterDelay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + afterDelay) { MainActor.assumeIsolated { begin() } } } else { begin() }
@@ -293,7 +429,7 @@ final class AppController: NSObject {
     /// Chụp có hẹn giờ: đếm ngược trên HUD, thu HUD về hẳn rồi mới chụp (để HUD không lọt vào ảnh) — dùng để chụp menu,
     /// tooltip, trạng thái chỉ hiện khi rê chuột.
     func startScreenshotCountdown(seconds: Int, hidingWindows: Bool = false) {
-        guard machine.phase == .idle, !screenshot.isActive, screenshotCountdown == nil, seconds > 0 else { return }
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive, !screenRecord.isActive, seconds > 0 else { return }
         guard ScreenshotCapture.hasPermission else { handleMissingScreenCapturePermission(); return }
         if hidingWindows { hideAppWindowsForCapture() }
         screenshotCountdown = Task { @MainActor [weak self] in
@@ -352,6 +488,7 @@ final class AppController: NSObject {
     /// UID thật sự dùng khi bắt đầu ghi — thiết bị đã chọn biến mất ⇒ rơi về mặc định VÀ báo một
     /// lần bằng HUD (không lặp lại mỗi lần ghi); gọi ngay trước `recorder.start()`.
     private func resolvedMicDeviceUIDForRecording() -> String? {
+        guard let micDeviceUID else { return nil }
         switch MicrophoneSelection.resolve(configuredUID: micDeviceUID, availableDevices: availableMicDevices()) {
         case .systemDefault: return nil
         case .configured(let d): return d.uid
@@ -359,7 +496,7 @@ final class AppController: NSObject {
             if warnedMissingMicUIDs.insert(previousUID).inserted {
                 pendingMicNotice = MicRecoveryPolicy.deviceMissingNotice
             }
-            micDeviceUID = nil
+            self.micDeviceUID = nil
             return nil
         }
     }
@@ -369,7 +506,8 @@ final class AppController: NSObject {
         StatusModel.build(engineState: engineState, configError: configError, lastError: lastError,
                            permissions: PermissionKind.items, mode: mode, canRetryLast: canRetry,
                            launchAtLogin: launchAtLogin, conflictWarning: conflictWarning(), hotkeysActive: hotkeysActive,
-                           modelBootstrapStatus: modelBootstrapStatus, menuBarIconReminder: menuBarIconReminderMessage())
+                           modelBootstrapStatus: modelBootstrapStatus, menuBarIconReminder: menuBarIconReminderMessage(),
+                           canUndoCancelledDictation: canUndoCancelledDictation)
     }
 
     /// Khả năng CỦA MODEL ĐANG DÙNG; `nil` khi chưa đọc được, để UI không đoán là model hỗ trợ thêm
@@ -417,22 +555,19 @@ final class AppController: NSObject {
         }
     }
 
-    /// "Nạp" (ensure) một model cụ thể NGAY (không đợi lần đọc chính tả đầu tiên) bằng một tiếng ping
-    /// im lặng rất ngắn qua `POST /v1/teach?model=<id>` — route này gọi `stt.ensure(model)` trước khi
-    /// giải mã (xem engine/server/index.js) và KHÔNG ghi history/thống kê/âm thanh, nên dùng để "làm
-    /// nóng" model mà không có tác dụng phụ. Lỗi `model_unavailable`/`timeout` hiện NGAY cho người
-    /// dùng ở màn hình chọn model, thay vì đợi họ đọc chính tả thật rồi mới biết model hỏng.
-    func activateModel(_ id: String) async -> Result<Void, ClientError> {
+    /// Làm nóng model qua API riêng; không gửi âm thanh, không ảnh hưởng lịch sử/thống kê.
+    func activateModel(_ id: String) async -> Result<Void, ClientError> { await warmModel(id) }
+
+    private func warmModel(_ id: String?) async -> Result<Void, ClientError> {
         switch resolvedPort() {
         case .failure(let e): return .failure(e)
         case .success(let port):
             switch readToken() {
             case .failure(let e): return .failure(e)
             case .success(let token):
-                let pcm = Data(count: 3200) // 100 ms im lặng ở 16 kHz mono int16 LE
                 do {
-                    let (data, resp) = try await session.data(for: EngineAPI.teachRequest(port: port, token: token, pcm: pcm, model: id))
-                    switch EngineAPI.parseTeach(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data) {
+                    let (data, resp) = try await session.data(for: EngineAPI.modelWarmRequest(port: port, token: token, model: id))
+                    switch EngineAPI.parseModelWarm(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data) {
                     case .success: return .success(())
                     case .failure(let e): return .failure(e)
                     }
@@ -530,6 +665,7 @@ final class AppController: NSObject {
         recorder.onFirstBuffer = { arrivedAt in RecordingLatencyStore.shared.firstBufferReceived(at: arrivedAt) }
         hotkeys.onInput = { [weak self] input in self?.handle(input) }
         hotkeys.onTapDisabled = { [weak self] in self?.tapDisabled() }
+        hotkeys.onStandaloneChord = { [weak self] in self?.machine.prepareForStandaloneChord() }
         hotkeys.onReinsertChord = { [weak self] in self?.reinsertLastSentence() }
         hotkeys.isIdle = { [weak self] in self?.machine.phase == .idle }
         hotkeys.keyConfig = hotkeyConfig
@@ -538,7 +674,19 @@ final class AppController: NSObject {
         hotkeys.onScreenshotRepeatChord = { [weak self] in self?.repeatLastScreenshot() }
         hotkeys.screenshotChord = screenshotEnabled ? screenshotChord : nil
         hotkeys.screenshotRepeatChord = screenshotEnabled ? screenshotRepeatChord : nil
+        hotkeys.talkDrawChord = talkDrawEnabled ? talkDrawChord : nil
+        hotkeys.screenRecordChord = screenRecordEnabled ? screenRecordChord : nil
+        hotkeys.readAloudChord = readAloudEnabled ? readAloudChord : nil
+        hotkeys.onTalkDrawChord = { [weak self] in self?.toggleTalkDraw() }
+        hotkeys.onScreenRecordChord = { [weak self] in self?.toggleScreenRecord() }
+        hotkeys.onReadAloudChord = { [weak self] in self?.toggleReadAloud() }
+        hotkeys.quickTranslateEnabled = { [weak self] in self?.enabled(byDefault: "quickTranslateEnabled") ?? false }
         configureScreenshot()
+        if !OffscreenRender.enabled {
+            audioFeedback.restoreOutput()
+            screenRecord.recoverInterruptedRecording()
+            updateChecker.checkIfDue()
+        }
 
         if AudioRecorder.permission() == .notDetermined { PermissionKind.microphone.request() }
         startHotkeys()
@@ -612,12 +760,28 @@ final class AppController: NSObject {
         }
     }
 
-    /// Thoát: đóng engine con trước.
+    /// Thoát: đóng các lượt thu trước, engine con cuối cùng.
     func shutdown() async {
+        shuttingDown = true
         hotkeys.stop()
+        hotkeyRetryTimer?.invalidate()
+        tickTimer?.invalidate()
+        healthTimer?.invalidate()
+        screenshotCountdown?.cancel()
+        warmTask?.cancel()
         recorder.cancel()
+        readAloud.stop()
+        clearCancelledTake()
+        commandSelectionTask?.cancel()
         stopLivePreview()
+        inPlaceCorrections.stop()
         inflight?.cancel()
+        talkDraw.cancel()
+        let feedback = OffscreenRender.enabled ? nil : audioFeedback
+        async let screen: Void = screenRecord.finishForShutdown()
+        async let meetingAudio: Void = meeting.finishForShutdown()
+        async let outputRestored = feedback?.finishForShutdown()
+        _ = await (screen, meetingAudio, outputRestored)
         await supervisor?.stop()
     }
 
@@ -909,10 +1073,53 @@ final class AppController: NSObject {
     /// Mốc phím xuống của cử chỉ ghi hiện tại (đo độ trễ bắt đầu ghi, xem `RecordingLatencyGesture`).
     private var latencyGesture = RecordingLatencyGesture()
 
+    func startDictation() {
+        perform(machine.startLocked(at: Self.now))
+        updateTicking()
+    }
+
+    func stopDictation() {
+        guard machine.isRecording else { return }
+        perform(machine.stopRecording(at: Self.now))
+        updateTicking()
+    }
+
+    func toggleDictation() {
+        if machine.isRecording { stopDictation() } else { startDictation() }
+    }
+
+    func cancelDictation() {
+        if machine.isRecording { perform(machine.reset(optionHeld: hotkeys.leftOptionHeldNow())) }
+        updateTicking()
+    }
+
+    /// Esc của lớp vẽ cũng là Esc của lượt ghi; chỉ đóng bản vẽ khi không có lượt đang nói.
+    func handleTalkDrawEscape() {
+        if readAloud.isActive { readAloud.stop(); return }
+        switch machine.phase {
+        case .armed, .recording, .recordingLocked, .recordingCommand:
+            perform(machine.handle(.escape, at: Self.now))
+            updateTicking()
+        default:
+            talkDraw.cancel()
+            clearCancelledTake()
+            refreshUI()
+        }
+    }
+
     private func handle(_ input: KeyInput) {
         let now = Self.now // systemUptime: đơn điệu, lấy NGAY khi nhận sự kiện phím, trước mọi việc khác
-        latencyGesture.observe(input, phase: machine.phase, at: now)
-        perform(machine.handle(input, at: now))
+        if input == .escape {
+            if talkDraw.isActive { return } // TalkDrawPanel nhận cùng sự kiện Esc từ AppKit.
+            if readAloud.isActive { readAloud.stop(); return }
+        }
+        if input == .mouseDown, talkDraw.acceptsDictation { return } // Vẽ trong lúc nói không huỷ ghi.
+        if !enabled(byDefault: "undoCancelEnabled"), machine.offersCancelUndo { clearCancelledTake() }
+        machine.quickTranslateEnabled = enabled(byDefault: "quickTranslateEnabled") && !talkDraw.isActive
+        let previous = machine.phase
+        latencyGesture.observe(input, phase: previous, at: now)
+        perform(machine.handle(input, at: now), allowCancelUndo: input != .mouseDown)
+        if machine.offersCancelUndo, previous == .suppressed, machine.phase == .idle { refreshUI() }
         updateTicking()
     }
 
@@ -926,7 +1133,9 @@ final class AppController: NSObject {
             tickTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    let previous = self.machine.phase
                     self.perform(self.machine.tick(at: Self.now, optionHeld: self.hotkeys.leftOptionHeldNow()))
+                    if self.machine.offersCancelUndo, previous == .suppressed, self.machine.phase == .idle { self.refreshUI() }
                     self.checkApproachingLimit()
                     self.updateTicking()
                 }
@@ -947,17 +1156,23 @@ final class AppController: NSObject {
         overlay.show(.notice("Còn khoảng \(Int(warnAt)) giây sẽ tự gửi"), thenRestore: currentListeningOverlay())
     }
 
+    private var effectiveRecordingMode: String {
+        machine.isQuickTranslating ? DictationMode.translate.rawValue : recordingMode
+    }
+
     private func currentListeningOverlay() -> OverlayState {
         switch machine.phase {
         case .recordingLocked: return .listeningLocked(level: 0)
         case .recordingCommand: return .listeningCommand(level: 0)
         default:
-            if mode == .translate { return .listeningTranslate(target: TranslationTarget.title(for: cachedSettings.translateTarget), level: 0) }
+            if effectiveRecordingMode == DictationMode.translate.rawValue {
+                return .listeningTranslate(target: TranslationTarget.title(for: cachedSettings.translateTarget), level: 0)
+            }
             return .listening(level: 0)
         }
     }
 
-    private func perform(_ action: HotkeyAction) {
+    private func perform(_ action: HotkeyAction, allowCancelUndo: Bool = true) {
         switch action {
         case .none: break
         case .startRecording, .startCommandRecording:
@@ -968,17 +1183,14 @@ final class AppController: NSObject {
             if case .startRecording = action { beginRecording() } else { beginCommandRecording() }
         case .stopAndSend: finishRecording()
         case .stopAndSendCommand: finishCommandRecording()
-        case .cancel:
-            commandSelectionTask?.cancel()
-            commandSelectionTask = nil
-            RecordingLatencyStore.shared.cancel() // Esc/phím khác trước khi có âm thanh: không tạo mẫu
-            recorder.cancel()
-            stopLivePreview()
-            overlay.show(.notice(OverlayText.cancelled))
-            refreshUI()
+        case .showQuickTranslation: overlay.show(currentListeningOverlay())
+        case .undoCancellation: undoCancelledDictation()
+        case .cancel(let reason):
+            cancelRecording(reason, allowUndo: allowCancelUndo)
         case .busyTimedOut:
             inflight?.cancel()
             inflight = nil
+            playCue(.error)
             setError("Engine không phản hồi, đã bỏ yêu cầu", showOverlay: true)
         }
     }
@@ -988,14 +1200,158 @@ final class AppController: NSObject {
         commandSelectionTask?.cancel()
         commandSelectionTask = nil
         pendingMicNotice = nil
+        if recordingKind == .drawing { talkDraw.cancelDictation() }
+        drawingAudioStartedAt = nil
+        recordingKind = nil
+        recordingTarget = nil
         RecordingLatencyStore.shared.cancel() // không phải lượt ghi (lỗi quyền/engine/mic): không tạo mẫu
         recorder.cancel()
+        restoreOutputVolume()
         stopLivePreview()
+        playCue(.error)
         setError(ErrorText.message(error), showOverlay: true)
         updateTicking()
     }
 
+    private func prepareRecording(kind: RecordingKind, reuseTarget: Bool = false) {
+        clearCancelledTake()
+        inPlaceCorrections.stop()
+        readAloud.stop()
+        recordingKind = kind
+        let customID = defaults.string(forKey: "customModeId")
+        recordingMode = customID.flatMap { $0.isEmpty ? nil : "custom:\($0)" } ?? mode.rawValue
+        if !reuseTarget {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            let site: Task<String?, Never>?
+            if kind != .drawing, let app = frontmost, BrowserSite.supports(app.bundleIdentifier) {
+                let pid = app.processIdentifier
+                site = Task.detached { BrowserSite.host(pid: pid) }
+            } else {
+                site = nil
+            }
+            recordingTarget = RecordingTarget(app: frontmost?.bundleIdentifier, model: selectedModelID,
+                                              site: site, screenshotAnnotation: screenshot.acceptsDictation)
+            warmTask?.cancel()
+            let model = recordingTarget?.model
+            warmTask = Task { [weak self] in _ = await self?.warmModel(model) }
+        }
+    }
+
+    private var canPlayCue: Bool {
+        !OffscreenRender.enabled && enabled(byDefault: "soundsEnabled")
+            && !meeting.isActive && !meeting.isClosing && !screenRecord.isActive
+    }
+
+    private func playCue(_ cue: DictationCue) {
+        if canPlayCue { audioFeedback.play(cue) }
+    }
+
+    private func restoreOutputVolume() {
+        if !OffscreenRender.enabled { audioFeedback.restoreOutput() }
+    }
+
+    private func startMicrophone(replacing: Bool = false) {
+        let uid = resolvedMicDeviceUIDForRecording()
+        let started = Self.now
+        RecordingLatencyStore.shared.recorderStartCalled(at: started)
+        recorder.start(deviceUID: uid)
+        if recordingKind == .drawing {
+            drawingAudioStartedAt = started
+            talkDraw.beginDictation(at: started)
+        }
+        if !replacing, !OffscreenRender.enabled {
+            // Việc mở mic đã được yêu cầu; CoreAudio/AVAudioPlayer không được chặn phím nóng hoặc HUD.
+            audioFeedback.start(duck: defaults.bool(forKey: "pauseMediaWhileRecording"), cue: canPlayCue)
+        }
+    }
+
+    private func cancelRecording(_ reason: CancelReason, allowUndo: Bool) {
+        let selection = commandSelectionTask
+        commandSelectionTask = nil
+        warmTask?.cancel()
+        warmTask = nil
+        RecordingLatencyStore.shared.cancel()
+        stopLivePreview()
+        clearCancelledTake()
+        let cancelledAt = Self.now
+        if allowUndo, reason != .reset, enabled(byDefault: "undoCancelEnabled"),
+           let target = recordingTarget, let kind = recordingKind {
+            let take = CancelledTake(target: target, mode: effectiveRecordingMode, kind: kind, selection: selection,
+                                     audioStartedAt: drawingAudioStartedAt)
+            cancelled.store(pcm: recorder.stop(), context: take, reason: reason, at: cancelledAt)
+        } else {
+            recorder.cancel()
+        }
+        if recordingKind == .drawing { talkDraw.cancelDictation() }
+        drawingAudioStartedAt = nil
+        recordingKind = nil
+        recordingTarget = nil
+        restoreOutputVolume()
+        machine.offersCancelUndo = cancelled.isAvailable(at: Self.now)
+        if machine.offersCancelUndo {
+            let remaining = max(0, CancelledRecordingBuffer<CancelledTake>.lifetime - (Self.now - cancelledAt))
+            cancelExpiry = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                self?.clearCancelledTake()
+                self?.updateTicking()
+                self?.refreshUI()
+            }
+            overlay.show(.notice(OverlayController.undoCancellationMessage), autoHideAfter: remaining)
+        } else {
+            cancelled.clear()
+            selection?.cancel()
+            overlay.show(.notice(OverlayText.cancelled))
+        }
+        playCue(.cancel)
+        refreshUI()
+    }
+
+    private func clearCancelledTake() {
+        cancelExpiry?.cancel()
+        cancelExpiry = nil
+        cancelled.clear()
+        machine.offersCancelUndo = false
+        overlay.dismissUndoNotice()
+    }
+
+    var canUndoCancelledDictation: Bool {
+        machine.phase == .idle && enabled(byDefault: "undoCancelEnabled") && cancelled.isAvailable(at: Self.now)
+    }
+
+    func undoCancelledDictation() {
+        let now = Self.now
+        guard canUndoCancelledDictation, let take = cancelled.take(at: now),
+              machine.beginExternalJob(at: now) else { return }
+        clearCancelledTake()
+        updateTicking()
+        switch take.context.kind {
+        case .dictation:
+            submitDictation(take.pcm, mode: take.context.mode, target: take.context.target)
+        case .command:
+            sendCommand(pcm: take.pcm, target: take.context.target, selectionTask: take.context.selection)
+        case .drawing:
+            if talkDraw.acceptsDictation {
+                talkDraw.beginDictation(at: take.context.audioStartedAt ?? now)
+                talkDraw.finishDictation(pcm: take.pcm, model: take.context.target.model)
+                playCue(.done)
+            } else {
+                overlay.show(.notice("Bản vẽ đã đóng — không chèn bản ghi vừa huỷ"))
+            }
+            finishExternalJob()
+        }
+    }
+
     private func beginRecording() {
+        if meeting.isActive || meeting.isClosing {
+            return abortRecording(.micUnavailable("Micro đang dùng cho cuộc họp. Dừng ghi cuộc họp để đọc chính tả."))
+        }
+        if screenRecord.reservesMicrophone {
+            return abortRecording(.micUnavailable("Đang quay màn hình có micro. Dừng quay để đọc chính tả."))
+        }
+        if screenshotScheduled || screenshotCountdown != nil || (screenshot.isActive && !screenshot.acceptsDictation)
+            || (talkDraw.isActive && !talkDraw.acceptsDictation) {
+            return abortRecording(.micUnavailable("Chưa thể đọc chính tả trong bước chọn vùng màn hình."))
+        }
         switch AudioRecorder.permission() {
         case .authorized: break
         case .notDetermined:
@@ -1009,11 +1365,9 @@ final class AppController: NSObject {
             if case .failed(let e) = engineState { return abortRecording(e) }
             return abortRecording(.engineNotRunning)
         }
-        targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        RecordingLatencyStore.shared.recorderStartCalled() // ngay trước khi yêu cầu mở mic (xem lưu ý race ở báo cáo)
-        // Không chặn: mic mở nền (hạn chót ~3 s); mở hỏng/hết hạn báo về `micEvent(.failed)` ⇒ `abortRecording`.
-        recorder.start(deviceUID: resolvedMicDeviceUIDForRecording())
-        recordingStartedAt = Self.now
+        let kind: RecordingKind = talkDraw.acceptsDictation ? .drawing : .dictation
+        prepareRecording(kind: kind)
+        startMicrophone()
         warnedApproachingLimit = false
         // Ghi khoá (hands-free) được phép dài hơn 120s nếu engine báo giới hạn lớn hơn, và CHỈ ghi
         // khoá mới chạy VAD tự dừng khi im lặng (xem contract mục 7b/7c) — giữ phím thường KHÔNG đổi.
@@ -1027,16 +1381,16 @@ final class AppController: NSObject {
         lastVadTickAt = nil
         lastAnnouncedVadCountdown = nil
         overlay.setLevel(0)
-        overlay.show(machine.isLocked ? .listeningLocked(level: 0) : .listening(level: 0))
+        overlay.show(currentListeningOverlay())
         showPendingMicNotice()
-        startLivePreviewIfEnabled()
+        if kind == .dictation { startLivePreviewIfEnabled() }
         refreshUI()
     }
 
     /// `live_preview` bật + model trong máy đã sẵn sàng ⇒ gửi `/v1/partial` mỗi ~1 giây trong lúc
     /// ghi (xem contract mục "Xem chữ chạy trực tiếp"); KHÔNG áp dụng cho Command Mode.
     private func startLivePreviewIfEnabled() {
-        guard cachedSettings.livePreview, localModelLoaded else { return }
+        guard cachedSettings.livePreview, localModelAvailable else { return }
         let coordinator = LivePreviewCoordinator()
         livePreview = coordinator
         overlay.setLivePreviewText(nil)
@@ -1053,9 +1407,10 @@ final class AppController: NSObject {
         overlay.setLivePreviewText(nil)
     }
 
-    private var localModelLoaded: Bool {
+    /// Đã nạp, hoặc đã tải mà engine tạm nhả khi rảnh: `prepareRecording` nạp trước ngay lúc bắt đầu ghi.
+    private var localModelAvailable: Bool {
         guard case .running(_, let h) = engineState else { return false }
-        return h.models.contains { $0.kind == "local" && $0.loaded }
+        return h.models.contains { $0.kind == "local" && ($0.loaded || $0.reason == "not_loaded") }
     }
 
     private func tickLivePreview(_ coordinator: LivePreviewCoordinator) async {
@@ -1073,6 +1428,15 @@ final class AppController: NSObject {
     }
 
     private func beginCommandRecording() {
+        if meeting.isActive || meeting.isClosing {
+            return abortRecording(.micUnavailable("Micro đang dùng cho cuộc họp. Dừng ghi cuộc họp để đọc chính tả."))
+        }
+        if screenRecord.reservesMicrophone {
+            return abortRecording(.micUnavailable("Đang quay màn hình có micro. Dừng quay để đọc chính tả."))
+        }
+        if talkDraw.isActive || screenshot.isActive || screenshotScheduled || screenshotCountdown != nil {
+            return abortRecording(.micUnavailable("Không dùng lệnh chỉnh văn bản khi đang mở công cụ màn hình."))
+        }
         switch AudioRecorder.permission() {
         case .authorized: break
         case .notDetermined:
@@ -1086,10 +1450,10 @@ final class AppController: NSObject {
             if case .failed(let e) = engineState { return abortRecording(e) }
             return abortRecording(.engineNotRunning)
         }
-        targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        RecordingLatencyStore.shared.recorderStartCalled()
-        recorder.start(deviceUID: resolvedMicDeviceUIDForRecording()) // không chặn; lỗi mở mic về `micEvent(.failed)`
-        recordingStartedAt = Self.now
+        let replacing = recordingKind != nil
+        if replacing { recorder.cancel(); stopLivePreview() }
+        prepareRecording(kind: .command, reuseTarget: replacing)
+        startMicrophone(replacing: replacing)
         warnedApproachingLimit = false
         // Command Mode không dùng giới hạn/VAD mở rộng — đảm bảo không "ăn ké" cấu hình còn sót lại
         // từ lượt ghi khoá trước đó.
@@ -1161,9 +1525,10 @@ final class AppController: NSObject {
             case .error(let message):
                 abortRecording(.micUnavailable(message))
             case .sendCollected(let notice):
-                perform(machine.handle(.leftOptionUp, at: Self.now)) // như người dùng nhả phím: dừng + gửi phần đã ghi
+                let drawing = recordingKind == .drawing
+                perform(machine.stopRecording(at: Self.now))
                 updateTicking()
-                overlay.show(.notice(notice), thenRestore: .transcribing)
+                if !drawing { overlay.show(.notice(notice), thenRestore: .transcribing) }
             }
         }
     }
@@ -1189,24 +1554,63 @@ final class AppController: NSObject {
 
     private func finishRecording() {
         let pcm = recorder.stop()
+        restoreOutputVolume()
         stopLivePreview()
-        let m = mode
-        retry.store(pcm: pcm, mode: m.rawValue, app: targetApp, at: Self.now)
-        send(pcm: pcm, mode: m, app: targetApp)
+        let kind = recordingKind
+        drawingAudioStartedAt = nil
+        recordingKind = nil
+        guard let target = recordingTarget else { finishExternalJob(); return }
+        recordingTarget = nil
+        if pcm.isEmpty {
+            if kind == .drawing { talkDraw.cancelDictation() }
+            overlay.show(.notice(OverlayText.heardNothing))
+            playCue(.done)
+            finishExternalJob()
+        } else if kind == .drawing {
+            if talkDraw.acceptsDictation { talkDraw.finishDictation(pcm: pcm, model: target.model) }
+            overlay.hide()
+            playCue(.done)
+            finishExternalJob()
+        } else {
+            submitDictation(pcm, mode: effectiveRecordingMode, target: target)
+        }
+    }
+
+    private func submitDictation(_ pcm: Data, mode: String, target: RecordingTarget) {
+        retry.store(pcm: pcm, mode: mode, app: target.app, at: Self.now)
+        retryTarget = target
+        send(pcm: pcm, mode: mode, target: target)
     }
 
     /// Command Mode: dừng ghi lệnh, chờ đoạn đã chọn (nếu chưa xong), rồi
     /// `POST /v1/transcribe?mode=normal` lấy chữ lệnh, sau đó `POST /v1/command`.
     private func finishCommandRecording() {
         let pcm = recorder.stop()
-        let app = targetApp
+        restoreOutputVolume()
         let selectionTask = commandSelectionTask
         commandSelectionTask = nil
+        recordingKind = nil
+        let target = recordingTarget
+        recordingTarget = nil
+        guard !pcm.isEmpty, let target else {
+            selectionTask?.cancel()
+            overlay.show(.notice(OverlayText.heardNothing))
+            playCue(.done)
+            finishExternalJob()
+            return
+        }
+        sendCommand(pcm: pcm, target: target, selectionTask: selectionTask)
+    }
+
+    private func sendCommand(pcm: Data, target: RecordingTarget, selectionTask: Task<String?, Never>?) {
+        let app = target.app
         overlay.show(.transcribing)
         refreshUI()
         let portResult = resolvedPort()
         inflight = Task { [session] in
             let selection = await selectionTask?.value
+            let site = await target.site?.value
+            guard !Task.isCancelled else { return }
             let result: Result<CommandDeliveryResult, ClientError>
             switch portResult {
             case .failure(let e):
@@ -1216,7 +1620,8 @@ final class AppController: NSObject {
                 case .failure(let e):
                     result = .failure(e)
                 case .success(let token):
-                    let transcribed = await Self.transcribe(session: session, port: port, token: token, pcm: pcm, mode: .normal, app: app, model: self.selectedModelID)
+                    let transcribed = await Self.transcribe(session: session, port: port, token: token, pcm: pcm,
+                                                           mode: DictationMode.normal.rawValue, app: app, model: target.model, site: site)
                     switch transcribed {
                     case .failure(let e):
                         result = .failure(e)
@@ -1224,6 +1629,7 @@ final class AppController: NSObject {
                         // Command Mode: mục lịch sử chỉ lưu lệnh + kết quả, KHÔNG gắn âm thanh ⇒ bản ghi âm của
                         // lệnh (nếu engine đã lưu) phải xoá ngay, kể cả khi bước `/v1/command` sau đó lỗi.
                         self.discardAudio(HistoryGate.decide(enabled: true, insertedText: r.text, audioId: r.audioId, entryCarriesAudio: false).discardAudioId)
+                        guard !Task.isCancelled else { return }
                         let instruction = r.text.trimmingCharacters(in: .whitespacesAndNewlines)
                         if r.silence || instruction.isEmpty {
                             result = .success(CommandDeliveryResult(instruction: "", command: nil, audioMs: r.audioMs))
@@ -1239,26 +1645,27 @@ final class AppController: NSObject {
                 }
             }
             guard !Task.isCancelled else { return }
-            await self.deliverCommand(result)
+            await self.deliverCommand(result, target: target)
         }
     }
 
     func retryLast() {
-        guard let e = retry.current(at: Self.now), machine.beginExternalJob(at: Self.now) else { return }
+        guard !talkDraw.isActive, let e = retry.current(at: Self.now), let target = retryTarget,
+              machine.beginExternalJob(at: Self.now) else { return }
         updateTicking()
-        send(pcm: e.pcm, mode: DictationMode(rawValue: e.mode) ?? .auto, app: e.app)
+        send(pcm: e.pcm, mode: e.mode, target: target)
     }
 
     var canRetry: Bool {
         var r = retry
-        return r.current(at: Self.now) != nil && machine.phase == .idle
+        return r.current(at: Self.now) != nil && machine.phase == .idle && !talkDraw.isActive
     }
 
     /// "Chèn lại câu vừa rồi" (menu thanh trạng thái/Dock, phím tắt ⌥⌘V mặc định) — dùng CÙNG
     /// nguồn/đường chèn với dictation (xem `VFlowCore.LastSpokenText`). Im lặng bỏ qua nếu đang ghi
     /// âm/dịch (không chồng lên việc khác đang chạy).
     func reinsertLastSentence() {
-        guard machine.phase == .idle else { return }
+        guard machine.phase == .idle, !talkDraw.isActive else { return }
         let historyTop = (try? historyStore.list())?.entries.first?.text
         guard let text = LastSpokenText.resolve(historyEnabled: historyEnabled, historyTopText: historyTop, inMemoryText: lastSpokenTextMemory) else {
             overlay.show(.notice(LastSpokenText.noSentenceMessage))
@@ -1266,28 +1673,33 @@ final class AppController: NSObject {
         }
         guard machine.beginExternalJob(at: Self.now) else { return }
         updateTicking()
-        Task { @MainActor in
-            let inserter = makeInserter()
-            let outcome = await inserter.insert(text)
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        inflight = Task {
+            let (outcome, _) = await insertText(text, targetApp: app)
+            guard !Task.isCancelled else { return }
             let overlayState = DictationDecision.overlay(after: outcome, planned: .done)
             lastError = LastErrorPolicy.after(overlay: overlayState)
             overlay.show(overlayState)
-            machine.finished(optionHeld: hotkeys.leftOptionHeldNow())
-            updateTicking()
-            refreshUI()
+            finishExternalJob()
         }
     }
 
-    /// Sheet dịch lại dùng cùng đường dán an toàn với dictation; không lưu hay gửi lại văn bản.
+    /// Sheet dịch lại dùng cùng đường chèn với dictation; không gửi văn bản đi.
     func insertTranslationText(_ text: String) async -> PasteOutcome {
-        await makeInserter().insert(text)
+        let (outcome, _) = await insertText(text, targetApp: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        if case .error(let message) = DictationDecision.overlay(after: outcome, planned: .done) {
+            setError(message, showOverlay: true)
+        }
+        return outcome
     }
 
-    private func send(pcm: Data, mode: DictationMode, app: String?) {
+    private func send(pcm: Data, mode: String, target: RecordingTarget) {
         overlay.show(.transcribing)
         refreshUI()
         let portResult = resolvedPort()
         inflight = Task { [session] in
+            let site = await target.site?.value
+            guard !Task.isCancelled else { return }
             let result: Result<TranscribeResult, ClientError>
             switch portResult {
             case .failure(let e):
@@ -1295,7 +1707,8 @@ final class AppController: NSObject {
             case .success(let port):
                 switch readToken() {
                 case .success(let token):
-                    result = await Self.transcribe(session: session, port: port, token: token, pcm: pcm, mode: mode, app: app, model: self.selectedModelID)
+                    result = await Self.transcribe(session: session, port: port, token: token, pcm: pcm,
+                                                   mode: mode, app: target.app, model: target.model, site: site)
                 case .failure(let e):
                     result = .failure(e)
                 }
@@ -1305,13 +1718,13 @@ final class AppController: NSObject {
                 if case .success(let r) = result { self.discardAudio(r.audioId) }
                 return
             }
-            await self.deliver(result)
+            await self.deliver(result, target: target)
         }
     }
 
     /// Cổng thật để gọi engine, hoặc lỗi — KHÔNG BAO GIỜ âm thầm dùng `ClientConfig.defaultPort`
     /// khi cấu hình chưa biết/lỗi (xem `EnginePortResolution`).
-    private func resolvedPort() -> Result<Int, ClientError> {
+    func resolvedPort() -> Result<Int, ClientError> {
         switch EnginePortResolution.resolve(spec: engineSpec, configError: configError) {
         case .port(let p): return .success(p)
         case .blocked(let e): return .failure(e)
@@ -1319,7 +1732,7 @@ final class AppController: NSObject {
     }
 
     /// Token đọc từ `<VFLOW_HOME>/token` ở MỖI lần gửi (engine tự tạo khi chạy lần đầu).
-    private func readToken() -> Result<String, ClientError> {
+    func readToken() -> Result<String, ClientError> {
         let tokenPath = vflowHome + "/token"
         guard let contents = try? String(contentsOfFile: tokenPath, encoding: .utf8) else {
             return .failure(.tokenMissing(path: tokenPath))
@@ -1329,8 +1742,8 @@ final class AppController: NSObject {
     }
 
     nonisolated static func transcribe(session: URLSession, port: Int, token: String, pcm: Data,
-                                       mode: DictationMode, app: String?, model: String? = nil) async -> Result<TranscribeResult, ClientError> {
-        let req = EngineAPI.transcribeRequest(port: port, token: token, pcm: pcm, mode: mode, app: app, model: model)
+                                       mode: String, app: String?, model: String? = nil, site: String? = nil) async -> Result<TranscribeResult, ClientError> {
+        let req = EngineAPI.transcribeRequest(port: port, token: token, pcm: pcm, mode: mode, app: app, model: model, site: site)
         do {
             let (data, resp) = try await session.data(for: req)
             return EngineAPI.parseTranscribe(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data)
@@ -1358,45 +1771,125 @@ final class AppController: NSObject {
         }
     }
 
-    /// Bộ chèn DUY NHẤT của mọi đường (dictation, Command Mode, chèn lại câu): LUÔN dán bằng ⌘V — không
-    /// còn dò ô nhập (Accessibility của nhiều app không chuẩn khiến chữ không tự hiện, từng là hồi quy).
-    /// Trước khi dán, nếu chính vflow đang ở trước thì đưa app đích (`targetApp`) về lại phía trước.
-    private func makeInserter() -> ClipboardInserter {
-        let target = targetApp
-        return ClipboardInserter(pasteboard: pasteboard, sendPaste: { PasteKeystroke.send() },
-                                 wait: { try? await Task.sleep(for: $0) },
-                                 beforePaste: { await PasteTargetActivator.reactivateIfNeeded(target: target) })
+    /// AX chỉ được đọc để học sau lần dán; không bao giờ dùng kết quả AX để quyết định có dán hay không.
+    private func insertText(_ text: String, targetApp: String?, learn: Bool = false) async -> (PasteOutcome, pid_t?) {
+        guard !text.isEmpty else { return (.nothingToPaste, nil) }
+        await PasteTargetActivator.reactivateIfNeeded(target: targetApp)
+        guard !Task.isCancelled else { return (.nothingToPaste, nil) }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let typingMode = TypingMode(rawValue: defaults.string(forKey: "typingMode") ?? "") ?? .auto
+        if typingMode.usesDirectTyping(frontmost: frontmost?.bundleIdentifier, directApps: defaults.stringArray(forKey: "typeDirectlyApps") ?? []) {
+            let secure = PostedKeystroke.secureInput
+            if !secure, PostedKeystroke.type(text) { return (.typed, frontmost?.processIdentifier) }
+            _ = pasteboard.writeText(text, markerTypes: ClipboardInserter.markerTypes)
+            return (.typingFailedTextLeftOnClipboard(secureInput: secure), nil)
+        }
+
+        var pastedTo: pid_t?
+        let inserter = ClipboardInserter(pasteboard: pasteboard, sendPaste: { [self] in
+            pastedTo = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let anchor = learn && self.inPlaceLearningEnabled && PasteKeystroke.allowed()
+                ? self.inPlaceCorrections.anchor(for: text) : nil
+            let pasted = PasteKeystroke.send()
+            if pasted, let anchor {
+                self.inPlaceCorrections.monitor(anchor, isEnabled: { [weak self] in self?.inPlaceLearningEnabled ?? false },
+                                                send: { [weak self] before, after in
+                    _ = await self?.fetchCorrectionSuggestions(before: before, after: after)
+                })
+            }
+            return pasted
+        }, wait: { try? await Task.sleep(for: $0) })
+        let outcome = await inserter.insert(text)
+        return (outcome, pastedTo)
     }
 
-    private func deliver(_ result: Result<TranscribeResult, ClientError>) async {
-        inflight = nil
-        let plan = DictationDecision.plan(for: result)
-        if plan.clearRetry { retry.clear() }
-        var overlayState = plan.overlay
-        if let text = plan.insert, screenshot.acceptsDictation {
-            // Đang mở lớp phủ chụp màn hình: chữ nói vào Ô CHÚ THÍCH, KHÔNG dán vào ứng dụng ở phía sau.
-            screenshot.insertDictatedText(text)
-            screenshot.setDictationBadge(nil)
-        } else if let text = plan.insert {
-            let inserter = makeInserter()
-            let outcome = await inserter.insert(text)
-            overlayState = DictationDecision.overlay(after: outcome, planned: plan.overlay)
-            let pasted = outcome == .pastedRestored || outcome == .pastedNotRestoredUserChanged
-            if pasted, case .success(let r) = result, EnterAction.shouldSend(actions: r.actions, actionsEnabled: cachedSettings.actionsEnabled) {
-                try? await Task.sleep(for: .milliseconds(150))
-                if !ReturnKeystroke.send() { overlayState = .error(ErrorText.message(.enterKeystrokeFailed)) }
+    private var inPlaceLearningEnabled: Bool {
+        hasLoadedSettings && cachedSettings.learnFromEdits && defaults.bool(forKey: "learnInPlace")
+    }
+
+    private func voiceActionError(_ actions: [String], pastedTo: pid_t?) async -> String? {
+        guard cachedSettings.actionsEnabled,
+              actions.contains(where: { $0 == "enter" || $0.hasPrefix("key:") }) else { return nil }
+        try? await Task.sleep(for: .milliseconds(150)) // Để app xử lý sự kiện chèn trước phím lệnh.
+        guard !Task.isCancelled else { return nil }
+        guard let pastedTo, NSWorkspace.shared.frontmostApplication?.processIdentifier == pastedTo,
+              !PostedKeystroke.secureInput else { return "Không gửi phím lệnh vì ô nhập đã đổi hoặc đang bảo mật" }
+        var sentEnter = false
+        for action in actions {
+            if action == "enter" {
+                guard !sentEnter else { continue }
+                sentEnter = true
+                guard ReturnKeystroke.send() else { return ErrorText.message(.enterKeystrokeFailed) }
+            } else if action.hasPrefix("key:") {
+                guard let chord = VoiceKeyCombo.resolve(String(action.dropFirst(4))) else { return "Tổ hợp phím lệnh không hợp lệ" }
+                guard PostedKeystroke.send(chord) else { return "Không gửi được phím lệnh (kiểm tra quyền Trợ năng)" }
             }
         }
-        lastError = LastErrorPolicy.after(overlay: overlayState)
-        if let text = plan.insert { lastSpokenTextMemory = text }
-        recordHistoryIfNeeded(result: result, insertedText: plan.insert)
-        // Engine tự cộng thống kê cho MỌI dictation thành công, bất kể công tắc "Lưu lịch sử" của
-        // client (xem contract/engine-api.md, mục Thống kê) — báo tab Thống kê làm mới theo đó.
-        if plan.insert != nil { NotificationCenter.default.post(name: .vflowStatsMayHaveChanged, object: nil) }
-        overlay.show(overlayState)
+        return nil
+    }
+
+    private func finishExternalJob() {
+        inflight = nil
         machine.finished(optionHeld: hotkeys.leftOptionHeldNow())
         updateTicking()
         refreshUI()
+    }
+
+    private func deliver(_ result: Result<TranscribeResult, ClientError>, target: RecordingTarget) async {
+        let plan = DictationDecision.plan(for: result)
+        if plan.clearRetry { retry.clear(); retryTarget = nil }
+        var overlayState = plan.overlay
+        var historyText = plan.insert
+        if let text = plan.insert {
+            if talkDraw.acceptsDictation {
+                talkDraw.insertDictatedText(text)
+                historyText = nil
+            } else if screenshot.acceptsDictation {
+                screenshot.insertDictatedText(text) // không dán vào ứng dụng ở phía sau
+                screenshot.setDictationBadge(nil)
+            } else if target.screenshotAnnotation {
+                historyText = nil
+                overlayState = .notice("Ảnh chụp đã đóng — không chèn bản ghi")
+            } else {
+                let (outcome, pid) = await insertText(text, targetApp: target.app, learn: true)
+                overlayState = DictationDecision.overlay(after: outcome, planned: plan.overlay)
+                if outcome.inserted, case .success(let r) = result {
+                    if let message = await voiceActionError(r.actions, pastedTo: pid) {
+                        overlayState = .error(message)
+                    } else if r.hookError != nil {
+                        switch overlayState {
+                        case .done: overlayState = .notice("Script hook lỗi, đã dùng chữ trước hook")
+                        case .notice(let prior): overlayState = .notice("\(prior) · Script hook lỗi, đã dùng chữ trước hook")
+                        default: break
+                        }
+                    }
+                }
+            }
+        } else if case .success(let r) = result, !r.silence, cachedSettings.actionsEnabled, !r.degraded,
+                  r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !target.screenshotAnnotation, !screenshot.isActive, !talkDraw.isActive {
+            // Một câu chỉ chứa lệnh thoại không có chữ nào để chèn. Vẫn gửi phím nếu còn đúng app đích.
+            let keys = r.actions.filter { $0.hasPrefix("key:") }
+            if !keys.isEmpty {
+                await PasteTargetActivator.reactivateIfNeeded(target: target.app)
+                let frontmost = NSWorkspace.shared.frontmostApplication
+                let pid = frontmost?.bundleIdentifier == target.app ? frontmost?.processIdentifier : nil
+                if let message = await voiceActionError(keys, pastedTo: pid) { overlayState = .error(message) }
+                else { overlayState = .done }
+            }
+        }
+        guard !Task.isCancelled else {
+            if case .success(let r) = result { discardAudio(r.audioId) }
+            return
+        }
+        lastError = LastErrorPolicy.after(overlay: overlayState)
+        if let text = historyText { lastSpokenTextMemory = text }
+        recordHistoryIfNeeded(result: result, insertedText: historyText, app: target.app)
+        // Engine cộng thống kê kể cả khi client tắt lịch sử.
+        if plan.insert != nil { NotificationCenter.default.post(name: .vflowStatsMayHaveChanged, object: nil) }
+        overlay.show(overlayState)
+        playCue(lastError == nil ? .done : .error)
+        finishExternalJob()
     }
 
     /// Kết quả Command Mode: `instruction` rỗng ⇒ không nghe thấy gì (đã dừng trước khi gọi `/v1/command`).
@@ -1406,8 +1899,7 @@ final class AppController: NSObject {
         var audioMs: Int?
     }
 
-    private func deliverCommand(_ result: Result<CommandDeliveryResult, ClientError>) async {
-        inflight = nil
+    private func deliverCommand(_ result: Result<CommandDeliveryResult, ClientError>, target: RecordingTarget) async {
         switch result {
         case .failure(let e):
             lastError = ErrorText.message(e)
@@ -1418,25 +1910,24 @@ final class AppController: NSObject {
                 lastError = nil
             } else {
                 let cmd = r.command!
-                let inserter = makeInserter()
-                let outcome = await inserter.insert(cmd.text)
+                let (outcome, _) = await insertText(cmd.text, targetApp: target.app)
+                guard !Task.isCancelled else { return }
                 let overlayState = DictationDecision.overlay(after: outcome, planned: .done)
                 lastError = LastErrorPolicy.after(overlay: overlayState)
                 lastSpokenTextMemory = cmd.text
                 overlay.show(overlayState)
-                recordCommandHistory(instruction: r.instruction, command: cmd, audioMs: r.audioMs)
+                recordCommandHistory(instruction: r.instruction, command: cmd, audioMs: r.audioMs, app: target.app)
             }
         }
-        machine.finished(optionHeld: hotkeys.leftOptionHeldNow())
-        updateTicking()
-        refreshUI()
+        playCue(lastError == nil ? .done : .error)
+        finishExternalJob()
     }
 
     /// CHỈ lưu lệnh và kết quả — TUYỆT ĐỐI không lưu đoạn đang chọn (xem contract/engine-api.md,
     /// mục Command Mode).
-    private func recordCommandHistory(instruction: String, command: CommandResult, audioMs: Int?) {
+    private func recordCommandHistory(instruction: String, command: CommandResult, audioMs: Int?, app: String?) {
         guard historyEnabled else { return }
-        let entry = HistoryEntry(at: Date(), appBundleId: targetApp, mode: "command:\(command.kind)",
+        let entry = HistoryEntry(at: Date(), appBundleId: app, mode: "command:\(command.kind)",
                                  model: "", textRaw: instruction, text: command.text, audioMs: audioMs, totalMs: nil)
         do { try historyStore.append(entry) } catch {
             if lastError == nil { lastError = "Không ghi được lịch sử: \(error)" }
@@ -1445,13 +1936,13 @@ final class AppController: NSObject {
 
     /// Kết quả lỗi/im lặng không bao giờ vào lịch sử (`insertedText == nil` lúc đó). CHỈ lưu văn
     /// bản (text_raw, text, mode, app, model, audio_ms, timings) — tuyệt đối không có âm thanh.
-    private func recordHistoryIfNeeded(result: Result<TranscribeResult, ClientError>, insertedText: String?) {
+    private func recordHistoryIfNeeded(result: Result<TranscribeResult, ClientError>, insertedText: String?, app: String?) {
         guard case .success(let r) = result else { return }
         // Không ghi mục lịch sử (Lịch sử tắt, kết quả rỗng/im lặng…) ⇒ `audio_id` (nếu có) trỏ vào hư vô: xoá.
         let decision = HistoryGate.decide(enabled: historyEnabled, insertedText: insertedText, audioId: r.audioId)
         discardAudio(decision.discardAudioId)
         guard decision.record else { return }
-        let entry = HistoryEntry(at: Date(), appBundleId: targetApp, mode: r.mode, model: r.model,
+        let entry = HistoryEntry(at: Date(), appBundleId: app, mode: r.mode, model: r.model,
                                  textRaw: r.textRaw, text: r.text, audioMs: r.audioMs, totalMs: r.totalMs,
                                  degradedReason: r.degraded ? r.degradedReason : nil,
                                  audioId: r.audioId)
@@ -1469,7 +1960,7 @@ final class AppController: NSObject {
         }
     }
 
-    private func setError(_ message: String, showOverlay: Bool) {
+    func setError(_ message: String, showOverlay: Bool) {
         lastError = message
         if showOverlay { overlay.show(.error(message)) }
         refreshUI()
@@ -1654,7 +2145,11 @@ final class AppController: NSObject {
             case .failure(let e): return .failure(e)
             case .success(let token):
                 let r = await Self.requestSettingsGet(session: session, port: port, token: token)
-                if case .success(let s) = r { cachedSettings = s }
+                if case .success(let s) = r {
+                    hasLoadedSettings = true
+                    cachedSettings = s
+                    if s.llmProvider == .local { await refreshLocalLlmAvailability() }
+                }
                 return r
             }
         }
@@ -1668,7 +2163,12 @@ final class AppController: NSObject {
             case .failure(let e): return .failure(e)
             case .success(let token):
                 let r = await Self.requestSettingsPut(session: session, port: port, token: token, patch: patch)
-                if case .success(let s) = r { cachedSettings = s }
+                if case .success(let s) = r {
+                    hasLoadedSettings = true
+                    cachedSettings = s
+                    if s.llmProvider == .local { await refreshLocalLlmAvailability() }
+                    NotificationCenter.default.post(name: .vflowSettingsChanged, object: self)
+                }
                 return r
             }
         }

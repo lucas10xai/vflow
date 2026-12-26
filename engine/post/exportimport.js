@@ -4,6 +4,7 @@
 // Nhập kiểm NGHIÊM toàn bộ trước khi áp dụng bất cứ phần nào (không nhập nửa vời).
 import { validateEntries as validateDictionaryEntries } from './dictionary.js';
 import { validateEntries as validateSnippetEntries, normalizeMatch } from './snippets.js';
+import { SettingsError, validateSettingsPatch } from './settings.js';
 
 export const EXPORT_FORMAT = 'vflow-export';
 export const EXPORT_VERSION = 1;
@@ -119,11 +120,19 @@ export function validateImportPackage(pkg) {
         ignoredSettingsKeys.push(secret);
       }
     }
-    // Quyền riêng tư: một TỆP không được tự BẬT ghi âm lịch sử (chỉ người dùng bật qua PUT /v1/settings).
-    // Gói nói `audio_history:false` thì áp dụng bình thường (tắt là hướng an toàn).
-    if (settings.audio_history === true) {
-      delete settings.audio_history;
-      ignoredSettingsKeys.push('audio_history');
+    // Chỉ người dùng mới được bật ghi âm lịch sử hoặc thực thi hook qua PUT /v1/settings.
+    // Tắt cả hai qua gói nhập vẫn được chấp nhận.
+    for (const key of ['audio_history', 'hook_enabled']) {
+      if (settings[key] === true) {
+        delete settings[key];
+        ignoredSettingsKeys.push(key);
+      }
+    }
+    try {
+      settings = validateSettingsPatch(settings);
+    } catch (err) {
+      if (!(err instanceof SettingsError)) throw err;
+      throw new ImportError(`settings: ${err.message}`);
     }
   }
 

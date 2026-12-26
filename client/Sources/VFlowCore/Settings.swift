@@ -61,13 +61,96 @@ public enum TranslationValidation {
 
 /// Luật `app_rules` (contract mục "Cài đặt người dùng"): bundle id → chế độ, KHÔNG gồm `auto`
 /// (tránh đệ quy) — bảng được engine tra TRƯỚC `auto.apps` (cấu hình cứng) khi người dùng chọn `auto`.
-public enum AppRuleMode: String, CaseIterable, Sendable {
-    case normal, clean, dev, tidy, email
+public struct AppRuleMode: RawRepresentable, CaseIterable, Hashable, Sendable {
+    public let rawValue: String
+
+    private init(builtin: String) { rawValue = builtin }
+
+    public static let normal = Self(builtin: "normal")
+    public static let clean = Self(builtin: "clean")
+    public static let dev = Self(builtin: "dev")
+    public static let tidy = Self(builtin: "tidy")
+    public static let email = Self(builtin: "email")
+    public static let allCases: [Self] = [.normal, .clean, .dev, .tidy, .email]
+
+    public init?(rawValue: String) {
+        guard Self.allCases.contains(where: { $0.rawValue == rawValue })
+            || (rawValue.hasPrefix("custom:") && CustomMode.isValidID(String(rawValue.dropFirst(7)))) else { return nil }
+        self.rawValue = rawValue
+    }
 
     public var dictationMode: DictationMode { DictationMode(rawValue: rawValue) ?? .normal }
+    public var sendsTextToCloud: Bool { rawValue.hasPrefix("custom:") || dictationMode.sendsTextToCloud }
+    public func title(customModes: [CustomMode]) -> String {
+        customModes.first { $0.engineMode == rawValue }?.name
+            ?? (rawValue.hasPrefix("custom:") ? rawValue : dictationMode.title)
+    }
+}
 
-    /// `true` ⇒ luật này gửi CHỮ qua 9Router (Gọn/Thư) — hiện cảnh báo khi `cloud_llm` đang tắt.
-    public var sendsTextToCloud: Bool { dictationMode.sendsTextToCloud }
+public enum LlmProvider: String, CaseIterable, Sendable { case remote, local }
+
+public struct CustomMode: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var prompt: String
+    public var engineMode: String { "custom:\(id)" }
+
+    public init(id: String, name: String, prompt: String) {
+        self.id = id
+        self.name = name
+        self.prompt = prompt
+    }
+
+    public static func isValidID(_ id: String) -> Bool {
+        (1...40).contains(id.utf8.count) && id.utf8.allSatisfy {
+            (97...122).contains($0) || (48...57).contains($0) || $0 == 45
+        }
+    }
+}
+
+public struct VoiceCommand: Equatable, Sendable, Codable {
+    public enum Action: Equatable, Sendable, Codable {
+        case key(combo: String)
+        case text(String)
+
+        private enum CodingKeys: String, CodingKey { case type, combo, text }
+        private enum Kind: String, Codable { case key, text }
+
+        public init(from decoder: any Decoder) throws {
+            let object = try decoder.container(keyedBy: CodingKeys.self)
+            switch try object.decode(Kind.self, forKey: .type) {
+            case .key: self = .key(combo: try object.decode(String.self, forKey: .combo))
+            case .text: self = .text(try object.decode(String.self, forKey: .text))
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var object = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .key(let combo):
+                try object.encode(Kind.key, forKey: .type)
+                try object.encode(combo, forKey: .combo)
+            case .text(let text):
+                try object.encode(Kind.text, forKey: .type)
+                try object.encode(text, forKey: .text)
+            }
+        }
+
+        var jsonObject: [String: String] {
+            switch self {
+            case .key(let combo): ["type": "key", "combo": combo]
+            case .text(let text): ["type": "text", "text": text]
+            }
+        }
+    }
+
+    public var phrase: String
+    public var action: Action
+
+    public init(phrase: String, action: Action) {
+        self.phrase = phrase
+        self.action = action
+    }
 }
 
 /// Một luật trong `app_rules`: ứng dụng (bundle id) → chế độ ghi đè `auto`.
@@ -136,12 +219,25 @@ public struct AppSettings: Equatable, Sendable {
     public var sttLanguage: SpeechLanguage
     public var translateTarget: String
     public var translateFormality: Tone
+    public var numberFormat: Bool
+    public var llmProvider: LlmProvider
+    public var localLlmModel: String?
+    public var customModes: [CustomMode]
+    public var siteRules: [String: String]
+    public var voiceCommands: [VoiceCommand]
+    public var fileTags: Bool
+    public var fileTagRoots: [String]
+    public var hookEnabled: Bool
+    public var modelIdleMinutes: Int
 
     public init(cloudLlm: Bool, llmModel: String?, llmTimeoutMs: Int, actionsEnabled: Bool, silenceStopSeconds: Int = 0,
                 statsEnabled: Bool = true, appRules: [AppRule] = [], voicePunctuation: Bool = true, tone: Tone = .neutral,
                 whisperMode: Bool = false, learnFromEdits: Bool = true, livePreview: Bool = true,
                 contextSymbols: Bool = true, audioHistory: Bool = false, audioHistoryMb: Int = 200, audioHistoryDays: Int = 7,
-                sttLanguage: SpeechLanguage = .vietnamese, translateTarget: String = "en", translateFormality: Tone = .neutral) {
+                sttLanguage: SpeechLanguage = .vietnamese, translateTarget: String = "en", translateFormality: Tone = .neutral,
+                numberFormat: Bool = true, llmProvider: LlmProvider = .remote, localLlmModel: String? = nil,
+                customModes: [CustomMode] = [], siteRules: [String: String] = [:], voiceCommands: [VoiceCommand] = [],
+                fileTags: Bool = true, fileTagRoots: [String] = [], hookEnabled: Bool = false, modelIdleMinutes: Int = 15) {
         self.cloudLlm = cloudLlm
         self.llmModel = llmModel
         self.llmTimeoutMs = llmTimeoutMs
@@ -161,6 +257,16 @@ public struct AppSettings: Equatable, Sendable {
         self.sttLanguage = sttLanguage
         self.translateTarget = translateTarget
         self.translateFormality = translateFormality
+        self.numberFormat = numberFormat
+        self.llmProvider = llmProvider
+        self.localLlmModel = localLlmModel
+        self.customModes = customModes
+        self.siteRules = siteRules
+        self.voiceCommands = voiceCommands
+        self.fileTags = fileTags
+        self.fileTagRoots = fileTagRoots
+        self.hookEnabled = hookEnabled
+        self.modelIdleMinutes = modelIdleMinutes
     }
 }
 
@@ -185,13 +291,26 @@ public struct SettingsPatch: Sendable {
     public var sttLanguage: SpeechLanguage?
     public var translateTarget: String?
     public var translateFormality: Tone?
+    public var numberFormat: Bool?
+    public var llmProvider: LlmProvider?
+    public var localLlmModel: String??
+    public var customModes: [CustomMode]?
+    public var siteRules: [String: String]?
+    public var voiceCommands: [VoiceCommand]?
+    public var fileTags: Bool?
+    public var fileTagRoots: [String]?
+    public var hookEnabled: Bool?
+    public var modelIdleMinutes: Int?
 
     public init(cloudLlm: Bool? = nil, llmModel: String?? = nil, llmTimeoutMs: Int? = nil, actionsEnabled: Bool? = nil,
                 silenceStopSeconds: Int? = nil, statsEnabled: Bool? = nil, appRules: [AppRule]? = nil,
                 voicePunctuation: Bool? = nil, tone: Tone? = nil, whisperMode: Bool? = nil, learnFromEdits: Bool? = nil,
                 livePreview: Bool? = nil, contextSymbols: Bool? = nil,
                 audioHistory: Bool? = nil, audioHistoryMb: Int? = nil, audioHistoryDays: Int? = nil,
-                sttLanguage: SpeechLanguage? = nil, translateTarget: String? = nil, translateFormality: Tone? = nil) {
+                sttLanguage: SpeechLanguage? = nil, translateTarget: String? = nil, translateFormality: Tone? = nil,
+                numberFormat: Bool? = nil, llmProvider: LlmProvider? = nil, localLlmModel: String?? = nil,
+                customModes: [CustomMode]? = nil, siteRules: [String: String]? = nil, voiceCommands: [VoiceCommand]? = nil,
+                fileTags: Bool? = nil, fileTagRoots: [String]? = nil, hookEnabled: Bool? = nil, modelIdleMinutes: Int? = nil) {
         self.cloudLlm = cloudLlm
         self.llmModel = llmModel
         self.llmTimeoutMs = llmTimeoutMs
@@ -211,6 +330,16 @@ public struct SettingsPatch: Sendable {
         self.sttLanguage = sttLanguage
         self.translateTarget = translateTarget
         self.translateFormality = translateFormality
+        self.numberFormat = numberFormat
+        self.llmProvider = llmProvider
+        self.localLlmModel = localLlmModel
+        self.customModes = customModes
+        self.siteRules = siteRules
+        self.voiceCommands = voiceCommands
+        self.fileTags = fileTags
+        self.fileTagRoots = fileTagRoots
+        self.hookEnabled = hookEnabled
+        self.modelIdleMinutes = modelIdleMinutes
     }
 
     public var jsonObject: [String: Any] {
@@ -234,6 +363,16 @@ public struct SettingsPatch: Sendable {
         if let v = sttLanguage { obj["stt_language"] = v.rawValue }
         if let v = translateTarget { obj["translate_target"] = v }
         if let v = translateFormality { obj["translate_formality"] = v.rawValue }
+        if let v = numberFormat { obj["number_format"] = v }
+        if let v = llmProvider { obj["llm_provider"] = v.rawValue }
+        if let v = localLlmModel { obj["local_llm_model"] = v ?? NSNull() }
+        if let v = customModes { obj["custom_modes"] = v.map { ["id": $0.id, "name": $0.name, "prompt": $0.prompt] } }
+        if let v = siteRules { obj["site_rules"] = v }
+        if let v = voiceCommands { obj["voice_commands"] = v.map { ["phrase": $0.phrase, "action": $0.action.jsonObject] } }
+        if let v = fileTags { obj["file_tags"] = v }
+        if let v = fileTagRoots { obj["file_tag_roots"] = v }
+        if let v = hookEnabled { obj["hook_enabled"] = v }
+        if let v = modelIdleMinutes { obj["model_idle_minutes"] = v }
         return obj
     }
 }

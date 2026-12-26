@@ -87,6 +87,51 @@ test('stt_language/translate_target/translate_formality: mặc định đúng, g
   }
 });
 
+test('cài đặt mới kiểm nghiêm schema trước khi lưu', (t) => {
+  const configPath = join(tmp(t), 'config.json');
+  const store = createSettingsStore({ configPath });
+  const patch = {
+    number_format: false, llm_provider: 'local', local_llm_model: 'test-model',
+    custom_modes: [{ id: 'viet-ngan', name: 'Viết ngắn', prompt: 'Dùng câu ngắn.' }],
+    app_rules: { 'com.apple.Terminal': 'custom:viet-ngan' },
+    site_rules: { 'vanban.example': 'custom:viet-ngan' },
+    voice_commands: [
+      { phrase: 'mở bảng lệnh', action: { type: 'key', combo: 'shift+cmd+k' } },
+      { phrase: 'về đầu dòng', action: { type: 'key', combo: 'home' } },
+      { phrase: 'thêm chữ ký', action: { type: 'text', text: '\nAn' } },
+    ],
+    file_tags: false, file_tag_roots: [join(tmp(t), 'du-an')], hook_enabled: true, model_idle_minutes: 0,
+  };
+  store.update(patch);
+  const again = createSettingsStore({ configPath }).get();
+  for (const [key, value] of Object.entries(patch)) assert.deepEqual(again[key], value, key);
+  const before = readFileSync(configPath, 'utf8');
+
+  for (const bad of [
+    { number_format: 1 }, { file_tags: 'true' }, { hook_enabled: null }, { llm_provider: 'ollama' },
+    { local_llm_model: ' ' }, { local_llm_model: 'id\nid' }, { local_llm_model: 42 },
+    { custom_modes: [patch.custom_modes[0], patch.custom_modes[0]] },
+    { custom_modes: [{ id: 'Viet', name: 'Viết', prompt: 'Sửa.' }] },
+    { custom_modes: [{ id: 'bad', name: 'x'.repeat(61), prompt: 'Sửa.' }] },
+    { custom_modes: [{ id: 'bad', name: 'Viết', prompt: 'x'.repeat(4001) }] },
+    { custom_modes: [{ id: 'bad', name: 'Viết', prompt: 'Sửa.', extra: true }] },
+    { site_rules: { 'www.example.com': 'clean' } }, { site_rules: { 'UPPER.example': 'clean' } },
+    { site_rules: { 'https://example.com': 'clean' } }, { site_rules: { 'example.com:80': 'clean' } },
+    { site_rules: { 'example.com': 'auto' } }, { app_rules: { 'com.apple.Terminal': 'custom:NO' } },
+    { voice_commands: [{ phrase: 'lưu', action: { type: 'key', combo: 'cmd+s' } }] },
+    ...['cmd+unknown', 'cmd+cmd+s', 'cmd+f21', 's', 'cmd++s', 'super+k'].map((combo) => ({
+      voice_commands: [{ phrase: 'lưu lại', action: { type: 'key', combo } }],
+    })),
+    { voice_commands: [{ phrase: 'lưu lại', action: { type: 'text', text: '' } }] },
+    { file_tag_roots: ['./du-an'] }, { file_tag_roots: ['/tmp/\0a'] },
+    { file_tag_roots: Array.from({ length: 11 }, (_, i) => `/tmp/mau-${i}`) },
+    { model_idle_minutes: -1 }, { model_idle_minutes: 241 }, { model_idle_minutes: 1.5 },
+  ]) {
+    assert.throws(() => store.update(bad), { code: 'bad_request' }, JSON.stringify(bad));
+  }
+  assert.equal(readFileSync(configPath, 'utf8'), before, 'cấu hình sai không được ghi');
+});
+
 test('app_rules: luật hợp lệ được lưu và đọc lại đúng', (t) => {
   const configPath = join(tmp(t), 'config.json');
   const store = createSettingsStore({ configPath });

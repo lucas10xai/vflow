@@ -1,6 +1,10 @@
 import SwiftUI
 import VFlowCore
 
+extension Notification.Name {
+    static let vflowSettingsChanged = Self("vflow.settings.changed")
+}
+
 /// Năm mục của cửa sổ Cài đặt (`SettingsWindow.swift`) — logic chọn mục/tên cũ nằm ở
 /// `VFlowCore.SettingsPane` (có test); ở đây chỉ thêm biểu tượng. Giữ TOÀN BỘ chức năng cũ, chỉ gộp 8
 /// mục thành 5 để nhãn tab không bị cắt chữ.
@@ -23,27 +27,50 @@ extension SettingsPane: Identifiable {
 /// Bộ chọn chế độ dạng Picker gọn (dùng ở Cài đặt › Chung; Tổng quan dùng `ModeCard`, dạng thẻ đầy
 /// đủ hơn — cùng nguồn `DictationMode`/`ModeCloudLabel` nên không bao giờ nói khác nhau).
 struct ModeSection: View {
-    let mode: DictationMode
-    let onChange: @MainActor (DictationMode) -> Void
+    let settings: AppSettings
+    let controller: AppController
+    let localModelInstalled: Bool?
+    @AppStorage("mode") private var rawMode = DictationMode.auto.rawValue
+    @AppStorage("customModeId") private var customModeID: String?
+
+    private var mode: DictationMode { DictationMode(rawValue: rawMode) ?? .auto }
+    private var custom: CustomMode? { settings.customModes.first { $0.id == customModeID } }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // GIỮ DẠNG closure `{ onChange($0) }`, KHÔNG truyền thẳng `set: onChange`: truyền một giá trị
-            // hàm `@MainActor (DictationMode) -> Void` vào tham số `@isolated(any) @Sendable` của
-            // `Binding.init(get:set:)` buộc trình biên dịch sinh "reabstraction thunk" mà swift-frontend 6.3.3
-            // (Xcode 26.6, runner `macos-latest` của GitHub) SẬP lúc IRGen ("SmallVector unable to grow" trong
-            // IRGenSILFunction::visitFullApplySite → SyncCallEmission::setArgs, thunk
-            // $s9VFlowCore13DictationModeOScA_pSgIeAghyg_ACIeAghn_TR). Swift 6.4 biên dịch được cả hai dạng.
-            // Run lỗi: https://github.com/lucas10xai/vflow/actions/runs/40461536988 — đừng "dọn" ngược lại.
-            Picker("Chế độ", selection: Binding(get: { mode }, set: { onChange($0) })) {
-                ForEach(DictationMode.allCases, id: \.self) { m in
-                    Text(m.title).tag(m)
+            Picker("Chế độ", selection: Binding(get: { custom?.engineMode ?? mode.rawValue }, set: { value in
+                if let builtIn = DictationMode(rawValue: value) { controller.mode = builtIn }
+                else if let custom = settings.customModes.first(where: { $0.engineMode == value }) { customModeID = custom.id }
+            })) {
+                ForEach(DictationMode.allCases, id: \.self) { mode in
+                    let unavailable = ModeAvailability.disabledReason(mode, provider: settings.llmProvider,
+                                                                      cloudLlm: settings.cloudLlm,
+                                                                      localModelInstalled: localModelInstalled)
+                    Text(mode.title).tag(mode.rawValue).disabled(unavailable != nil)
+                }
+                ForEach(settings.customModes) { mode in
+                    Text(mode.name).tag(mode.engineMode)
+                        .disabled(settings.llmProvider == .local && localModelInstalled != true)
                 }
             }
             .labelsHidden()
-            Text(mode.subtitle).font(.footnote).foregroundStyle(.secondary)
-            Text(ModeCloudLabel.text(mode))
-                .font(.caption)
-                .foregroundStyle(mode.sendsTextToCloud ? Theme.warningText : Color.secondary)
+            if let custom {
+                Text(custom.prompt).lineLimit(3).font(.footnote).foregroundStyle(.secondary)
+            } else if customModeID != nil {
+                Text("Không tìm thấy chế độ tự tạo đã chọn. Hãy chọn lại.").font(.footnote).foregroundStyle(Theme.warningText)
+                Button("Dùng chế độ \(mode.title)") { controller.mode = mode }
+            } else {
+                Text(mode.subtitle).font(.footnote).foregroundStyle(.secondary)
+            }
+            if custom != nil || mode.sendsTextToCloud {
+                let privacy = ModeCloudLabel.text(usesLlm: true, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
+                Text(privacy).font(.caption).foregroundStyle(privacy == ModeCloudLabel.local ? Color.secondary : Theme.warningText)
+            }
+            if let reason = ModeAvailability.disabledReason(.translate, provider: settings.llmProvider,
+                                                             cloudLlm: settings.cloudLlm,
+                                                             localModelInstalled: localModelInstalled) {
+                Text(reason).font(.footnote).foregroundStyle(Theme.warningText)
+            }
         }
     }
 }
@@ -58,11 +85,15 @@ struct GeneralSettingsTab: View {
     @ObservedObject private var appearance = AppearanceStore.shared
     @AppStorage(OverlayPreferences.positionKey) private var overlayPosition: OverlayPosition = OverlayPreferences.defaultPosition
     @AppStorage(OverlayPreferences.sizeKey) private var overlaySize: OverlaySize = OverlayPreferences.defaultSize
+    @State private var currentSettings: AppSettings?
+    @State private var localModelInstalled: Bool?
 
     var body: some View {
         Form {
             Section("Chế độ mặc định") {
-                ModeSection(mode: model.mode) { controller.mode = $0 }
+                ModeSection(settings: currentSettings ?? controller.cachedSettings, controller: controller,
+                            localModelInstalled: localModelInstalled)
+                Button("Sửa chế độ tự tạo…") { controller.openSettingsWindow(tab: .apps) }
             }
             Section("Hành vi") {
                 Toggle("Bật khi đăng nhập", isOn: Binding(
@@ -96,12 +127,23 @@ struct GeneralSettingsTab: View {
             Section("Micro") {
                 MicrophonePickerSection(controller: controller)
             }
+            SettingsInputSections(controller: controller)
             Section {
                 Button("Thoát vflow") { NSApp.terminate(nil) }
                     .keyboardShortcut("q", modifiers: .command)
             }
         }
         .formStyle(.grouped)
+        .task(id: model.engineReady) {
+            if model.engineReady, case .success(let settings) = await controller.fetchSettings() {
+                currentSettings = settings
+                localModelInstalled = controller.selectedLocalLlmInstalled
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vflowSettingsChanged, object: controller)) { _ in
+            currentSettings = controller.cachedSettings
+            localModelInstalled = controller.selectedLocalLlmInstalled
+        }
     }
 }
 
@@ -180,6 +222,8 @@ struct AdvancedSettingsTab: View {
     @State private var llmModelText = ""
     @State private var timeoutSeconds = 8
     @State private var saveError: String?
+    @State private var settings: AppSettings?
+    @State private var idleMinutes = 15
 
     var body: some View {
         Form {
@@ -191,7 +235,27 @@ struct AdvancedSettingsTab: View {
                 Text("Tải thêm model, đổi model đang dùng, hoặc xoá model đã tải để giải phóng đĩa.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            if let settings {
+                Section("Nhả model nhận dạng khi rảnh") {
+                    HStack {
+                        TextField("Số phút (0–240)", value: $idleMinutes, format: .number)
+                        Button("Lưu") { Task { await save(.init(modelIdleMinutes: idleMinutes)) } }
+                            .disabled(!(0...240).contains(idleMinutes) || idleMinutes == settings.modelIdleMinutes)
+                    }
+                    Text("Đặt 0 để giữ model đã nạp trong bộ nhớ. Mặc định 15 phút.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                SettingsLocalLlmSection(controller: controller, settings: settings) { patch in await save(patch) }
+                SettingsHookSection(settings: settings) { patch in await save(patch) }
+                Section("Chờ LLM xử lý") {
+                    Stepper(value: $timeoutSeconds, in: 1...30) { Text("\(timeoutSeconds) giây") }
+                        .onChange(of: timeoutSeconds) { _, seconds in
+                            if seconds * 1000 != self.settings?.llmTimeoutMs { Task { await save(.init(llmTimeoutMs: seconds * 1000)) } }
+                        }
+                }
+            }
             cloudBody
+            UpdateSettingsSection(checker: controller.updateChecker)
             Section("Độ trễ bắt đầu ghi") {
                 LabeledContent("Từ nhấn phím tới khối âm thanh đầu") {
                     Text(RecordingLatencyText.summary(log: latencyLog)).textSelection(.enabled)
@@ -240,11 +304,13 @@ struct AdvancedSettingsTab: View {
 
     @ViewBuilder private var cloudForm: some View {
         Section("Đám mây (9Router)") {
-            Text("Âm thanh không rời máy. Chế độ Gọn, Thư và Command Mode gửi CHỮ (không phải âm thanh) qua 9Router tới nhà cung cấp model.")
+            Text("Khi chọn xử lý từ xa và bật công tắc dưới đây, các chế độ dùng LLM gửi chữ (không gửi âm thanh) tới máy chủ đã cấu hình.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Cho phép gửi chữ qua 9Router", isOn: $cloudLlm)
-                .onChange(of: cloudLlm) { _, v in Task { await save(.init(cloudLlm: v)) } }
+            Toggle("Cho phép gửi chữ tới máy chủ đã cấu hình", isOn: $cloudLlm)
+                .onChange(of: cloudLlm) { _, v in
+                    if v != settings?.cloudLlm { Task { await save(.init(cloudLlm: v)) } }
+                }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Model").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: Theme.Spacing.sm) {
@@ -254,7 +320,7 @@ struct AdvancedSettingsTab: View {
                     Button("Lưu") { Task { await save(.init(llmModel: .some(llmModelText.isEmpty ? nil : llmModelText))) } }
                 }
                 if llmModelText.isEmpty {
-                    Text("Chưa đặt model: Gọn/Thư/Command Mode sẽ không chạy được.")
+                    Text("Chưa đặt model cho các chế độ dùng 9Router.")
                         .font(.footnote).foregroundStyle(Theme.warningText)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -262,11 +328,6 @@ struct AdvancedSettingsTab: View {
                 }
             }
             .padding(.vertical, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Thời gian chờ").font(.caption).foregroundStyle(.secondary)
-                Stepper(value: $timeoutSeconds, in: 1...30) { Text("\(timeoutSeconds) giây") }
-                    .onChange(of: timeoutSeconds) { _, v in Task { await save(.init(llmTimeoutMs: v * 1000)) } }
-            }
         }
         if let e = saveError {
             Section { Text(e).foregroundStyle(Color.red) }
@@ -282,15 +343,17 @@ struct AdvancedSettingsTab: View {
     }
 
     private func apply(_ s: AppSettings) {
+        settings = s
         cloudLlm = s.cloudLlm
         llmModelText = s.llmModel ?? ""
         timeoutSeconds = max(1, s.llmTimeoutMs / 1000)
+        idleMinutes = s.modelIdleMinutes
     }
 
-    private func save(_ patch: SettingsPatch) async {
+    @discardableResult private func save(_ patch: SettingsPatch) async -> Bool {
         switch await controller.applySettingsPatch(patch) {
-        case .success(let s): apply(s); saveError = nil
-        case .failure(let e): saveError = ErrorText.message(e)
+        case .success(let s): apply(s); saveError = nil; return true
+        case .failure(let e): saveError = ErrorText.message(e); return false
         }
     }
 }

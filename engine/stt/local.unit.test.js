@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeModelText, createLocalProvider } from './local.js';
+import { createStt } from './index.js';
 
 test('normalizeModelText: engine transducer thô (zipformer) ⇒ đổi về chữ thường', () => {
   assert.equal(normalizeModelText('ANH ĐI DEPLOY', true), 'anh đi deploy');
@@ -97,6 +98,19 @@ test('createLocalProvider (whisper): loadModel(id, {language}) nạp ĐÚNG ngô
   assert.deepEqual(loadedLanguages, ['vi'], 'stt_language=vi ⇒ một lần dựng duy nhất, không còn lần dựng rỗng rồi dựng lại');
 });
 
+test('warm nạp trước ngôn ngữ mới của Whisper đang nạp: câu sau không phải đợi dựng lại model', async (t) => {
+  const home = fakeWhisperHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const loadedLanguages = [];
+  const stt = createStt({ home, sherpa: fakeWhisperSherpa(loadedLanguages), idleMinutes: () => 0 });
+  const id = 'whisper-tiny-multilingual';
+  await stt.warm(id, { language: 'vi' });
+  await stt.warm(id, { language: 'en' });
+  assert.deepEqual(loadedLanguages, ['vi', 'en']);
+  await stt.transcribe(id, { pcm: new Float32Array(16), sampleRate: 16000, language: 'en' });
+  assert.deepEqual(loadedLanguages, ['vi', 'en']);
+});
+
 test('createLocalProvider (whisper): language lạ/"auto" khi nạp ⇒ chuỗi rỗng, KHÔNG BAO GIỜ truyền "auto" hay mã model không hỗ trợ', async (t) => {
   const home = fakeWhisperHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -106,4 +120,47 @@ test('createLocalProvider (whisper): language lạ/"auto" khi nạp ⇒ chuỗi 
     await p.loadModel('whisper-tiny-multilingual', { language });
     assert.deepEqual(loadedLanguages, [''], `language=${language}`);
   }
+});
+
+test('Qwen3: yêu cầu tokenizer đầy đủ trước khi nạp; ngôn ngữ từng clip không làm mất chữ hoa và dấu câu', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vflow-local-qwen-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const id = 'qwen3-asr-0.6b';
+  const dir = path.join(home, 'models', id);
+  const paths = {
+    convFrontend: 'conv_frontend.onnx', encoder: 'encoder.int8.onnx', decoder: 'decoder.int8.onnx',
+    vocab: 'tokenizer/vocab.json', tokenizerConfig: 'tokenizer/tokenizer_config.json', merges: 'tokenizer/merges.txt',
+  };
+  fs.mkdirSync(path.join(dir, 'tokenizer'), { recursive: true });
+  for (const p of Object.values(paths).slice(0, -1)) fs.writeFileSync(path.join(dir, p), 'x');
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    files: Object.fromEntries(Object.entries(paths).map(([role, p]) => [role, { path: p }])),
+  }));
+  const seen = [];
+  const p = createLocalProvider({
+    home, sherpa: () => ({
+      OfflineRecognizer: {
+        createAsync: async ({ modelConfig }) => {
+          assert.equal(modelConfig.qwen3Asr.tokenizer, path.join(dir, 'tokenizer'));
+          return {
+            createStream: () => {
+              const options = {};
+              seen.push(options);
+              return { setOption(name, value) { options[name] = value; }, acceptWaveform() {} };
+            },
+            decodeAsync: async () => ({ text: 'Chào bạn, chúng ta bắt đầu nhé!' }),
+          };
+        },
+      },
+    }),
+  });
+  await assert.rejects(p.loadModel(id), { reason: 'files_missing', message: /merges\.txt/ });
+  fs.writeFileSync(path.join(dir, paths.merges), 'x');
+  await p.loadModel(id);
+  const input = { pcm: new Float32Array(1600), sampleRate: 16000 };
+  for (const language of ['vi', 'en', 'auto']) {
+    assert.equal((await p.transcribe({ ...input, language })).text, 'Chào bạn, chúng ta bắt đầu nhé!');
+  }
+  await assert.rejects(p.transcribe({ ...input, language: 'xx' }), { code: 'bad_request' });
+  assert.deepEqual(seen, [{ language: 'Vietnamese' }, { language: 'English' }, {}]);
 });

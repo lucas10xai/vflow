@@ -87,6 +87,59 @@ import Testing
         #expect(r.entries.map(\.text) == ["a"])
     }
 
+    @Test func replacePreservesOtherRowsAndRecordingMetadata() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let store = HistoryStore(path: path, clock: { date })
+        let twin = entry("câu thử", at: date.addingTimeInterval(-2))
+        var recorded = entry("câu thử", at: date)
+        recorded.audioId = "au_recorded"
+        let invalid = Data([0xff, 0x00, 10])
+        var initial = Data((HistoryStore.encode(twin) + "\n").utf8)
+        initial.append(invalid)
+        initial.append(Data((HistoryStore.encode(recorded) + "\n").utf8))
+        try initial.write(to: URL(fileURLWithPath: path))
+        var candidate = entry("câu mới", at: date.addingTimeInterval(30))
+        candidate.model = "model-moi"
+        candidate.textRaw = "câu nhận dạng"
+        candidate.audioMs = 999
+        candidate.totalMs = 55
+        candidate.audioId = "khong-duoc-doi"
+        candidate.degradedReason = "llm_timeout"
+
+        let applied = try store.replace(recorded, with: candidate)
+        #expect(applied)
+        let read = try store.list()
+        let replaced = try #require(read.entries.first)
+        #expect(replaced.id == recorded.id && replaced.at == date && replaced.appBundleId == recorded.appBundleId)
+        #expect(replaced.audioId == "au_recorded" && replaced.audioMs == recorded.audioMs)
+        #expect(replaced.text == "câu mới" && replaced.textRaw == "câu nhận dạng")
+        #expect(replaced.model == "model-moi" && replaced.totalMs == 55 && replaced.degradedReason == "llm_timeout")
+        #expect(read.entries.last == twin && read.corruptLines == 1)
+        let rewritten = try Data(contentsOf: URL(fileURLWithPath: path))
+        #expect(rewritten.starts(with: initial.dropLast(HistoryStore.encode(recorded).utf8.count + 1)))
+        let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber
+        #expect(mode?.intValue == 0o600)
+    }
+
+    @Test func staleComparisonCannotOverwriteAnEditedOrDeletedRow() throws {
+        let path = tempPath()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let store = HistoryStore(path: path, clock: { date })
+        let original = entry("ban đầu", at: date)
+        try store.append(original)
+        let rowReadByUI = try #require(try store.list().entries.first)
+        let edit = entry("đã sửa", at: date)
+        #expect(try store.replace(rowReadByUI, with: edit))
+        #expect(try !store.replace(rowReadByUI, with: entry("bản cũ", at: date)))
+        #expect(try store.list().entries.first?.text == "đã sửa")
+        try store.delete(id: original.id)
+        #expect(try !store.replace(rowReadByUI, with: edit))
+        #expect(try store.list().entries.isEmpty)
+    }
+
     @Test func clearAllEmptiesHistory() throws {
         let store = HistoryStore(path: tempPath())
         try store.append(entry("a"))

@@ -1,5 +1,4 @@
-// Hậu xử lý văn bản STT: từ điển cá nhân, làm sạch, chọn chế độ, LLM (tidy/email), devspeech,
-// hành động (enter), snippets (tuỳ chọn, từ E1b), Command Mode.
+// Hậu xử lý văn bản STT: luật ngữ cảnh, định dạng, LLM và hook cục bộ.
 import { fileURLToPath } from 'node:url';
 import { createDictionary } from './dictionary.js';
 import { loadFillerRules, removeFillers, normalizeText } from './clean.js';
@@ -12,7 +11,14 @@ import { tidyText } from './tidy.js';
 import { translateText } from './translate.js';
 import { runCommand } from './command.js';
 import { suggestCorrections } from './learn.js';
-import { MODES, validateConfig, expandHome } from './config.js';
+import { customModeId, isPostMode, validateConfig, expandHome } from './config.js';
+import { DEFAULT_SETTINGS } from './settings.js';
+import { applyCustomMode, validateCustomModes } from './custommodes.js';
+import { matchSiteRule } from './siterules.js';
+import { matchVoiceCommand, validateVoiceCommands } from './voicecommands.js';
+import { applyNumberFormat } from './itn.js';
+import { createFileTagger } from './filetags.js';
+import { runHook } from './hook.js';
 
 export { loadConfig, DEFAULT_CONFIG } from './config.js';
 export { CommandError } from './command.js';
@@ -34,14 +40,23 @@ function defaultLog(/** @type {object} */ event) {
 
 /**
  * @typedef {{ expand: (text: string) => { text: string, applied: {type:string,from:string,to:string}[], matched: boolean } }} SnippetsPort
- * @typedef {{ get: () => { cloud_llm?: boolean, llm_model?: string|null, llm_timeout_ms?: number, actions_enabled?: boolean } }} SettingsPort
+ * @typedef {{ get: () => Partial<import('./llm.js').LlmSettings & {
+ *   actions_enabled: boolean, app_rules: Record<string,string>, site_rules: Record<string,string>,
+ *   voice_punctuation: boolean, context_symbols: boolean, tone: string, learn_from_edits: boolean,
+ *   translate_target: string, translate_formality: string, number_format: boolean, file_tags: boolean,
+ *   file_tag_roots: readonly string[], hook_enabled: boolean, custom_modes: ReturnType<typeof validateCustomModes>,
+ *   voice_commands: ReturnType<typeof validateVoiceCommands>
+ * }> }} SettingsPort
  */
 
 /**
  * @param {{ dictionaryPath: string, config?: object, fetchImpl?: typeof fetch, now?: () => Date,
  *           seedPath?: string, log?: (event: object) => void,
- *           snippets?: SnippetsPort, settings?: SettingsPort,
- *           corrections?: ReturnType<typeof import('./learn.js').createCorrectionsStore> }} opts
+ *           snippets?: SnippetsPort, settings?: SettingsPort, home?: string,
+ *           corrections?: ReturnType<typeof import('./learn.js').createCorrectionsStore>,
+ *           localLlm?: ReturnType<typeof import('../llm/index.js').createLocalLlm>,
+ *           numberFormatter?: typeof applyNumberFormat, makeFileTagger?: typeof createFileTagger,
+ *           hook?: typeof runHook }} opts
  *   config: kết quả loadConfig() (hoặc object thô, sẽ được kiểm lại). seedPath/log là tuỳ chọn mở rộng.
  *   snippets/settings: tuỳ chọn, cung cấp bởi phần snippets/settings (E1b); vắng mặt ⇒ dùng mặc định
  *   (cloud_llm:true, llm_model từ config.rewrite.model, actions_enabled:true, không snippet).
@@ -59,32 +74,46 @@ export function createPostProcessor({
   snippets,
   settings,
   corrections,
+  localLlm,
+  home,
+  numberFormatter = applyNumberFormat,
+  makeFileTagger = createFileTagger,
+  hook = runHook,
 }) {
   const cfg = validateConfig(config);
   const dict = createDictionary({ path: typeof dictionaryPath === 'string' ? expandHome(dictionaryPath) : dictionaryPath, seedPath, now, log });
   const fillerRules = loadFillerRules();
+  const readSettings = () => settings?.get() ?? {};
+  /** @type {readonly string[]} */
+  let fileTagRoots = DEFAULT_SETTINGS.file_tag_roots;
+  /** @type {boolean} */
+  let fileTagsEnabled = DEFAULT_SETTINGS.file_tags;
+  const tagger = makeFileTagger({ roots: () => fileTagRoots, enabled: () => fileTagsEnabled });
 
   /**
-   * Chế độ `auto` tra `app_rules` (settings, item 4) TRƯỚC luật cứng `cfg.auto.apps`. Luật chọn
-   * chế độ đám mây (tidy/email) chỉ có hiệu lực khi `cloud_llm` bật; tắt thì rơi về `clean` và báo
-   * `degradedReason:"cloud_disabled"` (client hiểu vì sao tidy/email không chạy dù có luật).
-   * @param {string} mode @param {unknown} app @param {ReturnType<typeof currentSettings>} s
-   * @returns {{ mode: string, degradedReason: string|null }}
+   * Chỉ `auto` tra luật: site cụ thể nhất > app_rules > auto.apps.
+   * @param {string} mode @param {unknown} app @param {unknown} site @param {ReturnType<typeof currentSettings>} s
    */
-  function resolveMode(mode, app, s) {
-    if (mode !== 'auto') return { mode, degradedReason: null };
-    const byRule = typeof app === 'string' && Object.hasOwn(s.app_rules, app) ? s.app_rules[app] : null;
-    const byHard = typeof app === 'string' && Object.hasOwn(cfg.auto.apps, app) ? cfg.auto.apps[app] : null;
-    const target = byRule || byHard || 'normal';
-    if ((target === 'tidy' || target === 'email') && !s.cloud_llm) {
-      return { mode: 'clean', degradedReason: 'cloud_disabled' };
+  function resolveMode(mode, app, site, s) {
+    let target = mode;
+    if (mode === 'auto') {
+      const bySite = matchSiteRule(site, s.site_rules);
+      const byApp = typeof app === 'string' && Object.hasOwn(s.app_rules, app) ? s.app_rules[app] : null;
+      const byDefault = typeof app === 'string' && Object.hasOwn(cfg.auto.apps, app) ? cfg.auto.apps[app] : null;
+      target = bySite ?? byApp ?? byDefault ?? 'normal';
     }
-    return { mode: target, degradedReason: null };
+    const id = customModeId(target);
+    const custom = id === null ? null : s.custom_modes.find((entry) => entry.id === id);
+    if (id !== null && !custom) return { mode: 'normal', degradedReason: 'custom_mode_missing', custom: null };
+    if (mode === 'auto' && (target === 'tidy' || target === 'email' || custom) && !s.cloud_llm && s.llm_provider !== 'local') {
+      return { mode: 'clean', degradedReason: 'cloud_disabled', custom: null };
+    }
+    return { mode: target, degradedReason: null, custom };
   }
 
   /** llm.error -> degraded_reason công khai (contract/engine-api.md mục "Thời hạn LLM"). */
   function mapDegradedReason(llmError) {
-    if (llmError === 'cloud_disabled') return 'cloud_disabled';
+    if (['cloud_disabled', 'local_llm_missing', 'local_llm_unsuitable'].includes(llmError)) return llmError;
     if (llmError === 'timeout') return 'llm_timeout';
     if (llmError === 'guard_rejected') return 'guard';
     return 'llm_error';
@@ -92,19 +121,12 @@ export function createPostProcessor({
 
   /** Cài đặt hiệu lực hiện tại; gọi lại mỗi yêu cầu, không cache. */
   function currentSettings() {
-    const s = (typeof settings?.get === 'function' ? settings.get() : null) ?? {};
+    const s = readSettings();
     return {
-      cloud_llm: s.cloud_llm ?? true,
+      ...DEFAULT_SETTINGS,
+      ...s,
       llm_model: s.llm_model ?? cfg.rewrite.model,
       llm_timeout_ms: s.llm_timeout_ms ?? cfg.rewrite.timeout_ms,
-      actions_enabled: s.actions_enabled ?? true,
-      app_rules: s.app_rules ?? {},
-      voice_punctuation: s.voice_punctuation ?? true,
-      context_symbols: s.context_symbols ?? true,
-      tone: s.tone ?? 'neutral',
-      learn_from_edits: s.learn_from_edits ?? true,
-      translate_target: s.translate_target ?? 'en',
-      translate_formality: s.translate_formality ?? 'neutral',
     };
   }
 
@@ -117,99 +139,90 @@ export function createPostProcessor({
 
   return {
     /**
-     * @param {{ textRaw: string, mode?: string, app?: string }} args
+     * @param {{ textRaw: string, mode?: string, app?: string, site?: string }} args
      * @returns {Promise<{ text: string, mode: string, applied: {type:string,from:string,to:string}[],
      *                     rewrite: { used: boolean, error: string|null }, actions: string[],
-     *                     degraded: boolean, degraded_reason: string|null }>}
+     *                     degraded: boolean, degraded_reason: string|null, hook?: {error: string|null} }>}
      *   mode: chế độ thực sự đã áp (auto đã được phân giải).
      *   degraded/degraded_reason (item 7, contract/engine-api.md mục "Thời hạn LLM"): true khi kết
      *   quả là bản dự phòng cục bộ thay cho đám mây đã định (quá giờ/lỗi/guard từ chối, hoặc luật
      *   app_rules chọn đám mây nhưng cloud_llm đang tắt).
      */
-    async process({ textRaw, mode = 'normal', app }) {
+    async process({ textRaw, mode = 'normal', app, site }) {
       if (typeof textRaw !== 'string') throw new PostError('textRaw phải là chuỗi');
-      if (!MODES.includes(mode)) throw new PostError(`chế độ không hợp lệ: ${String(mode).slice(0, 20)}`);
+      if (!isPostMode(mode)) throw new PostError(`chế độ không hợp lệ: ${String(mode).slice(0, 20)}`);
       const s = currentSettings();
-      const resolved = resolveMode(mode, app, s);
-      const effective = resolved.mode;
-      const rewrite = { used: false, error: null };
-      const degradedBase = { degraded: resolved.degradedReason !== null, degraded_reason: resolved.degradedReason };
+      const { mode: effective, custom, degradedReason } = resolveMode(mode, app, site, s);
+      const out = {
+        text: '', mode: effective, applied: [], rewrite: { used: false, error: null }, actions: [],
+        degraded: degradedReason !== null, degraded_reason: degradedReason,
+      };
       const raw = textRaw.normalize('NFC');
-      if (raw.trim() === '') return { text: '', mode: effective, applied: [], rewrite, actions: [], ...degradedBase };
+      if (raw.trim() === '') return out;
 
-      // 1) Snippets: cả câu khớp trigger, hoặc "chèn <trigger>" ⇒ trả nguyên văn, bỏ qua mọi bước sau.
-      if (typeof snippets?.expand === 'function') {
-        const sn = snippets.expand(raw);
-        if (sn?.matched) return { text: sn.text, mode: effective, applied: sn.applied ?? [], rewrite, actions: [], degraded: false, degraded_reason: null };
+      // Snippet là văn bản nguyên văn, không qua định dạng số, LLM hay hook.
+      const sn = snippets?.expand(raw);
+      if (sn?.matched) {
+        return { ...out, text: sn.text, applied: sn.applied ?? [], degraded: degradedReason === 'custom_mode_missing',
+          degraded_reason: degradedReason === 'custom_mode_missing' ? degradedReason : null };
       }
 
-      // 2) Hành động cuối câu ("nhấn/bấm enter").
-      const act = extractEnterAction(raw, { actionsEnabled: s.actions_enabled });
+      const voiceCommand = s.actions_enabled ? matchVoiceCommand(raw, s.voice_commands) : null;
+      const act = voiceCommand
+        ? { text: voiceCommand.text, actions: voiceCommand.action.type === 'key' ? [`key:${voiceCommand.action.combo}`] : [] }
+        : extractEnterAction(raw, { actionsEnabled: s.actions_enabled });
+      out.actions = act.actions;
 
-      // 3) Từ điển.
       const d = dict.apply(act.text);
+      out.text = d.text;
+      out.applied = d.applied;
+      const updateText = (next) => {
+        out.text = next.text;
+        for (const applied of next.applied) out.applied.push(applied);
+      };
 
-      // 3b) Ký hiệu theo ngữ cảnh (A4): MỌI chế độ, chạy TRƯỚC devspeech/dấu câu (cụm dài như "hai
-      // chấm hai gạch chéo" ⇒ "://" phải được bắt trước khi devspeech cắt "hai chấm" ⇒ "https:hai/").
-      // Chỉ có hiệu lực khi `app` thuộc danh sách cho phép (terminal/IDE/chat/AI) và context_symbols
-      // bật. Terminal/IDE ở chế độ auto ⇒ dev, nên dev PHẢI chạy bước này, nếu không tính năng gần
-      // như vô hiệu đúng ở những app nó dành cho.
-      const symbolsEnabled = s.context_symbols !== false;
-      const cs = symbolsEnabled ? applyContextSymbols(d.text, { app }) : { text: d.text, applied: [] };
+      // Tên tệp đọc thành lời chứa “chấm”, “gạch” cần được khớp trước khi biến thành ký hiệu.
+      fileTagRoots = s.file_tag_roots;
+      fileTagsEnabled = s.file_tags;
+      updateText(tagger.apply(out.text, { app }));
+      if (s.number_format) updateText(numberFormatter(out.text));
+      if (s.context_symbols) updateText(applyContextSymbols(out.text, { app }));
 
-      // 4) Dấu câu bằng giọng (item 5): mọi chế độ TRỪ dev, trừ khi bị tắt.
-      const voiceEnabled = effective !== 'dev' && s.voice_punctuation !== false;
-      const vp = voiceEnabled ? applyVoicePunctuation(cs.text) : { text: cs.text, applied: [] };
+      // `tidy` giữ thứ tự devspeech trước dấu câu; `dev` chạy devspeech sau làm sạch.
+      if (effective === 'tidy') updateText(applyDevspeech(out.text));
+      if (effective !== 'dev' && s.voice_punctuation) updateText(applyVoicePunctuation(out.text));
+      if (effective !== 'normal' && effective !== 'email') updateText(cleanRules(out.text));
+      if (effective === 'dev') updateText(applyDevspeech(out.text));
 
-      if (effective === 'normal') {
-        return { text: vp.text, mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied], rewrite, actions: act.actions, degraded: false, degraded_reason: null };
-      }
-
-      if (effective === 'clean') {
-        const c = cleanRules(vp.text);
-        return { text: c.text, mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied, ...c.applied], rewrite, actions: act.actions, ...degradedBase };
-      }
-
-      if (effective === 'dev') {
-        const c = cleanRules(cs.text);
-        const ds = applyDevspeech(c.text);
-        return { text: ds.text, mode: effective, applied: [...d.applied, ...cs.applied, ...c.applied, ...ds.applied], rewrite, actions: act.actions, degraded: false, degraded_reason: null };
-      }
-
-      if (effective === 'tidy') {
-        // Thứ tự an toàn (không đổi hành vi devspeech đã có): devspeech trước (bắt đủ "mở ngoặc
-        // vuông/nhọn/tròn"…), dấu câu bằng giọng sau (bắt phần devspeech không biết: "dấu chấm",
-        // "chấm than", "xuống dòng"…). Biết hạn chế: "dấu hai chấm" trong tidy có thể bị quy tắc
-        // devspeech "hai chấm" bắt một phần trước — xem contract/engine-api.md.
-        const ds = applyDevspeech(cs.text);
-        const vp2 = voiceEnabled ? applyVoicePunctuation(ds.text) : { text: ds.text, applied: [] };
-        const c = cleanRules(vp2.text);
-        const fallbackApplied = [...d.applied, ...cs.applied, ...ds.applied, ...vp2.applied, ...c.applied];
-        const r = await tidyText({ text: c.text, rewrite: cfg.rewrite, settings: s, guard: cfg.tidy.guard, fetchImpl });
+      if (out.text && (custom || effective === 'tidy' || effective === 'email' || effective === 'translate')) {
+        const args = { text: out.text, rewrite: cfg.rewrite, settings: s, localLlm, fetchImpl };
+        const r = custom ? await applyCustomMode({ ...args, prompt: custom.prompt })
+          : effective === 'tidy' ? await tidyText({ ...args, guard: cfg.tidy.guard })
+          : effective === 'email' ? await rewriteEmail(args)
+          : await translateText({ ...args, target: s.translate_target, formality: s.translate_formality });
         if (r.error !== null) {
-          log({ event: 'tidy_failed', code: r.error });
-          return { text: c.text, mode: effective, applied: fallbackApplied, rewrite: { used: false, error: r.error }, actions: act.actions, degraded: true, degraded_reason: mapDegradedReason(r.error) };
+          log({ event: custom ? 'custom_mode_failed' : effective === 'email' ? 'rewrite_failed' : `${effective}_failed`, code: r.error });
+          out.rewrite.error = r.error;
+          out.degraded = true;
+          out.degraded_reason = r.error === 'translate_guard' ? r.error : mapDegradedReason(r.error);
+          if (effective === 'translate') return { ...out, text: '' };
+        } else {
+          out.text = r.text;
+          out.rewrite.used = true;
         }
-        return { text: r.text, mode: effective, applied: fallbackApplied, rewrite: { used: true, error: null }, actions: act.actions, degraded: false, degraded_reason: null };
       }
 
-      if (effective === 'translate') {
-        const c = cleanRules(vp.text);
-        const r = await translateText({ text: c.text, target: s.translate_target, formality: s.translate_formality, rewrite: cfg.rewrite, settings: s, fetchImpl });
-        if (r.error !== null) {
-          log({ event: 'translate_failed', code: r.error });
-          return { text: '', mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied, ...c.applied], rewrite: { used: false, error: r.error }, actions: act.actions, degraded: true, degraded_reason: r.error === 'translate_guard' ? 'translate_guard' : mapDegradedReason(r.error) };
-        }
-        return { text: r.text, mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied, ...c.applied], rewrite: { used: true, error: null }, actions: act.actions, degraded: false, degraded_reason: null };
+      // Văn bản của lệnh được chèn nguyên dạng sau LLM, không bị gửi như lời nói.
+      if (voiceCommand?.action.type === 'text') {
+        const insertion = voiceCommand.action.text;
+        out.text += out.text && !/^\s/u.test(insertion) && !/\s$/u.test(out.text) ? ` ${insertion}` : insertion;
       }
-
-      // email
-      const r = await rewriteEmail({ text: vp.text, rewrite: cfg.rewrite, settings: s, fetchImpl });
-      if (r.error !== null) {
-        log({ event: 'rewrite_failed', code: r.error });
-        return { text: vp.text, mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied], rewrite: { used: false, error: r.error }, actions: act.actions, degraded: true, degraded_reason: mapDegradedReason(r.error) };
+      if (s.hook_enabled && out.text) {
+        const result = await hook({ home, text: out.text, app, site });
+        out.text = result.text;
+        return { ...out, hook: { error: result.error } };
       }
-      return { text: r.text, mode: effective, applied: [...d.applied, ...cs.applied, ...vp.applied], rewrite: { used: true, error: null }, actions: act.actions, degraded: false, degraded_reason: null };
+      return out;
     },
 
     /**
@@ -220,14 +233,14 @@ export function createPostProcessor({
      */
     async command({ instruction, selection = '', context = '' }) {
       const s = currentSettings();
-      return runCommand({ instruction, selection, context, rewrite: cfg.rewrite, settings: s, fetchImpl });
+      return runCommand({ instruction, selection, context, rewrite: cfg.rewrite, settings: s, localLlm, fetchImpl });
     },
 
     /** Dịch lại một câu lịch sử; không có fallback nguyên văn để tránh chèn bản dịch sai. */
     async translate({ text, target, formality }) {
       if (typeof text !== 'string' || text.trim() === '') throw new PostError('text phải là chuỗi không rỗng');
       const s = currentSettings();
-      const r = await translateText({ text: text.normalize('NFC'), target: target ?? s.translate_target, formality: formality ?? s.translate_formality, rewrite: cfg.rewrite, settings: s, fetchImpl });
+      const r = await translateText({ text: text.normalize('NFC'), target: target ?? s.translate_target, formality: formality ?? s.translate_formality, rewrite: cfg.rewrite, settings: s, localLlm, fetchImpl });
       if (r.error !== null) return { text: null, error: r.error };
       return r;
     },

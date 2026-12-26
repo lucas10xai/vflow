@@ -1,7 +1,8 @@
 #!/bin/bash
 # Dựng client/build/VFlow.app (bản release), ký (dùng danh tính ổn định "vflow Local Signing" nếu
 # có trong keychain — xem make-signing-identity.sh — ngược lại ký ad-hoc) và kiểm chữ ký.
-# Dùng: client/scripts/build-app.sh [--clean] [--no-bundle] [--no-model]
+# Dùng: client/scripts/build-app.sh [--clean] [--no-bundle] [--no-model] [--unsigned]
+#   --unsigned    chỉ dựng, chưa ký bundle; dùng trước sign-release.sh khi đóng gói phát hành
 #   --clean       xoá .build trung gian sau khi dựng
 #   --no-bundle   bỏ qua bundle-engine.sh (dựng nhanh khi phát triển; app sẽ cần repo + Node hệ
 #                 thống như trước M4b, không tự đủ)
@@ -19,11 +20,13 @@ MODEL_ID="zipformer-vi-30m"
 BUNDLE_MODEL="${VFLOW_BUNDLE_MODEL:-1}"
 case "$BUNDLE_MODEL" in 0|1) ;; *) echo "LỖI: VFLOW_BUNDLE_MODEL chỉ nhận 0 hoặc 1 (nhận: $BUNDLE_MODEL)" >&2; exit 64 ;; esac
 CLEAN=0
+SIGN=1
 for arg in "$@"; do
   case "$arg" in
     --no-bundle) BUNDLE_ENGINE=0 ;;
     --no-model) BUNDLE_MODEL=0 ;;
     --clean) CLEAN=1 ;;
+    --unsigned) SIGN=0 ;;
     *) echo "LỖI: cờ không rõ: $arg" >&2; exit 64 ;;
   esac
 done
@@ -31,12 +34,10 @@ if [ "$BUNDLE_MODEL" = "0" ]; then
   echo "• --no-model: bản KHÔNG kèm model (phát hành công khai)"
 fi
 cd "$CLIENT_DIR"
-# shellcheck source=./lib-signing.sh
-source "$CLIENT_DIR/scripts/lib-signing.sh"
-
 echo "• swift build -c release (VFlow)…"
 swift build -c release --product VFlow -j "${VFLOW_BUILD_JOBS:-2}"
-BIN="$(swift build -c release --product VFlow --show-bin-path)/VFlow"
+BIN_DIR="$(swift build -c release --product VFlow --show-bin-path)"
+BIN="$BIN_DIR/VFlow"
 [ -x "$BIN" ] || { echo "LỖI: không thấy nhị phân $BIN" >&2; exit 1; }
 
 rm -rf "$APP"
@@ -76,29 +77,43 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>org.aios.vflow.commands</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLSchemes</key><array><string>vflow</string></array>
+    </dict>
+  </array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>vflow dùng micro để ghi giọng nói của anh trong lúc giữ phím ⌥ trái, rồi chuyển thành chữ ngay trên máy này. Âm thanh chỉ nằm trong bộ nhớ, không ghi xuống đĩa và không gửi ra ngoài máy.</string>
+  <string>vflow dùng micro để nhận dạng giọng nói, quay màn hình có lời nói hoặc ghi cuộc họp khi bạn yêu cầu.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>vflow thu âm thanh đang phát trên máy khi bạn chọn ghi cuộc họp hoặc ghi âm thanh khi quay màn hình.</string>
 </dict>
 </plist>
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
-SIGN_STATE="$(vflow_signing_state)"
-SIGN_IDENTITY="$(vflow_signing_codesign_arg "$SIGN_STATE")"
+echo "• trích metadata cho Phím tắt…"
+"$CLIENT_DIR/scripts/extract-app-intents.sh" "$APP" "$BIN_DIR"
 
 if [ "$BUNDLE_ENGINE" = "1" ]; then
-  export VFLOW_BUNDLE_MODEL="$BUNDLE_MODEL"
-  "$CLIENT_DIR/scripts/bundle-engine.sh" "$APP" "$SIGN_IDENTITY"
+  VFLOW_BUNDLE_MODEL="$BUNDLE_MODEL" "$CLIENT_DIR/scripts/bundle-engine.sh" "$APP"
 else
   echo "• --no-bundle: bỏ qua đóng gói engine (app cần repo + Node hệ thống như trước M4b)"
 fi
 
-vflow_signing_report "$SIGN_STATE"
-codesign --force --deep -s "$SIGN_IDENTITY" --identifier org.aios.vflow "$APP"
-codesign --verify --deep --strict "$APP"
-echo "• chữ ký OK"
-echo "• designated requirement:"
-vflow_signing_check_dr "$APP"
+if [ "$SIGN" = "1" ]; then
+  # shellcheck source=client/scripts/lib-signing.sh
+  source "$CLIENT_DIR/scripts/lib-signing.sh"
+  SIGN_STATE="$(vflow_signing_state)"
+  vflow_signing_report "$SIGN_STATE"
+  vflow_sign_app "$APP" "$(vflow_signing_codesign_arg "$SIGN_STATE")"
+  echo "• chữ ký OK; designated requirement:"
+  vflow_signing_check_dr "$APP"
+else
+  echo "• bundle chưa ký: chạy sign-release.sh trước khi phân phối."
+fi
 
 if [ "$CLEAN" = "1" ]; then
   rm -rf "$CLIENT_DIR/.build"

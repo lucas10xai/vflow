@@ -86,7 +86,7 @@ Văn bản STT đã tự có dấu câu sẵn (kiểu Whisper, khác zipformer l
 `tone` (`neutral`|`formal`|`casual`, mặc định `neutral`): chỉ ảnh hưởng PHONG CÁCH của `tidy`/`email` (một dòng hướng dẫn thêm vào prompt) — không đổi guard, không đổi nghĩa/thêm thông tin. `whisper_mode` (mặc định `false`): trước STT, tự khuếch đại âm lượng hoàn toàn trong máy — chuẩn hoá đỉnh về khoảng −3 dBFS, tăng tối đa +24 dB, cổng nhiễu nhẹ (giảm mềm, không cắt hẳn) để im lặng/nhiễu nền không bị khuếch đại thành tiếng nghe được; không ảnh hưởng quyết định im lặng (`silence`).
 
 ## Hành động sau khi dán (`post.actions`)
-Phản hồi `post` có thêm `actions: string[]` (mặc định rỗng). Hiện chỉ có `"enter"`: khi lời nói KẾT THÚC bằng cụm "nhấn enter" hoặc "bấm enter" (đúng ở cuối, bỏ dấu/viết hoa/dấu câu khi so khớp) và `actions_enabled` bật, engine cắt cụm đó khỏi `text` và trả `actions:["enter"]`; client dán rồi gửi phím Return. Không hành động nào khác được tạo từ lời nói.
+Phản hồi `post` có thêm `actions: string[]` (mặc định rỗng). Có `"enter"` và `"key:<combo>"` (lệnh thoại tự đặt, xem "Mở rộng 2026-12-26"). `"enter"`: khi lời nói KẾT THÚC bằng cụm "nhấn enter" hoặc "bấm enter" (đúng ở cuối, bỏ dấu/viết hoa/dấu câu khi so khớp) và `actions_enabled` bật, engine cắt cụm đó khỏi `text` và trả `actions:["enter"]`; client dán rồi gửi phím Return. Không hành động nào khác được tạo từ lời nói.
 
 ## Snippets (đoạn văn mẫu gọi bằng lời)
 `GET /v1/snippets` → `{ "entries": [ { "trigger": "link lịch hẹn", "text": "https://…", "uses": 3, "last_used": "…" } ] }`. `PUT /v1/snippets` thay toàn bộ (kiểm schema: `trigger` 1–60 ký tự, `text` 1–5.000 ký tự có thể nhiều dòng, trigger không trùng sau khi bỏ dấu/hoa thường, tối đa 500 mục). Lưu `~/.vflow/snippets.json` (0600), không nằm trong repo. Mở rộng: khi cả câu nói (bỏ dấu/hoa thường/dấu câu) bằng một trigger, HOẶC có dạng "chèn <trigger>" ở bất kỳ vị trí nào trong câu ⇒ thay bằng `text` nguyên văn (không qua từ điển, làm gọn hay viết lại); `post.applied` có `{type:"snippet", from:"<trigger>", to:"snippet"}` (không ghi nội dung snippet vào log). Không mở rộng ở nơi khác để tránh kích hoạt nhầm.
@@ -225,8 +225,49 @@ Tối đa 50 dòng `recent_errors` gần nhất (chỉ `{at,route,status,code}` 
 ## Ghi chú LLM (endpoint OpenAI-compatible, ví dụ 9Router)
 Luôn gửi `"stream": false`. Máy chủ đã thấy trả luồng SSE (`data: {...}` từng dòng) dù không yêu cầu stream: client LLM của engine phải đọc được CẢ phản hồi JSON thường LẪN SSE (ghép `delta.content`), nếu không đọc được ⇒ `bad_response`. Khoá lấy từ `rewrite.key_file` (mặc định `~/.vflow/rewrite.key`), không bao giờ vào log/phản hồi/lỗi. `llm_model` trong `/v1/settings` ưu tiên hơn `rewrite.model` trong cấu hình.
 
+## Mở rộng 2026-12-26
+
+### Cài đặt thêm (`GET/PUT /v1/settings`)
+| Khoá | Kiểu | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `number_format` | bool | `true` | đổi số đọc thành chữ số ở mọi chế độ, trừ snippet nguyên văn; giữ nguyên số nhập nhằng ("ba tôi", "năm mười hoạ") |
+| `llm_provider` | `remote`\|`local` | `remote` | nơi chạy LLM cho tidy/email/translate/command/custom/tóm tắt họp |
+| `local_llm_model` | string\|null | `null` | null = model trong máy đầu tiên đã tải và hợp với việc cần làm |
+| `custom_modes` | `[{id,name,prompt}]` ≤20 | `[]` | dùng ở `mode`, `app_rules`, `site_rules` dưới dạng `custom:<id>` |
+| `site_rules` | `{host: chế độ}` ≤100 | `{}` | khớp cả tên miền con, host dài nhất thắng |
+| `voice_commands` | `[{phrase,action}]` ≤50 | `[]` | `action`: `{type:"key",combo}` hoặc `{type:"text",text}`; chỉ khớp ở CUỐI câu, cần `actions_enabled` |
+| `file_tags`, `file_tag_roots` | bool, `[đường dẫn]` ≤10 | `true`, `[]` | đọc tên tệp ⇒ `@đường/dẫn`; chỉ trong terminal/IDE/công cụ AI và chỉ khi khớp DUY NHẤT |
+| `hook_enabled` | bool | `false` | chạy `<home>/hooks/transcription`; `POST /v1/import` không bao giờ bật được |
+| `model_idle_minutes` | 0–240 | `15` | nhả model STT sau thời gian rảnh, 0 = giữ |
+
+`mode=auto`: `site_rules` › `app_rules` › `auto.apps`. Thứ tự xử lý: snippet ⇒ lệnh thoại/enter ⇒ từ điển ⇒ thẻ tệp ⇒ số ⇒ ký hiệu ngữ cảnh ⇒ devspeech/dấu câu/làm sạch ⇒ LLM ⇒ chữ của lệnh thoại ⇒ hook.
+
+`degraded_reason` thêm: `custom_mode_missing` (rơi về `normal`), `local_llm_missing`, `local_llm_unsuitable`. `post.actions` thêm dạng `"key:<combo>"` (cmd/ctrl/alt/shift + phím).
+
+**Hook:** tệp phải thuộc người dùng, không ai khác ghi được (cả thư mục cha và ACL); stdin = chữ, stdout = chữ mới, hạn 3 s, tối đa 1 MiB, không shell. Bỏ một xuống dòng cuối do script thêm, trừ khi lời nói vốn kết thúc bằng xuống dòng (để dán vào terminal/chat không tự chạy lệnh). Lỗi ⇒ giữ chữ gốc; phản hồi có `post.hook:{error}` chỉ khi hook bật và đã chạy.
+
+### LLM trong máy
+`GET /v1/llm/local` ⇒ `{models:[{id,title,license,size_bytes,estimated_ram_bytes,installed}],runtime_installed,running_model,pulling_model,pull_progress?}`; `POST /v1/llm/local/pull {"id"}` (đóng kết nối = huỷ tải); `DELETE /v1/llm/local/<id>`. Chạy `llama-server` trên 127.0.0.1, cổng và khoá ngẫu nhiên, tự tắt sau 5 phút rảnh. `llm_provider="local"` chạy được khi `cloud_llm=false` và KHÔNG BAO GIỜ rơi sang máy chủ từ xa. Model bị đánh dấu không hợp với việc đang làm (Qwen2.5 1.5B khi dịch) ⇒ `local_llm_unsuitable`, từ chối trước khi nạp.
+
+### Nhận dạng
+- `/v1/transcribe` thêm query `site=<host>`; `mode` nhận `custom:<id>`.
+- `POST /v1/models/warm?model=&lang=` ⇒ `{ok,load_ms}`.
+- `POST /v1/audio/<id>/transcribe?model=&mode=&lang=` ⇒ như `/v1/transcribe`, không cộng thống kê, không ghi âm thanh mới.
+- `POST /v1/segments?offset_ms=&model=&lang=` (≤ 10 phút) ⇒ `{segments:[{start_ms,end_ms,text}],audio_ms}`.
+- Model có `reason:"runtime_unsupported"` (hiện là `cohere-transcribe-2-nano`): thư viện sherpa-onnx đang cài chưa chạy được; `pull` và nạp đều từ chối trước khi tải.
+
+### Cuộc họp
+Client ghi `mic.wav`/`system.wav` vào `<home>/meetings/<id>/`; chỉ engine ghi `meeting.json`. `id` khớp `^[A-Za-z0-9_-]{1,64}$`.
+- `GET /v1/meetings` ⇒ `{meetings:[{id,title,created_at,duration_ms,status,progress,has_audio,has_summary,error}]}`; `status`: `recorded|processing|done|failed`.
+- `GET|PUT|DELETE /v1/meetings/<id>`; chi tiết thêm `segments,speakers,summary,diarization` (`ok|missing_model|failed|null`). `PUT` nhận `title`, `speakers`.
+- `POST /v1/meetings/<id>/process` ⇒ 202 (409 `busy`/`audio_missing`); `POST …/summary` ⇒ chi tiết đầy đủ, lỗi LLM giữ bản tóm tắt cũ; `DELETE …/audio` xoá riêng âm thanh.
+- `GET /v1/meetings/diarization`, `POST /v1/meetings/diarization/pull`. Thiếu model vẫn chép lời với một nhãn "Người khác".
+
+### MCP và CLI
+`vflow mcp` (stdio): `search_history`, `get_recent_dictations`, `add_dictionary_term`, `list_dictionary`, `list_meetings`, `get_meeting`. Hỗ trợ spec 2026-07-28 (`server/discover`) và handshake cũ từ 2024-11-05. `vflow app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read>` mở `vflow://<lệnh>`; URL chỉ khởi động hành động người dùng nhìn thấy, không nhận chữ để dán và không đổi cài đặt. `vflow transcribe --srt|--vtt`.
+
 ## Bất biến cần test
-1. Âm thanh chỉ được ghi xuống đĩa khi NGƯỜI DÙNG bật `audio_history` (mặc định tắt; không tệp/lệnh import nào bật được), nằm DUY NHẤT trong `$VFLOW_HOME/audio` (thư mục 0700, tệp 0600), có ngân sách MB và hạn ngày, và KHÔNG BAO GIỜ có trong `GET /v1/export` hay `GET /v1/diagnostics`. Mọi đường khác (`/v1/teach`, `/v1/partial`, dictation khi tắt) không ghi âm thanh. Log không chứa văn bản giọng nói hay đường dẫn kho.
+1. Ngoài bản ghi cuộc họp do người dùng bấm bắt đầu (`$VFLOW_HOME/meetings`, 0700/0600, chỉ xoá khi người dùng yêu cầu), âm thanh chỉ được ghi xuống đĩa khi NGƯỜI DÙNG bật `audio_history` (mặc định tắt; không tệp/lệnh import nào bật được), nằm DUY NHẤT trong `$VFLOW_HOME/audio` (thư mục 0700, tệp 0600), có ngân sách MB và hạn ngày, và KHÔNG BAO GIỜ có trong `GET /v1/export` hay `GET /v1/diagnostics`. Mọi đường khác (`/v1/teach`, `/v1/partial`, dictation khi tắt) không ghi âm thanh. Log không chứa văn bản giọng nói hay đường dẫn kho.
 2. Viết lại/làm gọn lỗi ⇒ `text` là văn bản đã qua từ điển và quy tắc (chưa qua LLM), `text_raw` giữ nguyên chữ STT gốc, và `rewrite.error` có giá trị.
 3. Thiếu/sai token ⇒ 401 `unauthorized`; `Host` lạ ⇒ từ chối.
 4. Model thiếu/hỏng ⇒ `model_unavailable` kèm lý do, không rơi về model khác một cách âm thầm.
@@ -234,7 +275,7 @@ Luôn gửi `"stream": false`. Máy chủ đã thấy trả luồng SSE (`data: 
 6. LLM làm gọn không được thêm nội dung: nếu đầu ra có từ/số/thuật ngữ không có trong đầu vào (ngoài dấu câu và dấu đánh số) quá ngưỡng thì bị `guard_rejected`.
 7. `snippet` không bao giờ bị sửa bởi từ điển/làm gọn/viết lại; chỉ mở rộng đúng hai dạng đã nêu.
 8. `actions:["enter"]` chỉ xuất hiện khi cụm đứng ĐÚNG ở cuối lời nói và `actions_enabled` bật.
-9. `cloud_llm=false` ⇒ không có yêu cầu mạng nào tới endpoint LLM (kiểm bằng máy chủ giả đếm yêu cầu).
+9. `cloud_llm=false` ⇒ không có yêu cầu mạng nào tới endpoint LLM từ xa (LLM trong máy qua 127.0.0.1 vẫn được phép khi `llm_provider="local"`) (kiểm bằng máy chủ giả đếm yêu cầu).
 10. Với cấu hình mặc định, `mode=auto` KHÔNG BAO GIỜ gọi LLM (kiểm bằng máy chủ giả đếm 0 yêu cầu qua mọi `app` trong `auto.apps` mặc định). Chỉ chọn thủ công `tidy`/`email` hoặc tự sửa `app_rules`/`auto.apps` mới gửi chữ ra LLM; nếu `cloud_llm` đang tắt thì dù `app_rules`/`auto.apps` trỏ `tidy`/`email`, `auto` vẫn KHÔNG gọi LLM (rơi về `clean`).
 11. Thống kê (`stats.json`) CHỈ là bộ đếm (words/audio_ms/count theo ngày/app) — không bao giờ chứa văn bản dictation hay âm thanh; tắt `stats_enabled` không xoá dữ liệu đã có; xoá/tắt `history_enabled` (client) không ảnh hưởng tới thống kê đã ghi.
 12. `GET /v1/export` không bao giờ chứa token/khoá 9Router (`rewrite.key`); `POST /v1/import` cũng không bao giờ ÁP DỤNG token/khoá dù gói chứa chúng (tự lọc, báo `ignored`), và từ chối CẢ GÓI nếu bất kỳ phần nào sai (không nhập nửa vời — kiểm bằng cách cố ý làm hỏng một phần, phần còn lại hợp lệ, rồi xác nhận không có gì bị thay đổi).

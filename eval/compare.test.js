@@ -157,6 +157,38 @@ test('runCompare: clip lỗi giữa chừng được ghi lỗi và các clip sau
   assert.match(md, /^> \*\*⚠ KHÔNG ĐẠI DIỆN\*\* — bộ mẫu chỉ có 3 câu/);
 });
 
+test('đo tiếng Anh theo từ tham chiếu, phân biệt câu pha và câu thuần Anh; không chấm clip lỗi', async () => {
+  const pairs = [
+    { name: '1', wav: 'w1', ref: 'chạy test rồi chạy test và deploy', english: ['test', 'deploy'] },
+    { name: '2', wav: 'w2', ref: 'Test the service', english: true },
+    { name: '3', wav: 'w3', ref: 'missing words', english: true },
+  ];
+  const languages = [];
+  const runs = await runCompare({
+    pairs, models: ['m'], warmup: false,
+    stt: {
+      ensure: async (_, { language }) => { assert.equal(language, 'vi'); },
+      async transcribe(_, { sampleRate, language }) {
+        languages.push(language);
+        const text = { 8000: 'chạy test rồi chạy tết và DEPLOY', 16000: 'Test a service' }[sampleRate];
+        if (!text) throw new Error('Không đọc được clip tiếng Anh này.');
+        return { text, audio_ms: 1000, stt_ms: 50 };
+      },
+    },
+    readWave: async (wav) => ({ samples: new Float32Array(1), sampleRate: 8000 * Number(wav.slice(1)) }),
+    languageFor: (_, clip) => clip.english === true ? 'en' : 'vi',
+  });
+  const report = buildReport({ set: 's', meta: { synthetic: true }, count: 3, missing_ref: [], mode: 'raw', dictionary: 'không', terms: null, runs });
+  assert.deepEqual(languages, ['vi', 'en', 'en']);
+  assert.deepEqual(report.models.m.english_words, {
+    all: { expected: 6, hit: 4, rate: 4 / 6 },
+    pure: { expected: 3, hit: 2, rate: 2 / 3 },
+    mixed: { expected: 3, hit: 2, rate: 2 / 3 },
+  });
+  assert.equal(report.models.m.post, null, 'không có post thì không được tính lỗi từ của văn bản post');
+  assert.match(compareMarkdown(report), /Từ tiếng Anh đúng \(thô, tất cả\) \| 4\/6/);
+});
+
 test('compare CLI: model từ xa thiếu token ⇒ báo cáo ghi lỗi từng clip (không phải 0), mã 1; sai cú pháp ⇒ mã 2', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vflow-cmp-test-'));
   try {

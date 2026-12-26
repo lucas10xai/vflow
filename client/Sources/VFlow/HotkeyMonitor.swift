@@ -8,6 +8,7 @@ final class HotkeyMonitor {
     var onInput: ((KeyInput) -> Void)?
     /// Hệ thống tắt tap (quá thời gian/đầu vào người dùng) — app phải reset máy trạng thái.
     var onTapDisabled: (() -> Void)?
+    var onStandaloneChord: (() -> Void)?
     /// Tổ hợp "Chèn lại câu vừa rồi" (mặc định ⌥⌘V) khớp trên một `keyDown` ⇒ gọi, độc lập hoàn
     /// toàn với máy trạng thái "giữ để nói" (xem `HotkeyChord`).
     var onReinsertChord: (() -> Void)?
@@ -15,6 +16,9 @@ final class HotkeyMonitor {
     var onScreenshotChord: (() -> Void)?
     /// Tổ hợp "Chụp lại vùng vừa chụp" (mặc định ⌃⌘R).
     var onScreenshotRepeatChord: (() -> Void)?
+    var onTalkDrawChord: (() -> Void)?
+    var onScreenRecordChord: (() -> Void)?
+    var onReadAloudChord: (() -> Void)?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     /// Đổi cài đặt giữa lúc đang ghi KHÔNG được làm hỏng cử chỉ đang chạy — chỉ áp dụng ngay khi máy
@@ -25,6 +29,10 @@ final class HotkeyMonitor {
     /// `nil` = phím tắt chụp màn hình đang TẮT (Cài đặt › Phím tắt).
     var screenshotChord: HotkeyChord?
     var screenshotRepeatChord: HotkeyChord?
+    var talkDrawChord: HotkeyChord?
+    var screenRecordChord: HotkeyChord?
+    var readAloudChord: HotkeyChord?
+    var quickTranslateEnabled: () -> Bool = { true }
 
     var keyConfig: HotkeyKeyConfig {
         get { keyConfigState.desired }
@@ -56,7 +64,7 @@ final class HotkeyMonitor {
         source = nil
     }
 
-    fileprivate func handle(type: CGEventType, keyCode: Int64, flags: UInt64) {
+    fileprivate func handle(type: CGEventType, keyCode: Int64, flags: UInt64, isRepeat: Bool) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
             onTapDisabled?()
@@ -64,14 +72,19 @@ final class HotkeyMonitor {
         }
         // Cơ hội áp dụng cấu hình phím mới (chỉ khi đang rảnh — xem `ActiveHotkeyConfig`).
         keyConfigState.refresh(isIdle: isIdle())
-        if type == .keyDown, reinsertChord.matches(keyCode: keyCode, flags: flags) {
-            onReinsertChord?()
-        }
-        if type == .keyDown, let chord = screenshotChord, chord.matches(keyCode: keyCode, flags: flags) {
-            onScreenshotChord?()
-        }
-        if type == .keyDown, let chord = screenshotRepeatChord, chord.matches(keyCode: keyCode, flags: flags) {
-            onScreenshotRepeatChord?()
+        if type == .keyDown, !isRepeat {
+            let action: (() -> Void)?
+            if reinsertChord.matches(keyCode: keyCode, flags: flags) { action = onReinsertChord }
+            else if screenshotChord?.matches(keyCode: keyCode, flags: flags) == true { action = onScreenshotChord }
+            else if screenshotRepeatChord?.matches(keyCode: keyCode, flags: flags) == true { action = onScreenshotRepeatChord }
+            else if talkDrawChord?.matches(keyCode: keyCode, flags: flags) == true { action = onTalkDrawChord }
+            else if screenRecordChord?.matches(keyCode: keyCode, flags: flags) == true { action = onScreenRecordChord }
+            else if readAloudChord?.matches(keyCode: keyCode, flags: flags) == true { action = onReadAloudChord }
+            else { action = nil }
+            if let action {
+                onStandaloneChord?()
+                action()
+            }
         }
         let kind: KeyClassifier.EventKind
         switch type {
@@ -81,7 +94,8 @@ final class HotkeyMonitor {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown: kind = .mouseDown
         default: kind = .other
         }
-        let input = KeyClassifier.classify(kind: kind, keyCode: keyCode, flags: flags, config: keyConfigState.active)
+        let input = KeyClassifier.classify(kind: kind, keyCode: keyCode, flags: flags, config: keyConfigState.active,
+                                           quickTranslateEnabled: quickTranslateEnabled())
         if input != .ignored { onInput?(input) }
     }
 
@@ -93,12 +107,13 @@ final class HotkeyMonitor {
 
 private func hotkeyTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                                refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
-    if let refcon {
+    if let refcon, event.getIntegerValueField(.eventSourceUserData) != PostedKeystroke.marker {
         let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
         // Nguồn tap gắn vào run loop chính ⇒ callback chạy trên luồng chính.
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let flags = event.flags.rawValue
-        MainActor.assumeIsolated { monitor.handle(type: type, keyCode: keyCode, flags: flags) }
+        let repeats = type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        MainActor.assumeIsolated { monitor.handle(type: type, keyCode: keyCode, flags: flags, isRepeat: repeats) }
     }
     return Unmanaged.passUnretained(event)
 }

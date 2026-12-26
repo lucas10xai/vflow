@@ -10,15 +10,12 @@ import Testing
     // MARK: (b) cloud_llm tắt ⇒ Dịch vô hiệu hoá kèm lý do, không im lặng
 
     @Test func translateDisabledWithReasonWhenCloudOff() {
-        let reason = ModeAvailability.disabledReason(.translate, cloudLlm: false)
-        #expect(reason != nil, "Dịch phải bị vô hiệu hoá kèm lý do khi cloud_llm tắt")
-        #expect(reason?.isEmpty == false, "lý do không được rỗng (không vô hiệu hoá im lặng)")
-        #expect(ModeAvailability.isDisabled(.translate, cloudLlm: false))
+        let reason = ModeAvailability.disabledReason(.translate, provider: .remote, cloudLlm: false, localModelInstalled: true)
+        #expect(reason?.isEmpty == false, "Dịch từ xa phải bị vô hiệu hoá kèm lý do dù đã tải model trong máy")
     }
 
     @Test func translateEnabledWhenCloudOn() {
-        #expect(ModeAvailability.disabledReason(.translate, cloudLlm: true) == nil)
-        #expect(!ModeAvailability.isDisabled(.translate, cloudLlm: true))
+        #expect(ModeAvailability.disabledReason(.translate, provider: .remote, cloudLlm: true, localModelInstalled: nil) == nil)
     }
 
     /// Bất biến: CHỈ Dịch bị cloud_llm chặn ở UI (tidy/email vẫn chọn được, chỉ rơi về bản cục bộ —
@@ -26,8 +23,15 @@ import Testing
     /// test này đỏ.
     @Test func onlyTranslateIsGatedByCloudLlmAmongAllModes() {
         for m in DictationMode.allCases where m != .translate {
-            #expect(!ModeAvailability.isDisabled(m, cloudLlm: false), "\(m) không được bị cloud_llm chặn ở UI")
+            #expect(ModeAvailability.disabledReason(m, provider: .remote, cloudLlm: false, localModelInstalled: nil) == nil)
         }
+    }
+
+    @Test func localLlmRequiresDownloadedModelRegardlessOfCloudPermission() {
+        #expect(ModeAvailability.disabledReason(.translate, provider: .local, cloudLlm: false, localModelInstalled: true) == nil)
+        #expect(ModeAvailability.disabledReason(.translate, provider: .local, cloudLlm: true, localModelInstalled: false)?.contains("Chưa tải") == true)
+        #expect(ModeAvailability.disabledReason(.translate, provider: .local, cloudLlm: true, localModelInstalled: nil)?.contains("Chưa xác định") == true)
+        #expect(ModeAvailability.disabledReason(.normal, provider: .local, cloudLlm: true, localModelInstalled: false) == nil)
     }
 
     // MARK: (c) giải mã languages/auto_detect ở /healthz — thiếu/null/rỗng/lạ ⇒ không crash, suy ra đúng "chỉ tiếng Việt"

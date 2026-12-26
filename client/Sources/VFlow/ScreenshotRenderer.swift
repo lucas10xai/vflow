@@ -28,11 +28,28 @@ enum ScreenshotRenderer {
     // MARK: chú thích
 
     /// `source` + `scale` (pixel/điểm) của MÀN HÌNH gốc — chỉ mosaic cần để lấy lại pixel bên dưới.
-    static func draw(_ annotations: [Annotation], in ctx: CGContext, source: CGImage, scale: CGFloat) {
-        for a in annotations { draw(a, in: ctx, source: source, scale: scale) }
+    static func draw(_ annotations: [Annotation], in ctx: CGContext, source: CGImage, scale: CGFloat,
+                     bounds: CGRect, draft: Annotation? = nil) {
+        func spotlight(_ a: Annotation) -> Bool { if case .spotlight = a.shape { true } else { false } }
+        if let a = draft.flatMap({ spotlight($0) ? $0 : nil }) ?? annotations.last(where: spotlight) {
+            draw(a, in: ctx, source: source, scale: scale, bounds: bounds)
+        }
+        // Che kín luôn vẽ sau mosaic và chữ; không được vẽ lại pixel gốc trên lớp che.
+        func drawMark(_ a: Annotation) {
+            switch a.shape {
+            case .redact, .spotlight: return
+            default: draw(a, in: ctx, source: source, scale: scale, bounds: bounds)
+            }
+        }
+        for a in annotations { drawMark(a) }
+        if let draft { drawMark(draft) }
+        for a in annotations {
+            if case .redact = a.shape { draw(a, in: ctx, source: source, scale: scale) }
+        }
+        if let draft, case .redact = draft.shape { draw(draft, in: ctx, source: source, scale: scale) }
     }
 
-    static func draw(_ a: Annotation, in ctx: CGContext, source: CGImage, scale: CGFloat) {
+    static func draw(_ a: Annotation, in ctx: CGContext, source: CGImage?, scale: CGFloat, bounds: CGRect? = nil) {
         let w = CGFloat(a.width.lineWidth)
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -86,10 +103,24 @@ enum ScreenshotRenderer {
             ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             drawCenteredNumber(number, at: center, radius: radius, color: StepMarker.textColor(on: a.color), in: ctx)
         case .mosaic(let r):
-            drawMosaic(rect: cgRect(r), block: CGFloat(a.width.mosaicBlock), source: source, scale: scale, in: ctx)
+            guard let source else { return }
+            let rect = bounds.map { cgRect(r).intersection($0) } ?? cgRect(r)
+            guard !rect.isNull else { return }
+            drawMosaic(rect: rect, block: CGFloat(a.width.mosaicBlock), source: source, scale: scale, in: ctx)
         case .redact(let r):
-            ctx.setFillColor(CGColor(gray: 0, alpha: 1)) // khối đen ĐẶC, không trong suốt
-            ctx.fill(cgRect(r))
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.setShouldAntialias(false)
+            let pixels = cgRect(r).applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+            ctx.fill(pixels.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)))
+        case .spotlight(let r):
+            guard let bounds else { return }
+            ctx.setFillColor(CGColor(gray: 0, alpha: 0.68))
+            ctx.addRect(bounds)
+            let hole = bounds.intersection(cgRect(r))
+            if !hole.isNull { ctx.addRect(hole) }
+            ctx.fillPath(using: .evenOdd)
+        case .translatedText(let text, let rect):
+            drawTranslatedText(text, in: cgRect(rect), ctx: ctx)
         }
     }
 
@@ -139,6 +170,37 @@ enum ScreenshotRenderer {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    private static let translationDrawing: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+
+    static func translationLayout(_ text: String, in box: CGRect) -> (area: CGRect, attributes: [NSAttributedString.Key: Any])? {
+        let inset = min(2, min(box.width, box.height) * 0.08)
+        let area = box.insetBy(dx: inset, dy: inset)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        let content = text as NSString
+        func attributes(_ size: Double) -> [NSAttributedString.Key: Any] {
+            [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: NSColor.white,
+             .paragraphStyle: paragraph]
+        }
+        guard let size = ScreenshotTextFit.fontSize(maximum: area.height, fits: { size in
+            let measured = content.boundingRect(with: NSSize(width: area.width, height: .greatestFiniteMagnitude),
+                                                options: translationDrawing, attributes: attributes(size))
+            return measured.width <= area.width && measured.height <= area.height
+        }) else { return nil }
+        return (area, attributes(size))
+    }
+
+    private static func drawTranslatedText(_ text: String, in box: CGRect, ctx: CGContext) {
+        guard let layout = translationLayout(text, in: box) else { return }
+        ctx.clip(to: box)
+        ctx.setFillColor(CGColor(gray: 0.08, alpha: 1))
+        ctx.fill(box)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        (text as NSString).draw(with: layout.area, options: translationDrawing, attributes: layout.attributes)
+    }
+
     // MARK: mosaic
 
     /// Ảnh đã "vỡ hạt": thu nhỏ vùng pixel gốc còn `ceil(cạnh / block)` ô rồi phóng lại không nội suy. Trả về ảnh nhỏ
@@ -175,30 +237,76 @@ enum ScreenshotRenderer {
 
     // MARK: xuất ảnh
 
-    /// Ảnh cuối cùng: cắt `selection` (điểm) khỏi ảnh gốc của màn hình rồi vẽ chú thích lên, ở ĐỘ PHÂN GIẢI GỐC
-    /// (Retina giữ nguyên pixel). `nil` nếu vùng rỗng hoặc không tạo được bitmap.
-    static func export(source: CGImage, scale: CGFloat, selection: ShotRect, annotations: [Annotation]) -> CGImage? {
-        guard let crop = ScreenshotPixels.cropRect(selection: selection, scale: Double(scale),
-                                                   imageWidth: source.width, imageHeight: source.height),
-              let base = source.cropping(to: CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height)) else { return nil }
-        let space: CGColorSpace = {
-            if let cs = source.colorSpace, cs.model == .rgb { return cs }
-            return CGColorSpace(name: CGColorSpace.sRGB)!
-        }()
+    static func selectionPixels(source: CGImage, scale: CGFloat, selection: ShotRect) -> CGRect? {
+        ScreenshotPixels.cropRect(selection: selection, scale: Double(scale), imageWidth: source.width, imageHeight: source.height)
+            .map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+    }
+
+    /// Tham số preview chỉ giảm kích thước bản xem thử, không đụng đến bố cục hay pixel ảnh lưu.
+    static func export(source: CGImage, scale: CGFloat, selection: ShotRect, annotations: [Annotation],
+                       backdrop: ScreenshotBackdrop? = nil, previewLimit: CGFloat? = nil) -> CGImage? {
+        guard let crop = selectionPixels(source: source, scale: scale, selection: selection),
+              let base = source.cropping(to: crop) else { return nil }
+        if backdrop == nil, annotations.isEmpty, previewLimit == nil { return base }
+        var layout: ScreenshotFrameLayout?
+        if let backdrop {
+            guard let frame = ScreenshotFrameLayout.make(width: base.width, height: base.height, scale: scale, backdrop: backdrop) else { return nil }
+            layout = frame
+        }
+        let w = CGFloat(layout?.width ?? base.width), h = CGFloat(layout?.height ?? base.height)
+        let factor = previewLimit.map { min(1, $0 / max(w, h)) } ?? 1
+        let outputWidth = max(1, Int(ceil(w * factor))), outputHeight = max(1, Int(ceil(h * factor)))
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = backdrop == nil ? (source.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? srgb) : srgb
         let info = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: 0,
+        guard let ctx = CGContext(data: nil, width: outputWidth, height: outputHeight, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: space, bitmapInfo: info)
-                ?? CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: 0,
-                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info) else { return nil }
-        ctx.draw(base, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height)) // gốc dưới-trái, ảnh đúng chiều
-        // Chuyển sang "điểm màn hình, góc trên-trái": pixel_x = (x − crop.x/scale)·scale; pixel_y_từ_đáy = H − (y − crop.y/scale)·scale.
-        ctx.translateBy(x: 0, y: CGFloat(crop.height))
-        ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: -CGFloat(crop.x) / scale, y: -CGFloat(crop.y) / scale)
-        ctx.clip(to: CGRect(x: CGFloat(crop.x) / scale, y: CGFloat(crop.y) / scale,
-                            width: CGFloat(crop.width) / scale, height: CGFloat(crop.height) / scale))
-        draw(annotations, in: ctx, source: source, scale: scale)
+                ?? CGContext(data: nil, width: outputWidth, height: outputHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                             space: srgb, bitmapInfo: info) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(outputHeight))
+        ctx.scaleBy(x: CGFloat(outputWidth) / w, y: -CGFloat(outputHeight) / h)
+
+        let imageRect = layout.map { cgRect($0.image) } ?? CGRect(origin: .zero, size: crop.size)
+        if let backdrop { drawBackground(backdrop.fill, size: CGSize(width: w, height: h), space: srgb, ctx: ctx) }
+        let shadow = layout?.shadowRadius ?? 0
+        if shadow > 0 {
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadow / 2), blur: shadow, color: CGColor(gray: 0, alpha: 0.55))
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        ctx.saveGState()
+        if let layout, layout.cornerRadius > 0 {
+            ctx.addPath(CGPath(roundedRect: imageRect, cornerWidth: layout.cornerRadius, cornerHeight: layout.cornerRadius, transform: nil))
+            ctx.clip()
+        } else {
+            ctx.clip(to: imageRect)
+        }
+        drawUpright(base, in: imageRect, ctx: ctx)
+        if !annotations.isEmpty {
+            let bounds = crop.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+            ctx.translateBy(x: imageRect.minX - crop.minX, y: imageRect.minY - crop.minY)
+            ctx.scaleBy(x: scale, y: scale)
+            draw(annotations, in: ctx, source: source, scale: scale, bounds: bounds)
+        }
+        ctx.restoreGState()
+        if shadow > 0 { ctx.endTransparencyLayer() }
         return ctx.makeImage()
+    }
+
+    private static func drawBackground(_ fill: ScreenshotBackdrop.Fill, size: CGSize, space: CGColorSpace, ctx: CGContext) {
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
+        let colors: [CGColor] = switch fill {
+        case .dusk: [rgb(0.23, 0.16, 0.54), rgb(0.65, 0.34, 0.68)]
+        case .ocean: [rgb(0.03, 0.32, 0.51), rgb(0.21, 0.78, 0.72)]
+        case .peach: [rgb(0.76, 0.29, 0.32), rgb(0.99, 0.70, 0.49)]
+        case .ink: [rgb(0.10, 0.11, 0.15)]
+        case .paper: [rgb(0.96, 0.94, 0.89)]
+        }
+        if colors.count == 2, let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) {
+            ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+        } else {
+            ctx.setFillColor(colors[0])
+            ctx.fill(CGRect(origin: .zero, size: size))
+        }
     }
 
     static func pngData(_ image: CGImage) -> Data? {

@@ -1,11 +1,12 @@
 import Foundation
 
-/// Sáu mục của cửa sổ chính "vflow" (Cài đặt là CỬA SỔ RIÊNG chuẩn macOS — xem `SettingsWindow.swift`
-/// — không còn nằm trong thanh bên này). `flag` khớp `--open-tab <tongquan|thongke|lichsu|chupmanhinh|tudien|snippet>`;
+/// Các mục của cửa sổ chính “vflow”. `flag` khớp `--open-tab`;
 /// `caidat` vẫn được chấp nhận ở `main.swift` nhưng mở cửa sổ Cài đặt thay vì chọn mục thanh bên
 /// (dùng để chụp ảnh từng mục).
 enum MainTab: String, CaseIterable, Identifiable {
-    case overview, stats, history, screenshot, dictionary, snippets
+    case overview, stats, history, screenshot, dictionary, snippets, files, meetings
+
+    static let openTabUsage = "dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|meetings|caidat\n"
 
     var id: String { rawValue }
 
@@ -17,6 +18,8 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .screenshot: "Chụp màn hình"
         case .dictionary: "Từ điển"
         case .snippets: "Snippets"
+        case .files: "Tệp âm thanh"
+        case .meetings: "Cuộc họp"
         }
     }
 
@@ -28,6 +31,8 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .screenshot: "camera.viewfinder"
         case .dictionary: "book.closed"
         case .snippets: "text.badge.plus"
+        case .files: "waveform"
+        case .meetings: "person.2"
         }
     }
 
@@ -42,12 +47,12 @@ enum MainTab: String, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .overview, .stats, .history: .usage
-        case .screenshot: .tools
+        case .screenshot, .files, .meetings: .tools
         case .dictionary, .snippets: .personalization
         }
     }
 
-    /// Phím tắt chuyển mục (⌘1…⌘6, theo thứ tự `allCases`).
+    /// Giữ nguyên sáu phím tắt cũ, thêm ⌘7 và ⌘8.
     var keyboardShortcutDigit: Character {
         switch self {
         case .overview: "1"
@@ -56,6 +61,8 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .screenshot: "4"
         case .dictionary: "5"
         case .snippets: "6"
+        case .files: "7"
+        case .meetings: "8"
         }
     }
 
@@ -67,6 +74,8 @@ enum MainTab: String, CaseIterable, Identifiable {
         case "chupmanhinh": self = .screenshot
         case "tudien": self = .dictionary
         case "snippet": self = .snippets
+        case "files", "tepamthanh": self = .files
+        case "meetings", "cuochop": self = .meetings
         default: return nil
         }
     }

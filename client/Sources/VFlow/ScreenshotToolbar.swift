@@ -12,6 +12,14 @@ struct ScreenshotToolbar: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
+            if let label = model.busyLabel {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                }
+                .padding(8)
+                .background(card)
+            }
             toolsRow
             actionsRow
             if let tool = model.tool, tool.usesColor || tool.usesWidth { optionsRow(tool) }
@@ -28,6 +36,13 @@ struct ScreenshotToolbar: View {
                 iconButton(t.symbol, help: t.title, selected: model.tool == t) { model.toggle(t) }
             }
             separator
+            if model.editingImage {
+                iconButton("list.bullet.rectangle", help: "Sửa chữ hoặc xoá từng chú thích đã có", enabled: !model.annotations.isEmpty) {
+                    model.onBeforeExport?()
+                    model.showsBackdrop = false
+                    model.card = ScreenshotResultCard(title: "Chú thích trên ảnh", text: "", note: nil, extra: .annotations)
+                }
+            }
             iconButton("arrow.uturn.backward", help: "Hoàn tác (⌘Z)", enabled: model.canUndo) { model.undo() }
             iconButton("arrow.uturn.forward", help: "Làm lại (⇧⌘Z)", enabled: model.canRedo) { model.redo() }
         }
@@ -39,21 +54,22 @@ struct ScreenshotToolbar: View {
 
     private var actionsRow: some View {
         HStack(spacing: 2) {
-            if let label = model.busyLabel {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
-                }
-                .padding(.horizontal, 8)
-                separator
-            }
             iconButton("text.viewfinder", help: "Sao chép chữ trong ảnh (đọc chữ trên máy, không gửi đi đâu)", enabled: !model.isBusy) { model.onOCR?() }
+            iconButton("qrcode.viewfinder", help: "Đọc QR / mã vạch trên máy", enabled: !model.isBusy) { model.onCodes?() }
+            iconButton("tablecells", help: "Đọc bảng trên máy để sao chép TSV hoặc Markdown", enabled: !model.isBusy) { model.onTable?() }
             iconButton("shield.lefthalf.filled", help: "Gợi ý che: tự tìm email, số điện thoại, số tài khoản/thẻ, mật khẩu rồi che kín", enabled: !model.isBusy) { model.onSuggestMask?() }
-            iconButton("translate", help: model.translateHint ?? "Dịch chữ trong ảnh (gửi chữ — không phải ảnh — qua máy chủ dịch của bạn)",
+            iconButton("translate", help: model.translateHint ?? "Dịch đè lên ảnh (chỉ xử lý chữ chưa che, không gửi ảnh)",
                        enabled: !model.isBusy && model.translateHint == nil) { model.onTranslate?() }
+            iconButton("rectangle.on.rectangle.angled", help: "Nền đẹp: màu, lề, bo góc, bóng và tỉ lệ", selected: model.backdrop != nil || model.showsBackdrop) {
+                model.onBeforeExport?()
+                model.dismissCard()
+                model.showsBackdrop.toggle()
+            }
             separator
             iconButton("pin", help: "Ghim ảnh lên màn hình (nhấp đúp ảnh ghim để đóng)", enabled: !model.isBusy) { model.onPin?() }
-            iconButton("arrow.up.and.down.square", help: "Chụp cuộn: tự cuộn vùng chọn rồi ghép thành một ảnh dài", enabled: !model.isBusy) { model.onScrollCapture?() }
+            if !model.editingImage {
+                iconButton("arrow.up.and.down.square", help: "Chụp cuộn: tự cuộn vùng chọn rồi ghép thành một ảnh dài", enabled: !model.isBusy) { model.onScrollCapture?() }
+            }
             dragHandle
             separator
             iconButton("xmark", help: "Huỷ (Esc)") { model.cancel() }
@@ -173,7 +189,7 @@ struct ScreenshotToolbar: View {
     }
 }
 
-/// Thẻ kết quả (chữ nhận dạng / bản dịch) hiện giữa vùng chọn. Chữ chọn được; có Sao chép và Đóng.
+/// Thẻ kết quả hiện giữa vùng chọn. Không tự mở liên kết hoặc sao chép kết quả QR/bảng.
 struct ScreenshotResultCardView: View {
     @ObservedObject var model: ScreenshotModel
     let card: ScreenshotResultCard
@@ -191,30 +207,46 @@ struct ScreenshotResultCardView: View {
                 .help("Đóng")
                 .accessibilityLabel("Đóng")
             }
-            ScrollView {
-                Text(card.text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 190)
-            HStack {
-                if let note = card.note {
-                    Text(note).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            if case .codes(let payloads) = card.extra {
+                if !payloads.isEmpty {
+                    resultScroll {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(payloads, id: \.self) { payload in
+                                let link = ScreenshotCodeLink.webURL(for: payload)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(verbatim: link?.absoluteString ?? payload)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    HStack {
+                                        Button("Sao chép") { copy(payload) }
+                                        if let link {
+                                            Button("Mở địa chỉ trên") {
+                                                if !NSWorkspace.shared.open(link) { model.showToast("Không mở được địa chỉ") }
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
                 }
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(card.text, forType: .string)
-                    model.showToast("Đã sao chép")
-                } label: {
-                    Label("Sao chép", systemImage: "doc.on.doc").font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 10).frame(height: 26)
-                        .foregroundStyle(.white)
-                        .background(Capsule().fill(Color.accentColor))
+                note
+            } else if case .annotations = card.extra {
+                ScreenshotAnnotationList(model: model)
+            } else {
+                resultScroll {
+                    Text(verbatim: card.text)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                ViewThatFits(in: .horizontal) {
+                    HStack { note; Spacer(); copyButtons }
+                    VStack(alignment: .leading, spacing: 6) { note; copyButtons }
+                }
             }
         }
         .padding(14)
@@ -225,5 +257,28 @@ struct ScreenshotResultCardView: View {
         )
         .environment(\.colorScheme, .dark)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func resultScroll<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if OffscreenRender.enabled { content() } else { ScrollView(content: content).frame(maxHeight: 220) }
+    }
+
+    @ViewBuilder private var note: some View {
+        if let note = card.note { Text(note).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)) }
+    }
+
+    @ViewBuilder private var copyButtons: some View {
+        if case .table(let table) = card.extra {
+            Button("Sao chép TSV") { copy(table.tsv) }
+            Button("Sao chép Markdown") { copy(table.markdown) }
+        } else {
+            Button("Sao chép chữ") { copy(card.text) }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        let copied = NSPasteboard.general.setString(text, forType: .string)
+        model.showToast(copied ? "Đã sao chép" : "Không sao chép được chữ")
     }
 }

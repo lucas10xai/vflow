@@ -293,6 +293,8 @@ Màn hình riêng (`ModelManagementWindow.swift`, `openModelManagement()`) liệ
 | Thư | **đám mây (máy chủ của bạn)** | STT + từ điển + viết lại thành thư chuyên nghiệp qua máy chủ LLM đã cấu hình (mặc định 9Router) |
 | **Dịch** (V4) | **đám mây (máy chủ của bạn)** | STT trong máy rồi gửi CHỮ (không âm thanh) ra LLM để dịch sang ngôn ngữ đích đã chọn, theo mức trang trọng riêng (`translate_formality`); `cloud_llm` tắt ⇒ VÔ HIỆU HOÁ hẳn (không chọn được), không có bản cục bộ thay thế |
 
+"Đám mây" ở bảng trên là khi `llm_provider="remote"` (mặc định). Chọn LLM trong máy ở Cài đặt › Nâng cao thì chữ không rời máy và vẫn chạy khi `cloud_llm` tắt. Ngoài 7 chế độ này còn có chế độ tự tạo (`custom:<id>`), chọn được theo app và theo website.
+
 Lỗi/quá giờ/tắt đám mây ở Gọn/Thư ⇒ vẫn dán bản đã qua từ điển (+ `clean` bằng quy tắc ở Gọn), báo lỗi rõ kèm mã (`guard_rejected`, `cloud_disabled`…) — không bao giờ báo thành công giả. Ở Dịch, lỗi/quá giờ/guard (`degraded_reason: "llm_timeout"|"llm_error"|"translate_guard"`) ⇒ KHÔNG chèn gì cả (không có "bản cục bộ" cho một yêu cầu dịch) — báo lỗi rõ rồi dừng, người dùng tự quyết định thử lại.
 
 ## Thanh trạng thái nổi và menu

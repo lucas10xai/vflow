@@ -4,9 +4,24 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const MODES = ['normal', 'clean', 'email', 'tidy', 'translate', 'dev', 'auto'];
+export const CUSTOM_MODE_ID_RE = /^[a-z0-9-]{1,40}$/;
 
-/** Chế độ hợp lệ cho auto.apps (không bao gồm "auto" — tránh đệ quy). */
-const AUTO_TARGET_MODES = ['normal', 'clean', 'email', 'tidy', 'dev'];
+/** @param {unknown} mode @returns {string|null} */
+export function customModeId(mode) {
+  if (typeof mode !== 'string' || !mode.startsWith('custom:')) return null;
+  const id = mode.slice(7);
+  return CUSTOM_MODE_ID_RE.test(id) ? id : null;
+}
+
+/** @param {unknown} mode */
+export function isPostMode(mode) {
+  return (typeof mode === 'string' && MODES.includes(mode)) || customModeId(mode) !== null;
+}
+
+/** Không tự dịch ngoài ý muốn, không chọn `auto` đệ quy. @param {unknown} mode */
+export function isRuleMode(mode) {
+  return mode !== 'auto' && mode !== 'translate' && isPostMode(mode);
+}
 
 /** Mặc định. Bảng auto.apps: bundle id -> chế độ; không có trong bảng thì là normal. */
 export const DEFAULT_CONFIG = Object.freeze({
@@ -140,9 +155,7 @@ export function validateConfig(input) {
   }
   const apps = { ...d.auto.apps, ...(autoIn.apps ?? {}) };
   for (const [id, mode] of Object.entries(apps)) {
-    if (!AUTO_TARGET_MODES.includes(mode)) {
-      throw new ConfigError(`auto.apps["${id}"] phải là ${AUTO_TARGET_MODES.join(', ')}`);
-    }
+    if (!isRuleMode(mode)) throw new ConfigError(`auto.apps["${id}"]: chế độ không hợp lệ`);
   }
 
   const tidyIn = c.tidy ?? {};

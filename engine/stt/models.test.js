@@ -135,3 +135,18 @@ test('registry: whisper tiny có checksum thật (vflow tự tải và băm)', a
   assert.match(whisper.source.file.sha256, /^[0-9a-f]{64}$/, 'phải là sha256 thật, không phải ngụy tạo');
   assert.match(whisper.source.file.sha256Source, /vflow-pinned/);
 });
+
+test('addon ổn định chưa hỗ trợ Cohere Nano: danh mục và healthz nói rõ, không tải và không chạm addon', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const id = 'cohere-transcribe-2-nano';
+  const noAddon = () => assert.fail('Không được nạp addon thiếu hỗ trợ Nano');
+  const fetchImpl = async () => assert.fail('Không được tải model trước khi kiểm runtime');
+  const manager = createStt({ home, sherpa: noAddon });
+  const expected = { code: 'model_unavailable', reason: 'runtime_unsupported', message: /2\.0\.5/ };
+  assert.equal((await listModels(home)).find((m) => m.id === id).reason, expected.reason);
+  assert.equal((await manager.status()).find((m) => m.id === id).reason, expected.reason);
+  await assert.rejects(pullModel(home, id, { fetchImpl }), expected);
+  await assert.rejects(manager.warm(id, { language: 'auto' }), expected);
+  assert.deepEqual(fs.readdirSync(home), []);
+});

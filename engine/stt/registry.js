@@ -10,11 +10,11 @@ import path from 'node:path';
  *   sha256: string|null, sha256Source: string|null, size?: number,
  * }} SourceFile
  * @typedef {{
- *   id: string, kind: 'local', engine: 'offline-transducer'|'online-transducer'|'whisper',
+ *   id: string, kind: 'local', engine: 'offline-transducer'|'online-transducer'|'whisper'|'cohere-transcribe'|'qwen3-asr',
  *   title: string, license: string, homepage: string,
  *   source: { type: 'archive', file: SourceFile, root: string } | { type: 'files', files: SourceFile[] },
- *   files: Record<string, RegExp>, languages?: string[], autoDetect?: boolean,
- *   keepDirs?: string[],
+ *   files: Record<string, RegExp|string>, languages?: string[], autoDetect?: boolean,
+ *   keepDirs?: string[], minRuntime?: string,
  * }} LocalModelSpec
  * @typedef {{ id: string, kind: 'remote', title: string, configKey: string, defaultUrl: string }} RemoteModelSpec
  */
@@ -22,6 +22,59 @@ import path from 'node:path';
 const SHERPA_RELEASE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
 const HF_STREAMING_REV = 'c122fdc21cea4894fd775e9d3fe66ebbc787e26b';
 const HF_STREAMING = `https://huggingface.co/hynt/Zipformer-30M-RNNT-Streaming-6000h/resolve/${HF_STREAMING_REV}`;
+const VIETNOTE_REPO = 'https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming';
+const VIETNOTE_REV = '250d1d7194f0f19daf9897ee9229a6f0d83f4bad';
+const COHERE_NANO = 'sherpa-onnx-cohere-transcribe-2.0-nano-int8';
+const QWEN3_ASR = 'sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25';
+
+// Qwen3 dùng tên ngôn ngữ (ví dụ "Vietnamese") trong prompt, không dùng mã ISO.
+export const QWEN3_LANGUAGES = {
+  vi: 'Vietnamese', en: 'English', zh: 'Chinese', yue: 'Cantonese', ar: 'Arabic',
+  de: 'German', fr: 'French', es: 'Spanish', pt: 'Portuguese', id: 'Indonesian',
+  it: 'Italian', ko: 'Korean', ru: 'Russian', th: 'Thai', ja: 'Japanese', tr: 'Turkish',
+  hi: 'Hindi', ms: 'Malay', nl: 'Dutch', sv: 'Swedish', da: 'Danish', fi: 'Finnish',
+  pl: 'Polish', cs: 'Czech', fil: 'Filipino', fa: 'Persian', el: 'Greek',
+  hu: 'Hungarian', mk: 'Macedonian', ro: 'Romanian',
+};
+
+/**
+ * Dùng đúng bản int8 từng kênh do tác giả xuất. Giữ LICENSE và NOTICE cùng trọng số.
+ * @param {boolean} streaming
+ * @returns {LocalModelSpec}
+ */
+function vietNote(streaming) {
+  const folder = streaming ? 'streaming' : 'offline';
+  const base = `${VIETNOTE_REPO}/resolve/${VIETNOTE_REV}`;
+  const onnx = (name, size, sha256) => ({
+    name, size, sha256, url: `${base}/${folder}/int8/${name}`, sha256Source: 'huggingface-lfs-oid',
+  });
+  // Ba tệp Git thường không có LFS oid; vflow tự băm byte của revision trên.
+  const gitFile = (name, size, sha256) => ({
+    name, size, sha256, url: `${base}/${name}`, sha256Source: 'vflow-pinned (tệp Git không có LFS oid)',
+  });
+  return {
+    id: streaming ? 'vietnote-78m-streaming' : 'vietnote-78m',
+    kind: 'local', engine: streaming ? 'online-transducer' : 'offline-transducer',
+    title: `VietNote Zipformer 78M (int8, ${folder})`,
+    license: 'CC BY-NC-SA 4.0 — không được sử dụng thương mại (trọng số VietNote ASR)',
+    homepage: VIETNOTE_REPO,
+    languages: ['vi', 'en'],
+    source: {
+      type: 'files',
+      files: [
+        streaming
+          ? onnx('encoder.int8.onnx', 71186627, '7fdfba7c964ee4d0c2acbe9bc83c0aafdcb7632ad7df41f51f0810b21b26c746')
+          : onnx('encoder.int8.onnx', 76639756, 'bc440fb01c57a5ed74c8aab81bcdc6eb85b328c8a3eb275c231c7d103e809101'),
+        onnx('decoder.int8.onnx', 12869829, '0fd78fc6dc39f1df63431e25c4f0ac2bdedce816e6ea5de6009f369be399221a'),
+        onnx('joiner.int8.onnx', 3202453, '5ab3c31a61a5d12f2820f2b966a25cc90a1189e150992beaed2b89a09c7b99c5'),
+        gitFile('tokens.txt', 77730, 'ddcb57e85bea2adaf7ffddaf3398ac3046eff16a44ca5b5f3d291f1558638e80'),
+        gitFile('LICENSE', 21606, '2a332d5ceab0ce5ebb2016f85977e1f167b1e3e569e342088be426a1aaf490e4'),
+        gitFile('NOTICE', 1018, '7d525748341c101e390e0c3c8772d5eb93996c1ca59e53e3bbcc4b2385f2ca14'),
+      ],
+    },
+    files: { encoder: 'encoder.int8.onnx', decoder: 'decoder.int8.onnx', joiner: 'joiner.int8.onnx', tokens: 'tokens.txt' },
+  };
+}
 
 /** @type {LocalModelSpec[]} */
 export const LOCAL_MODELS = [
@@ -91,6 +144,38 @@ export const LOCAL_MODELS = [
       ],
     },
     files: { encoder: /^encoder.*\.onnx$/, decoder: /^decoder.*\.onnx$/, joiner: /^joiner.*\.onnx$/, tokens: /^tokens\.txt$/ },
+  },
+  vietNote(false),
+  vietNote(true),
+  {
+    id: 'cohere-transcribe-2-nano', kind: 'local', engine: 'cohere-transcribe',
+    title: 'Cohere Transcribe 2 Nano (int8, tải 492 MiB)', license: 'Apache-2.0 (Cohere Labs)',
+    homepage: 'https://k2-fsa.github.io/sherpa/onnx/cohere_transcribe/index.html',
+    languages: ['en', 'fr', 'de', 'it', 'es', 'pt', 'el', 'nl', 'pl', 'zh', 'ja', 'ko', 'vi', 'ar'], autoDetect: true,
+    // 6c0b71b (hỗ trợ Nano) được ghép sau tag 2.0.4; 2.0.5 là giả định cho bản ổn định kế tiếp.
+    minRuntime: '2.0.5',
+    source: { type: 'archive', root: COHERE_NANO, file: {
+      name: `${COHERE_NANO}.tar.bz2`, url: `${SHERPA_RELEASE}/${COHERE_NANO}.tar.bz2`, size: 515904224,
+      sha256: '9ebcb7a6e2717f685111d515e39e872bc54e9c2bd45c2b16a52e8b619b9cafb3',
+      sha256Source: 'github-release-asset-digest',
+    } },
+    files: { encoder: 'cohere-encoder.int8.onnx', decoder: 'cohere-decoder.int8.onnx', tokens: 'tokens.txt' },
+    keepDirs: ['test_wavs'],
+  },
+  {
+    id: 'qwen3-asr-0.6b', kind: 'local', engine: 'qwen3-asr',
+    title: 'Qwen3-ASR 0.6B (int8, tải 838 MiB)', license: 'Apache-2.0 (Qwen3-ASR)',
+    homepage: 'https://huggingface.co/Qwen/Qwen3-ASR-0.6B',
+    languages: Object.keys(QWEN3_LANGUAGES), autoDetect: true, minRuntime: '2.0.4',
+    source: { type: 'archive', root: QWEN3_ASR, file: {
+      name: `${QWEN3_ASR}.tar.bz2`, url: `${SHERPA_RELEASE}/${QWEN3_ASR}.tar.bz2`, size: 878702423,
+      sha256: '393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96',
+      sha256Source: 'github-release-asset-digest',
+    } },
+    files: {
+      convFrontend: 'conv_frontend.onnx', encoder: 'encoder.int8.onnx', decoder: 'decoder.int8.onnx',
+      vocab: 'tokenizer/vocab.json', merges: 'tokenizer/merges.txt', tokenizerConfig: 'tokenizer/tokenizer_config.json',
+    },
   },
   {
     id: 'whisper-tiny-multilingual', kind: 'local', engine: 'whisper',

@@ -23,6 +23,16 @@
 - **Ký hiệu theo ngữ cảnh:** trong Terminal/IDE/Slack…, nói "gạch dưới" ⇒ `_`, "hai chấm hai gạch chéo" ⇒ `://`, "a còng" ⇒ `@`. Ngoài các ứng dụng đó, lời nói giữ nguyên.
 - **Nói "nhấn enter" ở cuối câu** để tự gửi phím Return sau khi dán.
 - **Xem chữ chạy trực tiếp** (chữ mờ tạm thời trên thanh trạng thái khi đang nói, không bao giờ chèn vào ô đích).
+- **Hoàn tác khi lỡ huỷ:** bấm nhầm Esc thì chạm phím nói trong 8 giây để lấy lại câu vừa nói.
+- **Dịch một lần:** giữ phím nói rồi chạm ⇧ trái để câu đó ra tiếng Anh (hoặc ngôn ngữ đích đã chọn), không đổi chế độ mặc định.
+- **Số thành chữ số:** "hai trăm năm mươi nghìn" ⇒ 250.000; tắt được.
+- **Chế độ tự tạo, luật theo website, lệnh thoại gán phím tắt, script tự sửa chữ** ở Cài đặt › Ứng dụng.
+- **LLM chạy trong máy (tuỳ chọn, tải 1,1–2,5 GB):** Gọn, Thư, Command Mode và tóm tắt họp không cần máy chủ, chữ không rời máy.
+- **Vừa nói vừa khoanh màn hình (⌃⌘X):** ra ảnh đánh số kèm lời nhắc để dán cho coding agent.
+- **Đọc tên tệp ⇒ `@đường/dẫn`** trong terminal, IDE và công cụ AI, với các thư mục dự án bạn chọn.
+- **Tệp âm thanh/video ra chữ, SRT, VTT; ghi chú cuộc họp** có tách người nói; **đọc to** đoạn đang chọn (⌃⌘S).
+- **Quay màn hình** ra MP4/GIF (⌃⌘E) và **chụp màn hình** có OCR, bảng, QR, nền đẹp, dịch đè, sửa lại sau.
+- **Điều khiển từ ngoài:** `vflow://`, Phím tắt macOS, CLI và MCP cho Claude Code, Codex, Cursor.
 - **Thống kê** hoàn toàn cục bộ (số từ, chuỗi ngày, WPM, ứng dụng dùng nhiều) — chỉ là bộ đếm, không lưu nội dung; tắt/xoá được.
 - **Lưu âm thanh (tuỳ chọn, MẶC ĐỊNH TẮT):** nếu bạn bật, giọng được lưu trong thư mục dữ liệu trên máy, có giới hạn dung lượng và số ngày, nghe lại/xuất/xoá được.
 - Giao diện sáng/tối/theo hệ thống, chọn micro, thanh trạng thái ghi âm đặt dưới màn hình hoặc cạnh notch, lịch sử theo ngày, xuất/nhập dữ liệu.
@@ -98,7 +108,7 @@ Vào **Cài đặt hệ thống › Quyền riêng tư & Bảo mật** và bật
 | **Theo dõi đầu vào** (Input Monitoring) | Nghe phím ⌥ trái (giữ-để-nói) và Esc ở mọi ứng dụng. vflow chỉ *nghe*, không chặn hay sửa phím nào. |
 | **Trợ năng** (Accessibility) | Gửi lệnh dán ⌘V (và Return khi bạn nói "nhấn enter") vào ô đang gõ. |
 
-vflow **không** cần quyền Ghi màn hình để đọc chính tả. Quyền này chỉ cần nếu bạn dùng tính năng **Chụp màn hình** (tuỳ chọn): vflow xin lần đầu bạn chụp, rồi bạn bật **vflow** ở mục **Ghi màn hình** và mở lại app. Không dùng tính năng đó thì không cần cấp.
+vflow **không** cần quyền Ghi màn hình để đọc chính tả. Quyền này chỉ cần nếu bạn dùng **Chụp màn hình**, **Quay màn hình**, **Vừa nói vừa khoanh** hoặc thu tiếng máy trong **Cuộc họp**: vflow xin lần đầu bạn dùng, rồi bạn bật **vflow** ở mục **Ghi màn hình** và mở lại app. Không dùng tính năng đó thì không cần cấp.
 
 ## Tự biên dịch
 
@@ -118,10 +128,11 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 
 ## Quyền riêng tư
 
+- **Bản ghi cuộc họp là ngoại lệ có lưu ra đĩa:** chỉ khi bạn bấm bắt đầu; nằm trong `~/.vflow/meetings`, chỉ tài khoản của bạn đọc được, có nút xoá riêng âm thanh. Hãy báo cho người tham gia trước khi ghi.
 - **Âm thanh không rời máy.** Giọng nói được ghi vào bộ nhớ, chuyển thành chữ bằng model chạy trong máy, rồi bỏ. **Mặc định không ghi xuống đĩa.** *Lưu âm thanh* là tuỳ chọn do bạn bật (mặc định TẮT), lưu cục bộ trong thư mục dữ liệu `~/.vflow/audio` (quyền chỉ chủ sở hữu đọc được), có giới hạn MB và số ngày, xoá hết được bằng một nút.
-- **Engine chỉ nghe `127.0.0.1`** (không bao giờ mở ra mạng), mọi yêu cầu cần token ngẫu nhiên lưu trong `~/.vflow`. Không telemetry, không phân tích, không tự cập nhật, không tài khoản.
-- **Mạng chỉ dùng khi:** (1) tải model lần đầu; (2) bạn **tự bật** chế độ dùng LLM — xem tiếp.
-- **Chế độ Gọn, Thư và Command Mode gửi VĂN BẢN** (không phải âm thanh) tới một máy chủ **tương thích OpenAI** (`/chat/completions`) mà **bạn tự chỉ định** (mặc định trỏ về `http://127.0.0.1:20128/v1` — một router chạy trên máy bạn, nếu có) — và chỉ khi **bạn tự đặt tên model và tự đặt khoá** (tệp `~/.vflow/rewrite.key`). Chưa cấu hình thì các chế độ này không gửi gì cả: Gọn/Thư rơi về bản xử lý trong máy và báo rõ, Command Mode báo lỗi. Có công tắc **Cho phép gửi chữ** để tắt hẳn. Bạn chịu trách nhiệm về nơi văn bản của mình tới ở máy chủ đó. vflow **không** kèm khoá hay dịch vụ nào.
+- **Engine chỉ nghe `127.0.0.1`** (không bao giờ mở ra mạng), mọi yêu cầu cần token ngẫu nhiên lưu trong `~/.vflow`. Không telemetry, không phân tích, không tài khoản. Kiểm tra bản mới mặc định tắt và không bao giờ tự thay app.
+- **Mạng chỉ dùng khi:** (1) bạn tải model (nhận dạng, tách người nói, LLM trong máy); (2) bạn **tự bật** chế độ dùng LLM từ xa — xem tiếp; (3) bạn bật hoặc bấm kiểm tra bản mới.
+- **Với LLM từ xa, chế độ Gọn, Thư, Dịch, chế độ tự tạo, tóm tắt họp và Command Mode gửi VĂN BẢN** (không phải âm thanh) tới một máy chủ **tương thích OpenAI** (`/chat/completions`) mà **bạn tự chỉ định** (mặc định trỏ về `http://127.0.0.1:20128/v1` — một router chạy trên máy bạn, nếu có) — và chỉ khi **bạn tự đặt tên model và tự đặt khoá** (tệp `~/.vflow/rewrite.key`). Chưa cấu hình thì các chế độ này không gửi gì cả: Gọn/Thư rơi về bản xử lý trong máy và báo rõ, Command Mode báo lỗi. Có công tắc **Cho phép gửi chữ** để tắt hẳn. Bạn chịu trách nhiệm về nơi văn bản của mình tới ở máy chủ đó. vflow **không** kèm khoá hay dịch vụ nào.
 - Chế độ **Tự động** mặc định **không bao giờ** gọi LLM.
 - **Lịch sử chữ** (các câu đã đọc) lưu trong máy, bật mặc định, tắt/xoá được ở Cài đặt. **Thống kê** chỉ là bộ đếm số, không có nội dung. Log của engine chỉ chứa mã, thời lượng — không chứa văn bản giọng nói.
 - Xuất dữ liệu/chẩn đoán không bao giờ chứa token, khoá hay âm thanh.
@@ -141,7 +152,9 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 - **Model chỉ dùng phi thương mại** (xem Giấy phép).
 - Phím giữ-để-nói mặc định là ⌥ trái; có thể đổi trong Cài đặt nhưng chỉ chọn trong vài phím bổ trợ đơn.
 - Ký hiệu theo ngữ cảnh chỉ có trong danh sách ứng dụng cố định; "gạch chéo" dính hai phía nên đường dẫn tuyệt đối phải sửa tay.
-- Chưa có cập nhật tự động — bạn tự tải bản mới ở trang Releases.
+- Chưa tự thay app khi có bản mới — vflow chỉ báo, tải và kiểm SHA-256; bạn tự cài.
+- **LLM trong máy cỡ nhỏ kém ở dịch:** Qwen2.5 1.5B bị chặn không cho dịch vì sai nghĩa; Qwen3 4B dịch được câu đơn giản nhưng có thể nhầm ngôi xưng. Thư do model nhỏ soạn có thể thêm ý bạn không nói — đọc lại trước khi gửi.
+- **Nhãn người nói trong cuộc họp** là gần đúng, nhất là khi nhiều người nói chồng nhau.
 
 ## Đóng góp và báo lỗi bảo mật
 

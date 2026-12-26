@@ -33,6 +33,15 @@ struct VoiceSettingsTab: View {
     @State private var shotHistoryBytes = 0
     @State private var confirmClearShotHistory = false
     @State private var saveError: String?
+    @State private var settings: AppSettings?
+    @State private var drawEnabled = true
+    @State private var recordEnabled = true
+    @State private var readEnabled = true
+    @State private var drawChord = HotkeyChord.talkDrawDefault
+    @State private var recordChord = HotkeyChord.screenRecordDefault
+    @State private var readChord = HotkeyChord.readAloudDefault
+    @AppStorage("quickTranslateEnabled") private var quickTranslate = true
+    @AppStorage("screenshotThumbnailEnabled") private var screenshotThumbnail = true
 
     var body: some View {
         Form {
@@ -47,6 +56,10 @@ struct VoiceSettingsTab: View {
         .task(id: model.engineReady) {
             guard model.engineReady, !loaded else { return }
             await load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vflowSettingsChanged, object: controller)) { _ in
+            settings = controller.cachedSettings
+            cloudLlm = controller.cachedSettings.cloudLlm
         }
     }
 
@@ -120,27 +133,43 @@ struct VoiceSettingsTab: View {
         Section("Tự dừng khi im lặng") {
             SilenceStopSection(model: model, controller: controller)
         }
+        if let settings {
+            Section("Định dạng số") {
+                Toggle("Đổi số nói thành chữ số", isOn: Binding(get: { settings.numberFormat }, set: { value in
+                    Task { await save(.init(numberFormat: value)) }
+                }))
+                Text("Ví dụ: “hai mươi ba” → “23”. Giữ nguyên khi cách nói còn nhập nhằng.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
         Section("Giọng điệu") {
             Picker("Giọng điệu", selection: $tone) {
                 ForEach(Tone.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden()
-            .disabled(!cloudLlm)
-            .onChange(of: tone) { _, v in Task { await save(.init(tone: v)) } }
-            if cloudLlm {
-                Text("Chỉ áp dụng cho chế độ Gọn và Thư (viết lại qua 9Router) — không đổi chế độ Thường/Làm sạch/Lập trình.")
+            .disabled(!cloudLlm && settings?.llmProvider != .local)
+            .onChange(of: tone) { _, v in
+                if v != settings?.tone { Task { await save(.init(tone: v)) } }
+            }
+            if settings?.llmProvider == .local || cloudLlm {
+                Text("Chỉ áp dụng cho Gọn và Thư; không đổi Thường, Làm sạch và Lập trình.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text("Đám mây đang tắt (Cài đặt › Nâng cao › Đám mây) — Gọn/Thư không gọi 9Router nên giọng điệu không có tác dụng.")
+                Text("Đám mây đang tắt. Chọn LLM trong máy hoặc bật 9Router ở Cài đặt › Nâng cao để dùng giọng điệu.")
                     .font(.footnote).foregroundStyle(Color.orange)
             }
         }
         Section("Hành động bằng giọng") {
-            Toggle("Nhấn Enter bằng giọng", isOn: $actionsEnabled)
-                .onChange(of: actionsEnabled) { _, v in Task { await save(.init(actionsEnabled: v)) } }
+            Toggle("Cho phép hành động bằng giọng", isOn: $actionsEnabled)
+                .onChange(of: actionsEnabled) { _, v in
+                    if v != settings?.actionsEnabled { Task { await save(.init(actionsEnabled: v)) } }
+                }
             Text("Nói \u{201C}nhấn enter\u{201D} ở cuối câu để tự động gửi phím Return sau khi dán.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        if let settings {
+            VoiceCommandSection(settings: settings) { patch in await save(patch) }
         }
         if let saveError {
             Section { Text(saveError).foregroundStyle(Color.red) }
@@ -156,6 +185,7 @@ struct VoiceSettingsTab: View {
     }
 
     private func apply(_ s: AppSettings) {
+        settings = s
         voicePunctuation = s.voicePunctuation
         whisperMode = s.whisperMode
         livePreview = s.livePreview
@@ -177,10 +207,10 @@ struct VoiceSettingsTab: View {
             ?? SpeechLanguageAvailability.disabledReason(.automatic, supportedLanguages: supportedLanguages, autoDetect: autoDetect)
     }
 
-    private func save(_ patch: SettingsPatch) async {
+    @discardableResult private func save(_ patch: SettingsPatch) async -> Bool {
         switch await controller.applySettingsPatch(patch) {
-        case .success(let s): apply(s); saveError = nil
-        case .failure(let e): saveError = ErrorText.message(e)
+        case .success(let s): apply(s); saveError = nil; return true
+        case .failure(let e): saveError = ErrorText.message(e); return false
         }
     }
 
@@ -199,6 +229,32 @@ struct VoiceSettingsTab: View {
         shotHistoryDays = controller.screenshotHistoryDays
         shotHistoryMaxMB = controller.screenshotHistoryMaxMB
         shotHistoryBytes = controller.screenshotHistoryBytes
+        drawEnabled = controller.talkDrawEnabled
+        recordEnabled = controller.screenRecordEnabled
+        readEnabled = controller.readAloudEnabled
+        drawChord = controller.talkDrawChord
+        recordChord = controller.screenRecordChord
+        readChord = controller.readAloudChord
+    }
+
+    private var hotkeyConflicts: [[String]] {
+        var bindings: [(String, HotkeyChord?)] = [
+            ("Chèn lại câu", reinsertPreset.chord),
+            ("Chụp màn hình", screenshotEnabled ? screenshotPreset.chord : nil),
+            ("Chụp lại vùng", screenshotEnabled ? screenshotRepeatPreset.chord : nil),
+            ("Vẽ và nói", drawEnabled ? drawChord : nil),
+            ("Quay màn hình", recordEnabled ? recordChord : nil),
+            ("Đọc to", readEnabled ? readChord : nil),
+            ("Thoát ứng dụng", HotkeyChord(command: true, keyCode: 12)),
+            ("Đóng cửa sổ", HotkeyChord(command: true, keyCode: 13)),
+            ("Sao chép", HotkeyChord(command: true, keyCode: 8))
+        ]
+        for tab in MainTab.allCases {
+            if let digit = SettingsHotkeys.keys.first(where: { $0.label == String(tab.keyboardShortcutDigit) }) {
+                bindings.append(("Mở \(tab.title)", HotkeyChord(command: true, keyCode: digit.code)))
+            }
+        }
+        return SettingsHotkeys.conflicts(bindings)
     }
 
     private func saveHotkeys() {
@@ -224,6 +280,11 @@ struct VoiceSettingsTab: View {
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        Section("Dịch một lần") {
+            Toggle("Giữ phím nói rồi chạm ⇧ trái để dịch", isOn: $quickTranslate)
+            Text("Chạm Shift trái trong 400 ms đầu. Không đổi chế độ mặc định của bạn.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         if let warning = HotkeyConfigValidation.conflictMessage(HotkeyKeyConfig(holdKey: holdKey, commandKey: commandKey)) {
             Section { Text(warning).foregroundStyle(Color.red).font(.footnote).fixedSize(horizontal: false, vertical: true) }
         }
@@ -246,10 +307,27 @@ struct VoiceSettingsTab: View {
             }
             .disabled(!screenshotEnabled)
             .onChange(of: screenshotRepeatPreset) { _, v in controller.screenshotRepeatChord = v.chord }
+            Toggle("Hiện ảnh thu nhỏ sau khi chụp", isOn: $screenshotThumbnail)
             Button("Chụp ngay") { controller.startScreenshot(afterDelay: 0.5) }
-            Text("Kéo để chọn vùng, bấm để chọn cả cửa sổ, rồi vẽ chú thích (khung, mũi tên, số bước, bút dạ, chữ, làm mờ, che kín…) và Sao chép, Lưu hoặc Ghim lên màn hình. Cần quyền Ghi màn hình; ảnh chỉ nằm trong máy. Chụp cuộn cần thêm quyền Trợ năng. \u{201C}Dịch\u{201D} chỉ gửi CHỮ đã nhận dạng khi bạn bấm nút.")
+            Text("Kéo để chọn vùng, bấm để chọn cả cửa sổ, rồi vẽ chú thích (khung, mũi tên, số bước, bút dạ, chữ, làm mờ, che kín…) và Sao chép, Lưu hoặc Ghim lên màn hình. Cần quyền Ghi màn hình; ảnh chỉ nằm trong máy. Chụp cuộn cần thêm quyền Trợ năng. Dịch chỉ xử lý chữ đã nhận dạng khi bạn bấm nút.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        Section("Phím tắt công cụ") {
+            SettingsHotkeyChordRow(title: "Bật phím tắt Vẽ và nói", enabled: Binding(get: { drawEnabled }, set: {
+                drawEnabled = $0; controller.talkDrawEnabled = $0
+            }), chord: Binding(get: { drawChord }, set: { drawChord = $0; controller.talkDrawChord = $0 }))
+            SettingsHotkeyChordRow(title: "Bật phím tắt Quay màn hình", enabled: Binding(get: { recordEnabled }, set: {
+                recordEnabled = $0; controller.screenRecordEnabled = $0
+            }), chord: Binding(get: { recordChord }, set: { recordChord = $0; controller.screenRecordChord = $0 }))
+            SettingsHotkeyChordRow(title: "Bật phím tắt Đọc to", enabled: Binding(get: { readEnabled }, set: {
+                readEnabled = $0; controller.readAloudEnabled = $0
+            }), chord: Binding(get: { readChord }, set: { readChord = $0; controller.readAloudChord = $0 }))
+            let conflicts = hotkeyConflicts
+            ForEach(conflicts.indices, id: \.self) { index in
+                Text("Trùng tổ hợp: \(conflicts[index].joined(separator: " · ")). Hãy chọn phím khác.")
+                    .font(.footnote).foregroundStyle(Color.red)
+            }
         }
         Section("Lịch sử ảnh chụp") {
             Toggle("Lưu ảnh chụp vào thư mục riêng", isOn: $shotHistoryEnabled)
@@ -258,7 +336,7 @@ struct VoiceSettingsTab: View {
                 .onChange(of: shotHistoryDays) { _, v in controller.screenshotHistoryDays = v }
             Stepper("Tối đa \(shotHistoryMaxMB) MB", value: $shotHistoryMaxMB, in: 10...5000, step: 50)
                 .onChange(of: shotHistoryMaxMB) { _, v in controller.screenshotHistoryMaxMB = v }
-            Text("Đang dùng \(ByteCountFormatter.string(fromByteCount: Int64(shotHistoryBytes), countStyle: .file)). TẮT mặc định. Ảnh nằm ở <VFLOW_HOME>/screenshots (chỉ bạn đọc được), tự xoá khi quá hạn hoặc quá dung lượng — kể cả khi tính năng đang tắt.")
+            Text("Đang dùng \(ByteCountFormatter.string(fromByteCount: Int64(shotHistoryBytes), countStyle: .file)). Tắt mặc định. Ảnh và bản chỉnh sửa riêng nằm trong thư mục dữ liệu (chỉ bạn đọc được); bản chỉnh sửa giữ ảnh gốc, kể cả phần đã che. Tắt lưu sẽ xoá bản chỉnh sửa, còn PNG tự xoá theo hạn và dung lượng.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Mở thư mục") { controller.openScreenshotHistoryFolder() }
@@ -288,7 +366,7 @@ struct AppsSettingsTab: View {
     @State private var loaded = false
     @State private var loadError: ClientError?
     @State private var rules: [AppRule] = []
-    @State private var cloudLlm = true
+    @State private var settings: AppSettings?
     @State private var saveError: String?
     @State private var addError: String?
     @State private var showRunningAppsMenu = false
@@ -301,6 +379,10 @@ struct AppsSettingsTab: View {
         .task(id: model.engineReady) {
             guard model.engineReady, !loaded else { return }
             await load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vflowSettingsChanged, object: controller)) { _ in
+            settings = controller.cachedSettings
+            rules = controller.cachedSettings.appRules
         }
     }
 
@@ -330,7 +412,7 @@ struct AppsSettingsTab: View {
                 Text("Chưa có luật nào.").font(.footnote).foregroundStyle(.secondary)
             } else {
                 ForEach(rules) { rule in
-                    AppRuleRow(rule: rule, cloudLlm: cloudLlm,
+                    AppRuleRow(rule: rule, settings: settings ?? controller.cachedSettings,
                               onChangeMode: { mode in Task { await updateMode(rule.bundleId, mode) } },
                               onDelete: { Task { await remove(rule.bundleId) } })
                 }
@@ -343,6 +425,10 @@ struct AppsSettingsTab: View {
                     .popover(isPresented: $showRunningAppsMenu) { runningAppsPicker }
             }
             if let addError { Text(addError).font(.footnote).foregroundStyle(Color.red) }
+        }
+        if let settings {
+            ModeRulesSections(settings: settings, controller: controller) { patch in await save(patch) }
+            SettingsFileTagSection(settings: settings) { patch in await save(patch) }
         }
         if let saveError {
             Section { Text(saveError).foregroundStyle(Color.red) }
@@ -378,38 +464,39 @@ struct AppsSettingsTab: View {
     }
 
     private func add(bundleId: String) async {
+        if rules.contains(where: { $0.bundleId == bundleId }) {
+            addError = "Ứng dụng này đã có luật."
+            return
+        }
         if let error = AppRuleValidation.error(bundleId: bundleId, currentCount: rules.count) {
             addError = error
             return
         }
         addError = nil
-        var next = rules
-        next.removeAll { $0.bundleId == bundleId }
-        next.append(AppRule(bundleId: bundleId, mode: .normal))
-        await save(next)
+        await save(.init(appRules: rules + [AppRule(bundleId: bundleId, mode: .normal)]))
     }
 
     private func updateMode(_ bundleId: String, _ mode: AppRuleMode) async {
         var next = rules
         guard let i = next.firstIndex(where: { $0.bundleId == bundleId }) else { return }
         next[i].mode = mode
-        await save(next)
+        await save(.init(appRules: next))
     }
 
     private func remove(_ bundleId: String) async {
-        await save(rules.filter { $0.bundleId != bundleId })
+        await save(.init(appRules: rules.filter { $0.bundleId != bundleId }))
     }
 
-    private func save(_ next: [AppRule]) async {
-        switch await controller.applySettingsPatch(.init(appRules: next)) {
-        case .success(let s): rules = s.appRules; cloudLlm = s.cloudLlm; saveError = nil
-        case .failure(let e): saveError = ErrorText.message(e)
+    @discardableResult private func save(_ patch: SettingsPatch) async -> Bool {
+        switch await controller.applySettingsPatch(patch) {
+        case .success(let s): rules = s.appRules; settings = s; saveError = nil; return true
+        case .failure(let e): saveError = ErrorText.message(e); return false
         }
     }
 
     private func load() async {
         switch await controller.fetchSettings() {
-        case .success(let s): rules = s.appRules; cloudLlm = s.cloudLlm; loadError = nil
+        case .success(let s): rules = s.appRules; settings = s; loadError = nil
         case .failure(let e): loadError = e
         }
         loaded = true
@@ -418,7 +505,7 @@ struct AppsSettingsTab: View {
 
 private struct AppRuleRow: View {
     let rule: AppRule
-    let cloudLlm: Bool
+    let settings: AppSettings
     let onChangeMode: (AppRuleMode) -> Void
     let onDelete: () -> Void
 
@@ -440,13 +527,19 @@ private struct AppRuleRow: View {
             // (SettingsView.swift): tránh reabstraction thunk làm swift-frontend 6.3.3 sập lúc IRGen
             // (run lỗi https://github.com/lucas10xai/vflow/actions/runs/40461536988). Đừng "dọn" ngược lại.
             Picker("", selection: Binding(get: { rule.mode }, set: { onChangeMode($0) })) {
-                ForEach(AppRuleMode.allCases, id: \.self) { m in Text(m.dictationMode.title).tag(m) }
+                ForEach(AppRuleMode.allCases + settings.customModes.compactMap { AppRuleMode(rawValue: $0.engineMode) }, id: \.self) { mode in
+                    Text(mode.title(customModes: settings.customModes)).tag(mode)
+                }
+                if rule.mode.rawValue.hasPrefix("custom:"), !settings.customModes.contains(where: { $0.engineMode == rule.mode.rawValue }) {
+                    Text("Chế độ đã mất").tag(rule.mode)
+                }
             }
             .labelsHidden()
             .frame(width: 150)
             if rule.mode.sendsTextToCloud {
-                Label(cloudLlm ? "gửi chữ qua 9Router" : "đám mây tắt — rơi về Làm sạch", systemImage: cloudLlm ? "cloud" : "exclamationmark.triangle")
-                    .font(.caption2).foregroundStyle(cloudLlm ? Color.secondary : Color.orange)
+                let privacy = ModeCloudLabel.text(usesLlm: true, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
+                Label(privacy, systemImage: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
             Button(action: onDelete) { Image(systemName: "trash") }
                 .buttonStyle(.plain).accessibilityLabel("Xoá luật \(name)")
@@ -478,6 +571,7 @@ struct DataSettingsTab: View {
     // Lưu âm thanh để nghe lại (V3)
     /// Cùng khoá/kho với `AppController.historyEnabled` (công tắc "Lưu lịch sử" ngay trong mục này).
     @AppStorage("historyEnabled", store: VFlowDefaults.resolve()) private var historyEnabled = true
+    @AppStorage("learnInPlace") private var learnInPlace = false
     @State private var audioHistory = false
     @State private var audioMb = 200
     @State private var audioDays = 7
@@ -511,7 +605,7 @@ struct DataSettingsTab: View {
             Label("Âm thanh không rời máy này. Mặc định vflow không lưu âm thanh; chỉ khi bạn bật \u{201C}Lưu âm thanh để nghe lại\u{201D} thì giọng nói mới được lưu trên máy (~/.vflow/audio).", systemImage: "waveform.badge.exclamationmark")
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
-            Label("Chế độ Gọn, Thư và Command Mode gửi CHỮ (không phải âm thanh) qua 9Router — xem Cài đặt › Nâng cao.", systemImage: "text.bubble")
+            Label("Khi chọn LLM trong máy, chữ không rời máy; khi cho phép LLM từ xa, chỉ gửi chữ tới máy chủ đã cấu hình. Xem Cài đặt › Nâng cao.", systemImage: "text.bubble")
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -584,12 +678,19 @@ struct DataSettingsTab: View {
         Section("Thống kê") {
             Toggle("Thu thập thống kê (số từ, chuỗi ngày, ứng dụng)", isOn: $statsEnabled)
                 .onChange(of: statsEnabled) { _, v in Task { await save(.init(statsEnabled: v)) } }
-            Toggle("Học từ lần sửa (gợi ý từ điển)", isOn: $learnFromEdits)
-                .onChange(of: learnFromEdits) { _, v in Task { await save(.init(learnFromEdits: v)) } }
             Button("Xoá thống kê…", role: .destructive) { confirmClearStats = true }
             if let clearStatsError { Text(clearStatsError).font(.footnote).foregroundStyle(Color.red) }
         }
+        Section("Học từ lần sửa") {
+            Toggle("Học từ lần sửa (gợi ý từ điển)", isOn: $learnFromEdits)
+                .onChange(of: learnFromEdits) { _, v in Task { await save(.init(learnFromEdits: v)) } }
+            Toggle("Gợi ý từ điển từ chỉnh sửa tại chỗ", isOn: $learnInPlace)
+                .disabled(!learnFromEdits)
+            Text("Đọc ô vừa dán qua quyền Trợ năng, bỏ qua ô mật khẩu và yêu cầu engine trong máy gợi ý từ điển từ phần trước/sau; không lưu nội dung ô.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         audioSection
+        ImportLibrarySection(controller: controller)
         Section("Xuất/nhập dữ liệu") {
             Toggle("Gồm lịch sử khi xuất", isOn: $includeHistoryOnExport)
             Button("Xuất dữ liệu…") { exportData() }

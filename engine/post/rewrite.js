@@ -1,6 +1,6 @@
 // Chế độ email: viết lại qua endpoint OpenAI-compatible (POST {url}/chat/completions), dùng chung
 // client llm.js. Chỉ gửi VĂN BẢN. `settings` (tuỳ chọn) áp cloud_llm/llm_model/llm_timeout_ms.
-import { callLlm, toneInstruction } from './llm.js';
+import { callLlm, LLM_ERROR_CODES, toneInstruction } from './llm.js';
 
 export const EMAIL_SYSTEM_PROMPT = [
   'Bạn là trợ lý biên tập thư công việc.',
@@ -13,16 +13,16 @@ export const EMAIL_SYSTEM_PROMPT = [
 ].join('\n');
 
 /** Mã lỗi viết lại (xem thêm llm.js: LLM_ERROR_CODES). */
-export const REWRITE_ERRORS = ['timeout', 'network', 'empty', 'bad_response', 'no_key', 'no_model', 'cloud_disabled'];
+export const REWRITE_ERRORS = [...LLM_ERROR_CODES];
 
 /**
  * @param {{ text: string,
- *           rewrite: import('./llm.js').RewriteConfig,
+ *           rewrite?: import('./llm.js').RewriteConfig,
  *           settings?: import('./llm.js').LlmSettings,
- *           fetchImpl?: typeof fetch }} args
+ *           localLlm?: import('./llm.js').LocalLlm, fetchImpl?: typeof fetch }} args
  * @returns {Promise<{ text: string, error: null } | { text: null, error: string }>}
  */
-export async function rewriteEmail({ text, rewrite, settings, fetchImpl = fetch }) {
+export async function rewriteEmail({ text, rewrite, settings, localLlm, fetchImpl = fetch }) {
   const toneLine = toneInstruction(settings?.tone);
   const systemContent = toneLine ? `${EMAIL_SYSTEM_PROMPT}\n${toneLine}` : EMAIL_SYSTEM_PROMPT;
   return callLlm({
@@ -32,6 +32,7 @@ export async function rewriteEmail({ text, rewrite, settings, fetchImpl = fetch 
     ],
     rewrite,
     settings,
+    localLlm,
     fetchImpl,
     // Phản hồi dài bất thường so với đầu vào: coi là phản hồi lạ, không dùng.
     maxOutputChars: Math.max(4000, text.length * 8),

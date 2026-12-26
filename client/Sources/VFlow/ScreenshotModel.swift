@@ -5,12 +5,23 @@ import VFlowCore
 
 /// Thẻ kết quả hiện giữa vùng chọn (chữ nhận dạng được / bản dịch) — có nút Sao chép và Đóng.
 struct ScreenshotResultCard: Equatable {
-    enum Kind: Equatable { case ocr, translation }
-    var kind: Kind
+    enum Extra: Equatable { case codes([String]), table(ScreenshotOCRTable), annotations }
     var title: String
     var text: String
-    /// Dòng phụ nhỏ (vd. "Đã sao chép 12 dòng", ngôn ngữ đích).
     var note: String?
+    var extra: Extra? = nil
+}
+
+struct ScreenshotEditSource: @unchecked Sendable {
+    let image: CGImage
+    let scale: CGFloat
+    let annotations: [Annotation]
+    let backdrop: ScreenshotBackdrop?
+
+    func document() throws -> ScreenshotDocument {
+        guard let png = ScreenshotRenderer.pngData(image) else { throw CocoaError(.fileWriteUnknown) }
+        return ScreenshotDocument(originalPNG: png, scale: scale, annotations: annotations, backdrop: backdrop)
+    }
 }
 
 /// Trạng thái giọng nói khi đang gõ chú thích bằng giọng (xem `ScreenshotController.insertDictatedText`).
@@ -23,7 +34,10 @@ final class ScreenshotModel: ObservableObject {
     let shots: [DisplayShot]
     /// Cửa sổ lúc bắt đầu chụp (Quartz toàn cục, trước→sau) — để bấm chọn cả cửa sổ.
     let windows: [WindowInfo]
+    let editingImage: Bool
 
+    @Published var backdrop: ScreenshotBackdrop?
+    @Published var showsBackdrop = false
     @Published var tool: AnnotationTool?
     @Published var color: ShotColor = .red
     @Published var strokeWidth: StrokeWidth = .medium
@@ -49,6 +63,8 @@ final class ScreenshotModel: ObservableObject {
     var onSave: (() -> Void)?
     var onCancel: (() -> Void)?
     var onOCR: (() -> Void)?
+    var onCodes: (() -> Void)?
+    var onTable: (() -> Void)?
     var onSuggestMask: (() -> Void)?
     var onTranslate: (() -> Void)?
     var onPin: (() -> Void)?
@@ -60,9 +76,16 @@ final class ScreenshotModel: ObservableObject {
     var onCopyColor: (() -> Void)?
     private var toastTask: Task<Void, Never>?
 
-    init(shots: [DisplayShot], windows: [WindowInfo]) {
+    init(shots: [DisplayShot], windows: [WindowInfo], edit: ScreenshotEditSource? = nil) {
         self.shots = shots
         self.windows = windows
+        self.editingImage = edit != nil
+        if let edit, let shot = shots.first {
+            backdrop = edit.backdrop
+            stack = AnnotationStack(restoring: edit.annotations)
+            activeDisplay = 0
+            selection = shot.bounds
+        }
     }
 
     var canUndo: Bool { stack.canUndo }
@@ -76,20 +99,40 @@ final class ScreenshotModel: ObservableObject {
     func redo() { stack.redo() }
     func clearAnnotations() { stack = AnnotationStack() }
 
+    func changeAnnotation(at index: Int, to shape: Annotation.Shape?) { stack.replace(at: index, with: shape) }
+
+    private func allowsAdding(_ count: Int) -> Bool {
+        // Không bao giờ tự gỡ một ô che chỉ vì người dùng vừa thêm một chú thích mới.
+        guard annotations.count + count <= AnnotationStack.maxCount else {
+            draft = nil
+            showToast("Đã tới giới hạn chú thích; hãy xoá hoặc hoàn tác bớt chú thích không cần dùng", seconds: 4)
+            return false
+        }
+        return true
+    }
+
     func commit(_ shape: Annotation.Shape) {
+        guard allowsAdding(1) else { return }
         stack.add(Annotation(shape: shape, color: color, width: strokeWidth))
         draft = nil
     }
 
     /// Thêm nhiều chú thích như MỘT bước hoàn tác (vd. các ô che do "Gợi ý che").
-    func commitGroup(_ shapes: [Annotation.Shape], color: ShotColor = .black) {
+    @discardableResult
+    func commitGroup(_ shapes: [Annotation.Shape], color: ShotColor = .black) -> Bool {
+        guard allowsAdding(shapes.count) else { return false }
         stack.addGroup(shapes.map { Annotation(shape: $0, color: color, width: strokeWidth) })
         draft = nil
+        return !shapes.isEmpty
     }
 
     func copy() { onCopy?() }
     func save() { onSave?() }
-    func cancel() { onCancel?() }
+    func cancel() {
+        if showsBackdrop { showsBackdrop = false }
+        else if card != nil { dismissCard() }
+        else { onCancel?() }
+    }
 
     /// Chọn/bỏ công cụ: bấm lại công cụ đang dùng thì BỎ chọn (về lại chế độ dời/đổi cỡ vùng).
     func toggle(_ t: AnnotationTool) { tool = (tool == t) ? nil : t }
@@ -126,22 +169,44 @@ final class ScreenshotModel: ObservableObject {
         if hoverDisplay != nil { hoverDisplay = nil }
     }
 
-    /// Ảnh cuối cùng (cắt + chú thích). `nil` nếu chưa có vùng chọn.
-    func renderResult() -> CGImage? {
-        guard let sel = selection, let i = activeDisplay, i < shots.count else { return nil }
-        return ScreenshotRenderer.export(source: shots[i].image, scale: shots[i].scale, selection: sel, annotations: annotations)
+    var selectedShot: DisplayShot? { activeDisplay.flatMap { shots.indices.contains($0) ? shots[$0] : nil } }
+
+    /// Vùng làm tròn ra ngoài theo pixel nguồn, cùng hệ tọa độ với chú thích.
+    var cropRect: ShotRect? {
+        guard let sel = selection, let shot = selectedShot,
+              let pixels = ScreenshotRenderer.selectionPixels(source: shot.image, scale: shot.scale, selection: sel) else { return nil }
+        return pixels.applying(CGAffineTransform(scaleX: 1 / shot.scale, y: 1 / shot.scale)).shotRect
     }
 
-    /// Ảnh GỐC của vùng chọn, KHÔNG có chú thích — cho OCR (chữ bị mosaic/che/vẽ đè sẽ không đọc được).
-    func renderPlainSelection() -> CGImage? {
-        guard let sel = selection, let i = activeDisplay, i < shots.count else { return nil }
-        return ScreenshotRenderer.export(source: shots[i].image, scale: shots[i].scale, selection: sel, annotations: [])
+    func renderResult(previewLimit: CGFloat? = nil, previewBackdrop: ScreenshotBackdrop? = nil) -> CGImage? {
+        guard let sel = selection, let shot = selectedShot else { return nil }
+        return ScreenshotRenderer.export(source: shot.image, scale: shot.scale, selection: sel, annotations: annotations,
+                                         backdrop: previewBackdrop ?? backdrop, previewLimit: previewLimit)
     }
 
-    /// Kích thước điểm của ảnh xuất ra (để NSImage giữ đúng cỡ trên Retina).
-    var resultPointSize: CGSize? {
-        guard let sel = selection else { return nil }
-        return CGSize(width: sel.width, height: sel.height)
+    /// OCR lấy ảnh gốc nhưng biến mọi lớp làm mờ thành che đặc, kể cả khi dịch qua dịch vụ ngoài máy.
+    func analysisImage() -> CGImage? {
+        guard let sel = selection, let shot = selectedShot else { return nil }
+        let masks = annotations.compactMap { annotation in
+            annotation.shape.privacyMask.map { Annotation(shape: .redact($0), color: .black, width: .medium) }
+        }
+        return ScreenshotRenderer.export(source: shot.image, scale: shot.scale, selection: sel, annotations: masks)
+    }
+
+    func editSource() -> ScreenshotEditSource? {
+        guard let sel = selection, let shot = selectedShot,
+              let pixels = ScreenshotRenderer.selectionPixels(source: shot.image, scale: shot.scale, selection: sel),
+              let cropped = shot.image.cropping(to: pixels) else { return nil }
+        let local = annotations.map {
+            Annotation(shape: $0.shape.offsetBy(dx: -pixels.minX / shot.scale, dy: -pixels.minY / shot.scale),
+                       color: $0.color, width: $0.width, group: $0.group)
+        }
+        return ScreenshotEditSource(image: cropped, scale: shot.scale, annotations: local, backdrop: backdrop)
+    }
+
+    func pointSize(of image: CGImage) -> CGSize {
+        let scale = selectedShot?.scale ?? 1
+        return CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
     }
 
     /// Khung vùng chọn trong toạ độ AppKit toàn cục (gốc dưới-trái màn hình chính) — nơi ảnh ghim hiện ra.
@@ -157,8 +222,15 @@ final class ScreenshotModel: ObservableObject {
     /// và qua tệp tạm (Finder, Mail…) — tệp tạm chỉ được GHI khi bên nhận thật sự đòi, và bị xoá khi lượt chụp kết thúc.
     func makeDragProvider() -> NSItemProvider {
         onBeforeExport?()
+        guard let image = renderResult(), let png = ScreenshotRenderer.pngData(image) else {
+            showToast("Không dựng được ảnh để kéo")
+            return NSItemProvider()
+        }
+        return Self.dragProvider(png: png)
+    }
+
+    static func dragProvider(png: Data) -> NSItemProvider {
         let provider = NSItemProvider()
-        guard let image = renderResult(), let png = ScreenshotRenderer.pngData(image) else { return provider }
         let name = ScreenshotNaming.fileName(date: Date())
         provider.suggestedName = (name as NSString).deletingPathExtension
         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
@@ -174,9 +246,10 @@ final class ScreenshotModel: ObservableObject {
 
     /// Ảnh thu nhỏ (≤ 180 pt) làm hình đi theo con trỏ khi kéo.
     func makeDragPreview() -> NSImage? {
-        guard let image = renderResult(), let size = resultPointSize else { return nil }
-        let scale = min(1, 180 / max(size.width, size.height))
-        return NSImage(cgImage: image, size: NSSize(width: size.width * scale, height: size.height * scale))
+        guard let image = renderResult(previewLimit: 360) else { return nil }
+        let size = pointSize(of: image)
+        let shrink = min(1, 180 / max(size.width, size.height))
+        return NSImage(cgImage: image, size: NSSize(width: size.width * shrink, height: size.height * shrink))
     }
 }
 
@@ -188,7 +261,10 @@ enum ScreenshotDragStaging {
     static func write(_ data: Data, named name: String) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let url = directory.appendingPathComponent(name)
+        // Tên thư mục riêng mỗi lần kéo: hai ảnh trong cùng giây không ghi đè nhau.
+        let sub = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: sub, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let url = sub.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         return url

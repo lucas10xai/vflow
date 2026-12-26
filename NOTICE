@@ -48,7 +48,7 @@ THÀNH PHẦN BÊN THỨ BA / THIRD-PARTY COMPONENTS
 (Mỗi giấy phép dưới đây đã được tự kiểm trong repo/bản tải chính thức, không chép
 từ tài liệu thiết kế; cách kiểm ghi ở docs/license-decision.md.)
 
-1. sherpa-onnx-node 2.0.0  và  sherpa-onnx-darwin-arm64 2.0.0
+1. sherpa-onnx-node 2.0.4  và  sherpa-onnx-darwin-arm64 2.0.4
    Phụ thuộc chạy thật của engine (khai trong package.json / package-lock.json;
    gói nền tảng được kéo qua optionalDependencies của sherpa-onnx-node).
    Giấy phép: Apache-2.0 (trường "license" trong package.json của cả hai gói;
@@ -89,6 +89,19 @@ từ tài liệu thiết kế; cách kiểm ghi ở docs/license-decision.md.)
 6. Model tuỳ chọn PhoWhisper (vinai/PhoWhisper-large), BSD-3-Clause
    Chỉ dùng nếu người dùng tự dựng máy chủ PhoWhisper và trỏ vflow tới (không có
    trong bản phát hành, không tải tự động). Xem ý 3a trong khung cảnh báo ở đầu tệp.
+
+7. Model nhận dạng tuỳ chọn, chỉ tải khi người dùng chọn:
+   - VietNote-Zipformer-78M (Kaisye) — trọng số CC BY-NC-SA 4.0, CẤM dùng thương mại
+     (mã nguồn của dự án đó là Apache-2.0, không áp dụng cho trọng số).
+     https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming
+   - Qwen3-ASR-0.6B (Qwen) — Apache-2.0. https://huggingface.co/Qwen/Qwen3-ASR-0.6B
+   - Cohere Transcribe 2 Nano — Apache-2.0; đang khoá vì sherpa-onnx 2.0.4 chưa hỗ trợ.
+
+8. LLM trong máy, chỉ tải khi người dùng chọn: llama.cpp (llama-server, MIT,
+   https://github.com/ggml-org/llama.cpp), Qwen2.5-1.5B-Instruct và Qwen3-4B (Apache-2.0).
+
+9. Model tách người nói, chỉ tải khi người dùng chọn; nguồn, giấy phép (MIT/Apache-2.0) và
+   SHA-256 ghi trong engine/meeting/diarization.js và trong manifest.json tải về.
 
 Phía macOS client (Swift): chỉ dùng framework của Apple (AppKit, SwiftUI,
 AVFoundation...) và thư viện chuẩn Swift; KHÔNG có gói Swift Package bên thứ ba

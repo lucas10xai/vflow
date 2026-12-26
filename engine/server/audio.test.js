@@ -111,13 +111,13 @@ function parseWav(buf) {
 
 // ---------------------------------------------------------------- /v1/teach
 
-test('/v1/teach: trả CHỮ THÔ (chữ thường) đúng schema, KHÔNG qua từ điển, KHÔNG ghi thống kê/âm thanh/history', async () => {
+test('/v1/teach: giữ CHỮ THÔ của model, KHÔNG qua từ điển, KHÔNG ghi thống kê/âm thanh/history', async () => {
   settings.update({ audio_history: true }); // dù bật lịch sử âm thanh, teach KHÔNG được ghi
   const before = await request(port, token, { path: '/v1/stats' });
   const r = await request(port, token, { method: 'POST', path: '/v1/teach', contentType: 'audio/wav', body: encodeWav(tone(16000, 2), 16000) });
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.json).sort(), ['audio_ms', 'heard', 'stt_ms']);
-  assert.equal(r.json.heard, 'đi plôi lên staging'); // từ điển sẽ đổi "đi plôi" ⇒ "deploy": teach thì không
+  assert.equal(r.json.heard, 'ĐI PLÔI LÊN STAGING'); // giữ nguyên hoa/thường và không áp từ điển
   assert.equal(r.json.audio_ms, 2000);
   assert.equal(r.json.stt_ms, 7);
   const after = await request(port, token, { path: '/v1/stats' });

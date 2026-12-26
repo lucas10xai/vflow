@@ -33,7 +33,30 @@ public struct ModelCatalogEntry: Equatable, Sendable {
 }
 
 public enum ModelCatalog {
+    private static func vietNote(streaming: Bool) -> ModelCatalogEntry {
+        ModelCatalogEntry(title: streaming ? "VietNote Zipformer 78M trực tiếp" : "VietNote Zipformer 78M",
+                          licenseName: "CC BY-NC-SA 4.0",
+                          licenseSummary: "Không được sử dụng thương mại; nếu chia sẻ bản sửa đổi phải giữ cùng giấy phép.",
+                          licenseURL: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+                          homepageURL: "https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming",
+                          downloadSizeText: streaming ? "≈87 MB" : "≈93 MB",
+                          tradeoffLine: "Nhận dạng trong máy · Việt và Anh · không dùng thương mại",
+                          measuredCaveat: "Chưa có số đo đánh đổi trên giọng người dùng thật.")
+    }
+
     public static let entries: [String: ModelCatalogEntry] = [
+        "vietnote-78m": vietNote(streaming: false),
+        "vietnote-78m-streaming": vietNote(streaming: true),
+        "qwen3-asr-0.6b": ModelCatalogEntry(
+            title: "Qwen3-ASR 0.6B (int8)", licenseName: "Apache-2.0", licenseSummary: "Được dùng thương mại theo giấy phép Apache-2.0.",
+            licenseURL: "https://www.apache.org/licenses/LICENSE-2.0", homepageURL: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+            downloadSizeText: "≈838 MiB tải về", tradeoffLine: "Đa ngôn ngữ · tự nhận biết ngôn ngữ · 838 MiB tải về",
+            measuredCaveat: "Chưa có số đo đánh đổi trên giọng người dùng thật."),
+        "cohere-transcribe-2-nano": ModelCatalogEntry(
+            title: "Cohere Transcribe 2 Nano (int8)", licenseName: "Apache-2.0", licenseSummary: "Được dùng thương mại theo giấy phép Apache-2.0.",
+            licenseURL: "https://www.apache.org/licenses/LICENSE-2.0", homepageURL: "https://k2-fsa.github.io/sherpa/onnx/cohere_transcribe/index.html",
+            downloadSizeText: "≈492 MiB tải về", tradeoffLine: "Đa ngôn ngữ · 492 MiB tải về",
+            measuredCaveat: "Chưa có số đo đánh đổi trên giọng người dùng thật."),
         "zipformer-vi-30m": ModelCatalogEntry(
             title: "Zipformer-30M-RNNT-6000h (sherpa-onnx, int8)",
             licenseName: "CC-BY-NC-ND-4.0",
@@ -100,12 +123,16 @@ public enum ModelAvailability: Equatable, Sendable {
         }
     }
 
+    public var runtimeUnsupported: Bool { self == .notDownloaded(reason: "runtime_unsupported") }
+
     /// Nhãn trạng thái tiếng Việt cho UI.
     public var statusText: String {
         switch self {
         case .loaded: "Sẵn sàng"
         case .downloadedNotLoaded: "Đã tải, chưa nạp"
-        case .notDownloaded(let reason): reason == "checksum_unverified" ? "Chưa tải — chưa có mã băm đã xác minh" : "Chưa tải"
+        case .notDownloaded("runtime_unsupported"): "Phiên bản sherpa-onnx hiện tại chưa hỗ trợ model này"
+        case .notDownloaded("checksum_unverified"): "Chưa tải — chưa có mã băm đã xác minh"
+        case .notDownloaded: "Chưa tải"
         case .loadFailed(let reason): "Lỗi nạp (\(reason))"
         case .remoteUnavailable(let reason): "Không kết nối được (\(reason))"
         }
@@ -118,7 +145,7 @@ public enum ModelAvailabilityResolver {
         if loaded { return .loaded }
         switch reason {
         case "not_loaded": return .downloadedNotLoaded
-        case "not_downloaded", "checksum_unverified": return .notDownloaded(reason: reason ?? "not_downloaded")
+        case "not_downloaded", "checksum_unverified", "runtime_unsupported": return .notDownloaded(reason: reason ?? "not_downloaded")
         default: return .loadFailed(reason: reason ?? "không rõ lý do")
         }
     }
@@ -172,10 +199,9 @@ public enum ModelPickerBuilder {
         row.availability.isDownloaded && !row.isInUse
     }
 
-    /// Tải được KHI VÀ CHỈ KHI: model cục bộ, chưa có tệp, và không bị chặn vì thiếu checksum.
+    /// Chỉ cho tải model cục bộ mà engine thực sự báo có thể tải.
     public static func canDownload(_ row: ModelPickerRow) -> Bool {
-        if case .notDownloaded(let reason) = row.availability, row.kind == "local" { return reason != "checksum_unverified" }
-        return false
+        row.kind == "local" && row.availability == .notDownloaded(reason: "not_downloaded")
     }
 
     /// Model chọn được NGAY trong Cài đặt: chỉ model cục bộ ĐÃ CÓ tệp (không tải/giấy phép trong ô chọn nhanh —

@@ -119,6 +119,7 @@ public struct StatusModel: Equatable, Sendable {
     public var lastError: String?
     /// "Thử lại lần cuối" chỉ bật khi còn âm thanh trong RAM và không đang bận.
     public var canRetryLast: Bool
+    public var canUndoCancelledDictation: Bool
     public var launchAtLogin: Bool
     public var conflictWarning: String?
     public var hotkeysActive: Bool
@@ -140,13 +141,15 @@ public struct StatusModel: Equatable, Sendable {
     public init(engineSummary: String, models: [ModelStatus], permissions: [PermissionItem], mode: DictationMode,
                 lastError: String?, canRetryLast: Bool, launchAtLogin: Bool, conflictWarning: String?,
                 hotkeysActive: Bool, engineHasFailed: Bool, engineReady: Bool, engineBlocked: Bool,
-                modelBootstrapStatus: String? = nil, menuBarIconReminder: String? = nil) {
+                modelBootstrapStatus: String? = nil, menuBarIconReminder: String? = nil,
+                canUndoCancelledDictation: Bool = false) {
         self.engineSummary = engineSummary
         self.models = models
         self.permissions = permissions
         self.mode = mode
         self.lastError = lastError
         self.canRetryLast = canRetryLast
+        self.canUndoCancelledDictation = canUndoCancelledDictation
         self.launchAtLogin = launchAtLogin
         self.conflictWarning = conflictWarning
         self.hotkeysActive = hotkeysActive
@@ -162,7 +165,8 @@ public struct StatusModel: Equatable, Sendable {
     public static func build(engineState: EngineState, configError: ClientError?, lastError: String?,
                               permissions: [PermissionItem], mode: DictationMode, canRetryLast: Bool,
                               launchAtLogin: Bool, conflictWarning: String?, hotkeysActive: Bool,
-                              modelBootstrapStatus: String? = nil, menuBarIconReminder: String? = nil) -> StatusModel {
+                              modelBootstrapStatus: String? = nil, menuBarIconReminder: String? = nil,
+                              canUndoCancelledDictation: Bool = false) -> StatusModel {
         let (summary, models) = engineSummaryAndModels(engineState: engineState, configError: configError)
         let failed: Bool
         if case .failed = engineState { failed = true } else { failed = false }
@@ -174,7 +178,7 @@ public struct StatusModel: Equatable, Sendable {
                             lastError: lastError, canRetryLast: canRetryLast, launchAtLogin: launchAtLogin,
                             conflictWarning: conflictWarning, hotkeysActive: hotkeysActive, engineHasFailed: failed,
                             engineReady: ready, engineBlocked: blocked, modelBootstrapStatus: modelBootstrapStatus,
-                            menuBarIconReminder: menuBarIconReminder)
+                            menuBarIconReminder: menuBarIconReminder, canUndoCancelledDictation: canUndoCancelledDictation)
     }
 
     static func engineSummaryAndModels(engineState: EngineState, configError: ClientError?) -> (String, [ModelStatus]) {

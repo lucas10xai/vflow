@@ -135,6 +135,61 @@ public final class HistoryStore: @unchecked Sendable {
         return removed
     }
 
+    /// Chỉ thay kết quả đã so sánh, giữ nguyên vị trí dòng, siêu dữ liệu bản ghi và các dòng khác.
+    @discardableResult
+    public func replace(_ old: HistoryEntry, with new: HistoryEntry) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let url = URL(fileURLWithPath: path)
+        let original: Data
+        do {
+            original = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return false
+        } catch {
+            throw HistoryError.io(error.localizedDescription)
+        }
+        var start = original.startIndex
+        while start < original.endIndex {
+            let end = original[start...].firstIndex(of: 10) ?? original.endIndex
+            let line = original[start..<end]
+            if let current = Self.decode(String(decoding: line, as: UTF8.self)), current.id == old.id {
+                guard current == old, current.at >= clock().addingTimeInterval(-Double(maxAgeDays) * 86400) else { return false }
+                do {
+                    guard var fields = try JSONSerialization.jsonObject(with: line) as? [String: Any] else { return false }
+                    fields["text"] = new.text
+                    fields["text_raw"] = new.textRaw
+                    fields["model"] = new.model
+                    fields["mode"] = new.mode
+                    fields["total_ms"] = new.totalMs
+                    fields["degraded_reason"] = new.degradedReason
+                    let replacement = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+                    var body = original
+                    body.replaceSubrange(start..<end, with: replacement)
+                    try Self.atomicWrite(body, to: url)
+                    return true
+                } catch let error as HistoryError {
+                    throw error
+                } catch {
+                    throw HistoryError.io(error.localizedDescription)
+                }
+            }
+            start = end < original.endIndex ? original.index(after: end) : end
+        }
+        return false
+    }
+
+    /// Tạo tệp tạm cùng thư mục với quyền 0600 ngay từ lúc mở rồi mới thay tệp cũ.
+    private static func atomicWrite(_ body: Data, to destination: URL) throws {
+        let temp = destination.deletingLastPathComponent().appendingPathComponent(".history-\(UUID().uuidString)")
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw HistoryError.io(String(cString: strerror(errno))) }
+        defer { _ = unlink(temp.path) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: body)
+        try file.close()
+        guard rename(temp.path, destination.path) == 0 else { throw HistoryError.io(String(cString: strerror(errno))) }
+    }
+
     /// Xoá toàn bộ, trả về MỌI mục có trong tệp TRƯỚC khi xoá (kể cả mục quá hạn chưa bị dọn và mục
     /// đang chờ báo `evicted`) — gọi phía trên dùng `audioId` của từng mục để dọn âm thanh lịch sử
     /// tương ứng phía engine (best-effort).

@@ -148,6 +148,73 @@ import Testing
         #expect(m.hover == nil && m.hoverDisplay == nil, "rời cửa sổ ⇒ bỏ viền")
     }
 
+    @Test func spotlightKeepsOnlyItsHoleBrightAndLeavesBackdropUntouched() throws {
+        let source = makeSource(wPt: 80, hPt: 60, scale: 2) { _ in }
+        let selection = ShotRect(minX: 10, minY: 10, width: 60, height: 40)
+        let hole = ShotRect(minX: 25, minY: 20, width: 20, height: 20)
+        let a = Annotation(shape: .spotlight(hole), color: .black, width: .medium)
+        let backdrop = ScreenshotBackdrop(fill: .paper, aspect: .square, margin: 8, corner: 0, shadow: false)
+        let original = try #require(ScreenshotRenderer.export(source: source, scale: 2, selection: selection, annotations: [], backdrop: backdrop))
+        let image = try #require(ScreenshotRenderer.export(source: source, scale: 2, selection: selection, annotations: [a], backdrop: backdrop))
+        #expect(image.width == 152 && image.height == 152)
+        #expect(isWhite(pixel(image, 65, 70)))
+        #expect(pixel(image, 25, 50).r < 100)
+        #expect(pixel(image, 4, 4).r == pixel(original, 4, 4).r)
+    }
+
+    @Test func backgroundKeepsNativeImagePixelsAndRoundsOnlyItsCorners() throws {
+        let source = makeSource(wPt: 40, hPt: 20, scale: 2) { ctx in
+            ctx.setFillColor(ScreenshotRenderer.cgColor(.red))
+            ctx.fill(CGRect(x: 19, y: 0, width: 1, height: 20))
+        }
+        let selection = ShotRect(minX: 0, minY: 0, width: 40, height: 20)
+        let backdrop = ScreenshotBackdrop(fill: .ink, margin: 8, corner: 5, shadow: false)
+        let image = try #require(ScreenshotRenderer.export(source: source, scale: 2, selection: selection, annotations: [], backdrop: backdrop))
+        #expect(image.width == 112 && image.height == 72)
+        #expect(isRed(pixel(image, 54, 36)) && isRed(pixel(image, 55, 36)))
+        #expect(isWhite(pixel(image, 53, 36)) && isWhite(pixel(image, 56, 36)))
+        #expect(pixel(image, 16, 16).r < 70)
+    }
+
+    @Test func translatedTextCoversItsOwnBoxAndCannotDrawOverRedaction() throws {
+        let source = makeSource(wPt: 180, hPt: 110, scale: 2) { _ in }
+        let selection = ShotRect(minX: 5, minY: 7, width: 160, height: 95)
+        let textBox = ShotRect(minX: 20, minY: 15, width: 80, height: 16)
+        let translated = Annotation(shape: .translatedText("Một dòng dịch dài hơn vị trí chữ gốc", rect: textBox),
+                                    color: .white, width: .medium)
+        let masked = Annotation(shape: .redact(ShotRect(minX: 20, minY: 19, width: 18, height: 6)), color: .black, width: .medium)
+        let image = try #require(ScreenshotRenderer.export(source: source, scale: 2, selection: selection, annotations: [masked, translated]))
+        #expect(isWhite(pixel(image, 29, 16)))
+        #expect(pixel(image, 184, 17).r < 60)
+        #expect(pixel(image, 35, 24).r == 0)
+        #expect((20..<44).contains { y in (72..<180).contains { x in pixel(image, x, y).r > 170 } })
+    }
+
+    @Test func editingDocumentRebasesCropAndKeepsSourceRedactedInFlattenedOutput() throws {
+        let source = makeSource(wPt: 50, hPt: 40, scale: 2) { ctx in
+            ctx.setFillColor(ScreenshotRenderer.cgColor(.blue))
+            ctx.fill(CGRect(x: 20, y: 12, width: 6, height: 6))
+        }
+        let shot = DisplayShot(image: source, scale: 2, size: CGSize(width: 50, height: 40),
+                               appKitFrame: CGRect(x: 0, y: 0, width: 50, height: 40), quartzOrigin: ShotPoint(x: 0, y: 0))
+        let model = ScreenshotModel(shots: [shot], windows: [])
+        model.activeDisplay = 0
+        model.selection = ShotRect(minX: 16.3, minY: 6.5, width: 20, height: 18)
+        model.commit(.redact(ShotRect(minX: 20, minY: 12, width: 6, height: 6)))
+        let edit = try #require(model.editSource())
+        let document = try ScreenshotDocument.decode(edit.document().encode())
+        #expect(document.annotations[0].shape == .redact(ShotRect(minX: 4, minY: 5.5, width: 6, height: 6)))
+        let flattened = try #require(model.renderResult())
+        #expect(isBlue(pixel(edit.image, 11, 14)))
+        #expect(pixel(flattened, 11, 14).b == 0)
+
+        model.commit(.mosaic(ShotRect(minX: 30, minY: 12, width: 3, height: 3)))
+        let analysis = try #require(model.analysisImage())
+        #expect(pixel(analysis, 11, 14).b == 0)
+        #expect(isWhite(pixel(edit.image, 30, 14)))
+        #expect(pixel(analysis, 30, 14).b == 0, "OCR/dịch không được nhận pixel gốc trong mosaic")
+    }
+
     // MARK: chữ — ô nhập và chữ đã chốt phải nằm CÙNG chỗ
 
     final class FlippedView: NSView { override var isFlipped: Bool { true } }

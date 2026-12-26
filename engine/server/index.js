@@ -5,12 +5,15 @@
  */
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync, createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { decodeAudio, durationMs, isSilence, resample, encodeWav } from '../stt/audio.js';
 import { applyAutoGain } from '../stt/gain.js';
-import { normalizeModelText } from '../stt/local.js';
+import { isPostMode } from '../post/config.js';
+import { createMeetingStore } from '../meeting/index.js';
+import { extraRoutes } from './extra-routes.js';
 import { tokenMatches } from './token.js';
 import {
   buildExport, validateImportPackage, mergeDictionary, mergeSnippets, mergeHistory,
@@ -39,12 +42,6 @@ const MAX_DICTIONARY_ENTRIES = 5000;
 const MAX_SNIPPET_ENTRIES = 500;
 /** Trần ký tự mỗi trường của POST /v1/command (contract/engine-api.md, mục Command Mode). */
 const COMMAND_FIELD_MAX = 20000;
-/** Giá trị query `mode` client được gửi (contract/engine-api.md, mục Chế độ: gồm cả tidy/dev,
- * không chỉ qua auto+app). */
-const MODES = new Set(['normal', 'clean', 'email', 'tidy', 'translate', 'dev', 'auto']);
-/** Chế độ thật có thể xuất hiện trong post.mode của phản hồi: `auto` đã được post/index.js (E1a)
- * phân giải thành một trong các chế độ cụ thể này (không bao giờ còn là "auto"). */
-const RESOLVED_MODES = new Set(['normal', 'clean', 'email', 'tidy', 'translate', 'dev']);
 const LANGS = new Set(['vi', 'en', 'auto']);
 
 const STATUS = {
@@ -54,6 +51,9 @@ const STATUS = {
   busy: 429,
   too_long: 413, // A1 (/v1/teach): audio > 15s, KHÔNG cắt (khác payload_too_large, báo lý do riêng)
   not_found: 404, // A6 (/v1/audio/<id>)
+  audio_missing: 409,
+  unsupported_platform: 503,
+  local_llm_missing: 503, local_llm_unsuitable: 503, local_llm_busy: 409, local_llm_integrity: 503, local_llm_download: 503, local_llm_startup: 503,
 };
 
 class HttpError extends Error {
@@ -69,7 +69,7 @@ class HttpError extends Error {
 function toHttpError(err, fallbackCode = 'internal') {
   if (err instanceof HttpError) return err;
   const code = /** @type {any} */ (err)?.code;
-  if (typeof code === 'string' && code in STATUS) {
+  if (typeof code === 'string' && Object.hasOwn(STATUS, code)) {
     const reason = /** @type {any} */ (err).reason;
     const msg = String(/** @type {any} */ (err).message || code);
     return new HttpError(/** @type {any} */ (code), reason && !msg.includes(reason) ? `${msg} (lý do: ${reason})` : msg);
@@ -153,20 +153,26 @@ const newId = () => `tr_${Date.now().toString(36)}${randomBytes(6).toString('hex
 
 /**
  * Hàng đợi tuần tự: mỗi lúc chỉ một lần nhận dạng (giữ RAM/CPU ổn định).
- * @returns {<T>(fn: () => Promise<T>) => Promise<T>}
+ * @returns {<T>(fn: () => Promise<T>, lowPriority?: boolean) => Promise<T>}
  */
 function serialQueue() {
-  let tail = Promise.resolve();
-  return (fn) => {
-    const run = tail.then(fn, fn);
-    tail = run.then(() => {}, () => {});
-    return run;
-  };
+  const foreground = [];
+  const background = [];
+  let busy = false;
+  function next() {
+    const fn = foreground.shift() ?? background.shift();
+    if (!fn) { busy = false; return; }
+    fn().finally(() => setImmediate(next));
+  }
+  return (fn, lowPriority = false) => new Promise((resolve, reject) => {
+    (lowPriority ? background : foreground).push(() => Promise.resolve().then(fn).then(resolve, reject));
+    if (!busy) { busy = true; setImmediate(next); }
+  });
 }
 
 /**
  * @typedef {{
- *   process: (input: { textRaw: string, mode: string, app?: string }) => Promise<{ text: string, mode?: string, applied: any[], rewrite: { used: boolean, error: string|null }, actions?: string[] }>,
+ *   process: (input: { textRaw: string, mode: string, app?: string, site?: string }) => Promise<{ text: string, mode?: string, applied: any[], rewrite: { used: boolean, error: string|null }, actions?: string[] }>,
  *   command?: (input: { instruction: string, selection: string, context: string, app?: string }) => Promise<{ text: string, kind: 'edit'|'draft', timings_ms?: Record<string, number> }>,
  *   dictionary: { list: () => any, replaceAll: (entries: any[]) => any, learnCorrection: (x: { before: string, after: string }) => any },
  * }} PostProcessor
@@ -224,6 +230,8 @@ const NOOP_STATS = {
  *   settings?: SettingsStore,
  *   stats?: StatsStore,
  *   home?: string,
+ *   localLlm?: ReturnType<typeof import('../llm/index.js').createLocalLlm>,
+ *   callMeetingLlm?: () => (args: any) => Promise<{text: string|null, error: string|null}>,
  *   log?: (entry: Record<string, unknown>) => void,
  *   maxAudioSeconds?: number,
  *   requestTimeoutMs?: number,
@@ -234,11 +242,20 @@ const NOOP_STATS = {
  */
 export function createServer({
   stt, post, token, snippets = NOOP_SNIPPETS, settings = NOOP_SETTINGS, stats = NOOP_STATS,
-  audio = NOOP_AUDIO, home,
+  audio = NOOP_AUDIO, home, localLlm, callMeetingLlm,
   log = () => {}, maxAudioSeconds = MAX_AUDIO_SECONDS, requestTimeoutMs = 60000,
 }) {
   if (!token) throw new Error('createServer cần token');
   const enqueue = serialQueue();
+  const meetings = home ? createMeetingStore({
+    home, log, callLlm: callMeetingLlm,
+    ensure: ({ model, lang }) => enqueue(() => stt.ensure(model, { language: lang }), true),
+    recognize: ({ model, lang }, samples, rate) => recognizeSegment(model, lang, samples, rate),
+  }) : null;
+  const extra = extraRoutes({
+    HttpError, sendJson, readBody, readJson, maxAudioBytes: MAX_AUDIO_BYTES, maxJsonBytes: MAX_SETTINGS_JSON_BYTES,
+    requestTimeoutMs, speechOptions, enqueue, stt, recognizeSegment, meetings, localLlm,
+  });
   const startedAt = Date.now();
   let teachBusy = false;
   /** @type {{ at: string, route: string, status: number, code: string }[]} */
@@ -246,14 +263,14 @@ export function createServer({
   /** @param {Record<string, unknown>} entry */
   function recordRecentError(entry) {
     if (!entry.code) return;
-    // /v1/audio/<id>: id là khoá tới âm thanh của người dùng ⇒ không để lại trong chẩn đoán.
-    const route = String(entry.route ?? '').replace(/^(\/v1\/audio\/)(?!export$).+$/, '$1:id');
+    const route = String(entry.route ?? '');
     recentErrors.push({ at: new Date().toISOString(), route, status: Number(entry.status), code: String(entry.code) });
     if (recentErrors.length > MAX_RECENT_ERRORS) recentErrors.shift();
   }
   let partialBusy = false;
   /** @type {http.Server} */
   const server = http.createServer(handle);
+  if (meetings) server.once('close', () => meetings.close());
   server.requestTimeout = requestTimeoutMs + 5000;
   server.headersTimeout = 10000;
 
@@ -273,7 +290,11 @@ export function createServer({
         throw new HttpError('unauthorized', 'Không nhận yêu cầu từ trình duyệt (có header Origin).', 403);
       }
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
-      entry.route = url.pathname;
+      // Không để khóa truy cập tới âm thanh hay cuộc họp vào log.
+      entry.route = url.pathname
+        .replace(/^(\/v1\/audio\/)(?!export$)[^/]+/, '$1:id')
+        .replace(/^(\/v1\/meetings\/)(?!diarization(?:\/|$))[^/]+/, '$1:id')
+        .replace(/^(\/v1\/llm\/local\/)(?!pull$)[^/]+/, '$1:id');
 
       if (url.pathname === '/healthz') {
         if (req.method !== 'GET') throw new HttpError('bad_request', 'Chỉ hỗ trợ GET.', 405);
@@ -295,7 +316,30 @@ export function createServer({
 
       if (url.pathname === '/v1/transcribe') {
         if (req.method !== 'POST') throw new HttpError('bad_request', 'Chỉ hỗ trợ POST.', 405);
-        await transcribe(req, res, url, entry);
+        const options = dictationOptions(url);
+        await transcribe(res, entry, options, decodeAudio(await readBody(req, MAX_AUDIO_BYTES), req.headers['content-type']));
+        return;
+      }
+      if (url.pathname === '/v1/models/warm') {
+        if (req.method !== 'POST') throw new HttpError('bad_request', 'Chỉ hỗ trợ POST.', 405);
+        const { model, lang } = speechOptions(url);
+        entry.model = model;
+        const { load_ms } = await withTimeout(enqueue(() => stt.warm(model, { language: lang })), requestTimeoutMs, 'Nạp model quá thời gian.');
+        sendJson(res, 200, { ok: true, load_ms });
+        entry.status = 200;
+        return;
+      }
+      if (url.pathname === '/v1/segments') {
+        if (req.method !== 'POST') throw new HttpError('bad_request', 'Chỉ hỗ trợ POST.', 405);
+        await extra.segments(req, res, url, entry);
+        return;
+      }
+      if (url.pathname === '/v1/meetings' || url.pathname.startsWith('/v1/meetings/')) {
+        await extra.meeting(req, res, url, entry);
+        return;
+      }
+      if (url.pathname === '/v1/llm/local' || url.pathname.startsWith('/v1/llm/local/')) {
+        await extra.llm(req, res, url, entry);
         return;
       }
       if (url.pathname === '/v1/dictionary') {
@@ -311,8 +355,22 @@ export function createServer({
           }
           await callPost(() => post.dictionary.replaceAll(body.entries));
           sendJson(res, 200, await callPost(() => post.dictionary.list()));
+        } else if (req.method === 'POST') {
+          const item = await readJson(req, MAX_SETTINGS_JSON_BYTES);
+          if (!item || typeof item.term !== 'string' || !Array.isArray(item.spoken)) {
+            throw new HttpError('bad_request', 'Cần JSON dạng {"term":"…","spoken":[…]}.');
+          }
+          // Không ghi đè mục khác nếu hai MCP client cùng thêm một lúc.
+          const result = await callPost(() => {
+            const { entries } = post.dictionary.list();
+            const term = item.term.normalize('NFC').trim();
+            if (entries.some((e) => e.term === term)) throw new HttpError('bad_request', 'Thuật ngữ này đã có trong từ điển.');
+            const { count } = post.dictionary.replaceAll([...entries, { term, spoken: item.spoken }]);
+            return { term, count };
+          });
+          sendJson(res, 200, result);
         } else {
-          throw new HttpError('bad_request', 'Chỉ hỗ trợ GET hoặc PUT.', 405);
+          throw new HttpError('bad_request', 'Chỉ hỗ trợ GET, POST hoặc PUT.', 405);
         }
         entry.status = 200;
         return;
@@ -354,7 +412,9 @@ export function createServer({
           if (!body || typeof body !== 'object' || Array.isArray(body)) {
             throw new HttpError('bad_request', 'Cần JSON object.');
           }
-          sendJson(res, 200, await callPost(() => settings.update(body)));
+          const updated = await callPost(() => settings.update(body));
+          stt.refreshIdleTimers?.();
+          sendJson(res, 200, updated);
         } else {
           throw new HttpError('bad_request', 'Chỉ hỗ trợ GET hoặc PUT.', 405);
         }
@@ -376,6 +436,8 @@ export function createServer({
         if (typeof post.translate !== 'function') throw new HttpError('internal', 'Chưa cấu hình dịch cho engine này.');
         const result = await callPost(() => post.translate({ text: body.text, target: body.target.toLowerCase(), ...(body.formality ? { formality: body.formality } : {}) }));
         if (result?.error === 'cloud_disabled') throw new HttpError('cloud_disabled', 'Dịch gửi văn bản ra ngoài; hãy bật cloud_llm để tiếp tục.');
+        if (result?.error === 'local_llm_missing') throw new HttpError('local_llm_missing', 'Chưa có model LLM trong máy. Hãy tải model trong Cài đặt.');
+        if (result?.error === 'local_llm_unsuitable') throw new HttpError('local_llm_unsuitable', 'Model LLM trong máy đang chọn dịch sai nghĩa. Hãy chọn Qwen3 4B hoặc máy chủ đã cấu hình.');
         if (result?.error === 'timeout') sendJson(res, 200, { text: null, degraded: true, degraded_reason: 'llm_timeout' });
         else if (result?.error === 'translate_guard') sendJson(res, 200, { text: null, degraded: true, degraded_reason: 'translate_guard' });
         else if (result?.error) sendJson(res, 200, { text: null, degraded: true, degraded_reason: 'llm_error' });
@@ -462,6 +524,11 @@ export function createServer({
       }
       if (url.pathname.startsWith('/v1/audio/')) {
         const id = url.pathname.slice('/v1/audio/'.length);
+        if (id.endsWith('/transcribe')) {
+          if (req.method !== 'POST') throw new HttpError('bad_request', 'Chỉ hỗ trợ POST.', 405);
+          await audioTranscribe(res, url, id.slice(0, -'/transcribe'.length), entry);
+          return;
+        }
         if (req.method === 'GET') {
           await audioGet(res, id, entry);
         } else if (req.method === 'DELETE') {
@@ -543,27 +610,48 @@ export function createServer({
     entry.status = 200;
   }
 
-  /**
-   * @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {URL} url
-   * @param {Record<string, unknown>} entry
-   */
-  async function transcribe(req, res, url, entry) {
-    const id = newId();
-    entry.id = id;
-    const q = url.searchParams;
-    const model = q.get('model') || stt.defaultModel;
-    const mode = q.get('mode') || 'normal';
-    const lang = q.get('lang') || settings.get().stt_language || 'vi';
-    const app = q.get('app') || undefined;
-    if (!MODES.has(mode)) throw new HttpError('bad_request', `mode không hợp lệ: ${mode}`);
+  function speechOptions(url) {
+    const model = url.searchParams.get('model') || stt.defaultModel;
+    const lang = url.searchParams.get('lang') || settings.get().stt_language || 'vi';
     if (!LANGS.has(lang)) throw new HttpError('bad_request', `lang không hợp lệ: ${lang}`);
     if (!stt.isKnown(model)) throw new HttpError('bad_request', `Không có model "${model}".`);
-    entry.model = model;
+    return { model, lang };
+  }
 
-    let bytes = await readBody(req, MAX_AUDIO_BYTES);
+  function dictationOptions(url) {
+    const mode = url.searchParams.get('mode') || 'normal';
+    if (!isPostMode(mode)) throw new HttpError('bad_request', `mode không hợp lệ: ${mode}`);
+    const app = url.searchParams.get('app') || undefined;
+    const site = url.searchParams.get('site') || undefined;
+    return { ...speechOptions(url), mode, app, site };
+  }
+
+  async function recognizeSegment(model, lang, pcm, sampleRate, signal) {
+    return enqueue(async () => {
+      signal?.throwIfAborted();
+      return (await stt.transcribe(model, { pcm, sampleRate, language: lang })).text;
+    }, true);
+  }
+
+  async function audioTranscribe(res, url, id, entry) {
+    const file = AUDIO_ID_RE.test(id) ? audio.pathFor(id) : null;
+    if (!file) throw new HttpError('not_found', 'Không có tệp âm thanh này.');
+    const options = dictationOptions(url);
+    let wave;
+    try {
+      wave = decodeAudio(await readFile(file), 'audio/wav');
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new HttpError('not_found', 'Không có tệp âm thanh này.');
+      throw error;
+    }
+    await transcribe(res, entry, options, wave, false);
+  }
+
+  async function transcribe(res, entry, { model, lang, mode, app, site }, wave, dictation = true) {
+    const id = newId();
+    entry.id = id;
+    entry.model = model;
     const tBody = performance.now();
-    let wave = decodeAudio(bytes, req.headers['content-type']);
-    bytes = new Uint8Array(0); // bỏ tham chiếu tới thân yêu cầu sớm
     const audioMs = durationMs(wave.samples.length, wave.sampleRate);
     entry.audio_ms = audioMs;
     if (audioMs > maxAudioSeconds * 1000) {
@@ -572,7 +660,7 @@ export function createServer({
 
     // A6 (audio_history): giữ bản 16kHz mono để có thể ghi WAV SAU KHI hậu xử lý thành công — chỉ
     // tính khi cài đặt đang bật (tránh resample tốn CPU vô ích khi tắt, mặc định).
-    const audioHistoryOn = settings.get().audio_history === true;
+    const audioHistoryOn = dictation && settings.get().audio_history === true;
     const wavForHistory = audioHistoryOn ? () => encodeWav(resample(wave.samples, wave.sampleRate, 16000), 16000) : null;
 
     const work = enqueue(async () => {
@@ -597,7 +685,7 @@ export function createServer({
     if (!r.silent) {
       const t0 = performance.now();
       postOut = await withTimeout(
-        Promise.resolve().then(() => post.process({ textRaw: r.textRaw, mode, ...(app ? { app } : {}) })),
+        Promise.resolve().then(() => post.process({ textRaw: r.textRaw, mode, ...(app ? { app } : {}), ...(site ? { site } : {}) })),
         requestTimeoutMs, 'Hậu xử lý quá thời gian.',
       );
       postMs = Math.round(performance.now() - t0);
@@ -607,7 +695,7 @@ export function createServer({
     /** @type {Record<string, unknown>} */
     const body = {
       // Chế độ thực sự đã áp (auto đã phân giải) nếu hậu xử lý báo; không thì chế độ yêu cầu.
-      id, model, mode: typeof postOut.mode === 'string' && RESOLVED_MODES.has(postOut.mode) ? postOut.mode : mode, language: lang,
+      id, model, mode: postOut.mode !== 'auto' && isPostMode(postOut.mode) ? postOut.mode : mode, language: lang,
       text_raw: r.textRaw,
       text: postOut.text,
       audio_ms: audioMs,
@@ -619,13 +707,14 @@ export function createServer({
         rewrite: postOut.rewrite ?? { used: false, error: null },
         degraded: postOut.degraded === true,
         degraded_reason: typeof postOut.degraded_reason === 'string' ? postOut.degraded_reason : null,
+        ...(postOut.hook ? { hook: postOut.hook } : {}),
       },
     };
     if (r.silent) body.silence = true;
     const success = !r.silent && typeof body.text === 'string' && body.text.trim() !== '';
     // Thống kê (item 1): mỗi dictation THÀNH CÔNG (không rỗng, không Command Mode — route này
     // không phải Command Mode) cộng bộ đếm, nếu stats_enabled (mặc định true).
-    if (success && settings.get().stats_enabled !== false) {
+    if (dictation && success && settings.get().stats_enabled !== false) {
       stats.record({ text: /** @type {string} */ (body.text), audioMs, app: app ?? null });
     }
     // A6 (audio_history): ghi WAV CHỈ khi dictation thành công; audio_id vắng mặt nếu không ghi
@@ -696,6 +785,7 @@ export function createServer({
     const applied = { dictionary: 0, snippets: 0, settings: 0, stats_days: 0, history: 0 };
     if (validated.settings !== null) {
       await callPost(() => settings.update(validated.settings));
+      stt.refreshIdleTimers?.();
       applied.settings = Object.keys(validated.settings).length;
     }
     if (validated.dictionary !== null) {
@@ -804,7 +894,7 @@ export function createServer({
   }
 
   /**
-   * POST /v1/teach (A1): nghe thử để dạy từ — trả CHỮ THÔ của STT (chữ thường, cắt khoảng trắng),
+   * POST /v1/teach (A1): nghe thử để dạy từ — trả CHỮ THÔ của STT với chữ hoa và dấu câu của model,
    * KHÔNG qua từ điển/làm sạch/dấu câu/snippet/LLM (mục đích là thấy model nghe sai ra sao), KHÔNG
    * ghi history/thống kê/âm thanh. Tối đa 1 yêu cầu đồng thời (bận ⇒ 429 busy), audio tối đa
    * {@link MAX_TEACH_AUDIO_SECONDS}s (dài hơn ⇒ 413 too_long, KHÔNG cắt).
@@ -825,14 +915,12 @@ export function createServer({
       if (audioMs > MAX_TEACH_AUDIO_SECONDS * 1000) {
         throw new HttpError('too_long', `Âm thanh dài ${(audioMs / 1000).toFixed(1)} s, vượt giới hạn ${MAX_TEACH_AUDIO_SECONDS} s (không tự cắt).`);
       }
-      await stt.ensure(model, { language: lang });
-      let heard = '';
-      let sttMs = 0;
-      if (!isSilence(wave.samples, wave.sampleRate)) {
+      const { heard, sttMs } = await enqueue(async () => {
+        await stt.ensure(model, { language: lang });
+        if (isSilence(wave.samples, wave.sampleRate)) return { heard: '', sttMs: 0 };
         const r = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate, language: lang });
-        heard = normalizeModelText(r.text);
-        sttMs = r.stt_ms;
-      }
+        return { heard: r.text, sttMs: r.stt_ms };
+      });
       entry.stt_ms = sttMs;
       sendJson(res, 200, { heard, audio_ms: audioMs, stt_ms: sttMs });
       entry.status = 200;

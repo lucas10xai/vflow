@@ -21,13 +21,16 @@ struct ModelPickerSection: View {
         Section("Model nhận dạng") {
             if !loaded {
                 Text("Đang tải danh sách model…").foregroundStyle(.secondary)
-            } else if selectable.isEmpty {
-                Text("Chưa có model nào được tải.").foregroundStyle(.secondary)
+            } else if selectable.isEmpty, choice == nil {
+                if error == nil { Text("Chưa có model nào chọn được.").foregroundStyle(.secondary) }
             } else {
                 Picker("Model", selection: Binding(get: { choice }, set: { change(to: $0) })) {
                     Text("Mặc định của engine").tag(String?.none)
                     ForEach(selectable) { row in
                         Text(Self.name(row)).tag(Optional(row.id))
+                    }
+                    if let choice, !selectable.contains(where: { $0.id == choice }) {
+                        Text("Không khả dụng: \(choice)").tag(Optional(choice)).disabled(true)
                     }
                 }
                 .disabled(busy)
@@ -41,8 +44,13 @@ struct ModelPickerSection: View {
                     Text("Dùng model mặc định trong cấu hình engine (`default_model`).").font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            ForEach(rows.filter { $0.availability.runtimeUnsupported }) { row in
+                Text("\(Self.name(row)): \(row.availability.statusText).")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
+                Button("Thử lại") { Task { await reload() } }
             }
             Button("Quản lý model… (tải thêm, xoá, giấy phép)") { controller.openModelManagement() }
                 .font(.footnote)
@@ -57,9 +65,13 @@ struct ModelPickerSection: View {
     }
 
     private func reload() async {
-        if case .success(let models) = await controller.fetchModels() {
+        switch await controller.fetchModels() {
+        case .success(let models):
             rows = ModelPickerBuilder.rows(models: models, selectedID: controller.selectedModelID)
             choice = controller.selectedModelID
+            error = nil
+        case .failure(let failure):
+            error = ErrorText.message(failure)
         }
         loaded = true
     }
@@ -73,6 +85,7 @@ struct ModelPickerSection: View {
             onChanged()
             return
         }
+        guard selectable.contains(where: { $0.id == id }) else { return }
         busy = true
         Task {
             let result = await controller.activateModel(id)

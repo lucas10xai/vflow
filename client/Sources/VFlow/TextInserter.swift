@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import VFlowCore
 
 /// NSPasteboard thật, giữ mọi kiểu dữ liệu của mọi mục.
@@ -35,52 +36,69 @@ final class SystemPasteboard: PasteboardStore {
     }
 }
 
+enum PostedKeystroke {
+    /// Tap nội bộ phải bỏ qua phím do chính vflow gửi (vd. voice command gọi cùng một phím nóng).
+    static let marker: Int64 = 0x7646_6C6F_775F_4B65
+
+    static var secureInput: Bool { IsSecureEventInputEnabled() }
+
+    static func send(_ chord: HotkeyChord) -> Bool {
+        guard CGPreflightPostEventAccess(), let source = CGEventSource(stateID: .privateState) else { return false }
+        var flags = CGEventFlags()
+        if chord.command { flags.insert(.maskCommand) }
+        if chord.option { flags.insert(.maskAlternate) }
+        if chord.control { flags.insert(.maskControl) }
+        if chord.shift { flags.insert(.maskShift) }
+        return post(source, code: CGKeyCode(chord.keyCode), flags: flags)
+    }
+
+    static func type(_ text: String) -> Bool {
+        guard !secureInput, CGPreflightPostEventAccess(),
+              let source = CGEventSource(stateID: .privateState) else { return false }
+        for unit in DirectTypingUnit.split(text) {
+            switch unit {
+            case .lineBreak:
+                guard post(source, code: 36) else { return false }
+            case .grapheme(let character):
+                // Gửi Unicode có sẵn; KHÔNG gõ chuỗi Telex/VNI hoặc đổi bộ gõ của người dùng.
+                // Một số IME/app vẫn diễn giải lại mã phím ảo: những app đó nên dùng chế độ Dán.
+                guard post(source, code: 0, text: String(character)) else { return false }
+            }
+        }
+        return true
+    }
+
+    private static func post(_ source: CGEventSource, code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) -> Bool {
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return false }
+        down.flags = flags
+        up.flags = flags
+        down.setIntegerValueField(.eventSourceUserData, value: marker)
+        up.setIntegerValueField(.eventSourceUserData, value: marker)
+        if let text {
+            let units = Array(text.utf16)
+            units.withUnsafeBufferPointer { buffer in
+                down.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
+                up.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
+            }
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
+    }
+}
+
 enum PasteKeystroke {
-    /// Quyền gửi sự kiện tổng hợp (System Settings › Trợ năng).
     static func allowed() -> Bool { CGPreflightPostEventAccess() }
-
-    /// ⌘V tổng hợp (mã phím ảo 9 = vị trí phím V trên bố cục ANSI).
-    static func send() -> Bool {
-        guard allowed() else { return false }
-        let src = CGEventSource(stateID: .hidSystemState)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: false) else { return false }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        return true
-    }
+    static func send() -> Bool { PostedKeystroke.send(HotkeyChord(command: true, keyCode: 9)) }
 }
 
-/// ⌘C tổng hợp dùng để lấy đoạn đang chọn khi không có Accessibility (xem `SelectionCapture`).
 enum CopyKeystroke {
-    /// Mã phím ảo 8 = vị trí phím C trên bố cục ANSI.
-    static func send() -> Bool {
-        guard CGPreflightPostEventAccess() else { return false }
-        let src = CGEventSource(stateID: .hidSystemState)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: false) else { return false }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        return true
-    }
+    static func send() -> Bool { PostedKeystroke.send(HotkeyChord(command: true, keyCode: 8)) }
 }
 
-/// Phím Return tổng hợp, gửi sau khi dán nếu `post.actions` chứa `"enter"` (xem `EnterAction`).
 enum ReturnKeystroke {
-    /// Mã phím ảo 36 = Return.
-    static func send() -> Bool {
-        guard CGPreflightPostEventAccess() else { return false }
-        let src = CGEventSource(stateID: .hidSystemState)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: false) else { return false }
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        return true
-    }
+    static func send() -> Bool { PostedKeystroke.send(HotkeyChord(keyCode: 36)) }
 }
 
 /// Đưa app đích (app đang focus lúc bắt đầu ghi) trở lại phía trước TRƯỚC khi dán, CHỈ khi vflow (hoặc
@@ -102,14 +120,7 @@ enum PasteTargetActivator {
 /// `nil` ⇒ không có AX hoặc không có đoạn chọn — gọi `CopyKeystroke` để thử tiếp (xem `SelectionCapture`).
 enum AXSelection {
     static func selectedText() -> String? {
-        let systemWide = AXUIElementCreateSystemWide()
-        var focusedRef: AnyObject?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef else { return nil }
-        let axElement = focused as! AXUIElement
-        var selectedRef: AnyObject?
-        guard AXUIElementCopyAttributeValue(axElement, kAXSelectedTextAttribute as CFString, &selectedRef) == .success,
-              let text = selectedRef as? String else { return nil }
-        return text
+        guard let element = AXRead.focusedElement() else { return nil }
+        return AXRead.attribute(element, kAXSelectedTextAttribute) as? String
     }
 }

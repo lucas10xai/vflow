@@ -28,7 +28,20 @@ public enum OCRText {
     /// Ghép các khối thành văn bản đúng thứ tự đọc: hàng từ TRÊN xuống, trong hàng từ TRÁI sang phải. Hai khối cùng hàng
     /// khi chồng lấn theo chiều dọc ≥ 50% chiều cao của khối thấp hơn. Khối rỗng bị bỏ.
     public static func join(_ boxes: [OCRBox]) -> String {
-        let usable = boxes.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        rows(boxes).map { row in
+            var line = ""
+            var previousRight: Double?
+            for b in row {
+                if let r = previousRight { line += (b.x - r) > columnGap ? "  " : " " }
+                line += b.text.trimmingCharacters(in: .whitespaces)
+                previousRight = b.right
+            }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    static func rows(_ boxes: [OCRBox]) -> [[OCRBox]] {
+        let usable = boxes.filter { $0.width > 0 && $0.height > 0 && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let ordered = usable.sorted { $0.top != $1.top ? $0.top > $1.top : $0.x < $1.x }
         var rows: [[OCRBox]] = []
         var rowBottom: [Double] = []   // đáy của khối đầu hàng — để đo chồng lấn
@@ -44,17 +57,7 @@ public enum OCRText {
                 rowBottom.append(b.y)
             }
         }
-        return rows.map { row in
-            let sorted = row.sorted { $0.x < $1.x }
-            var line = ""
-            var previousRight: Double?
-            for b in sorted {
-                if let r = previousRight { line += (b.x - r) > columnGap ? "  " : " " }
-                line += b.text.trimmingCharacters(in: .whitespaces)
-                previousRight = b.right
-            }
-            return line
-        }.joined(separator: "\n")
+        return rows.map { $0.sorted { $0.x < $1.x } }
     }
 
     private static func overlapRatio(top: Double, bottom: Double, _ b: OCRBox) -> Double {

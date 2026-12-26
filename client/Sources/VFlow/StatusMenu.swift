@@ -84,6 +84,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(action("Mở cửa sổ vflow", symbol: "macwindow") { [weak controller] in controller?.openStatusWindow() })
         menu.addItem(action("Chèn lại câu vừa rồi", symbol: "arrow.uturn.backward") { [weak controller] in controller?.reinsertLastSentence() })
+        let undo = action("Hoàn tác huỷ lượt nói", symbol: "arrow.uturn.backward.circle") { [weak controller] in controller?.undoCancelledDictation() }
+        undo.isEnabled = model.canUndoCancelledDictation
+        menu.addItem(undo)
+        menu.addItem(action(controller.talkDraw.isActive ? "Kết thúc vẽ và nói" : "Vẽ và nói", symbol: "pencil.line") { [weak controller] in controller?.toggleTalkDraw() })
+        menu.addItem(action(controller.screenRecord.isActive ? "Dừng quay màn hình" : "Quay màn hình", symbol: "record.circle") { [weak controller] in controller?.toggleScreenRecord() })
+        menu.addItem(action(controller.meeting.isActive ? "Dừng ghi cuộc họp" : "Ghi cuộc họp", symbol: "person.2") { [weak controller] in controller?.toggleMeeting() })
+        menu.addItem(action(controller.readAloud.isActive ? "Dừng đọc to" : "Đọc to", symbol: "speaker.wave.2") { [weak controller] in controller?.toggleReadAloud() })
         menu.addItem(action("Chụp màn hình", symbol: "camera.viewfinder") { [weak controller] in controller?.startScreenshot(afterDelay: 0.3) })
         let again = action("Chụp lại vùng vừa chụp", symbol: "arrow.counterclockwise") { [weak controller] in controller?.repeatLastScreenshot(afterDelay: 0.3) }
         again.isEnabled = controller.hasLastScreenshotRegion
@@ -129,17 +136,36 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         menu.addItem(sectionHeader("Chế độ"))
+        let settings = controller.cachedSettings
+        let customID = controller.defaults.string(forKey: "customModeId")
+        let localInstalled = controller.selectedLocalLlmInstalled
         for m in DictationMode.allCases {
-            let it = action(m.title, symbol: m.sendsTextToCloud ? "cloud" : "lock.fill") { [weak controller] in controller?.mode = m }
-            it.state = model.mode == m ? .on : .off
-            if let reason = ModeAvailability.disabledReason(m, cloudLlm: controller.cachedSettings.cloudLlm) {
+            let privacy = ModeCloudLabel.text(m, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
+            let it = action(m.title, symbol: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill") { [weak controller] in controller?.mode = m }
+            it.state = customID == nil && controller.mode == m ? .on : .off
+            it.toolTip = privacy
+            if let reason = ModeAvailability.disabledReason(m, provider: settings.llmProvider,
+                                                             cloudLlm: settings.cloudLlm, localModelInstalled: localInstalled) {
                 it.isEnabled = false
                 it.toolTip = reason
             }
             menu.addItem(it)
         }
-        if !controller.cachedSettings.cloudLlm {
-            menu.addItem(action("Bật dịch ở Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettingsWindow(tab: .advanced) })
+        for mode in settings.customModes {
+            let item = action(mode.name, symbol: "slider.horizontal.3") { [weak controller] in
+                controller?.defaults.set(mode.id, forKey: "customModeId")
+            }
+            item.state = customID == mode.id ? .on : .off
+            item.toolTip = ModeCloudLabel.text(usesLlm: true, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
+            if settings.llmProvider == .local, let reason = ModeAvailability.localDisabledReason(localInstalled) {
+                item.isEnabled = false
+                item.toolTip = reason
+            }
+            menu.addItem(item)
+        }
+        if ModeAvailability.disabledReason(.translate, provider: settings.llmProvider,
+                                           cloudLlm: settings.cloudLlm, localModelInstalled: localInstalled) != nil {
+            menu.addItem(action("Thiết lập dịch ở Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettingsWindow(tab: .advanced) })
         }
         menu.addItem(.separator())
 
@@ -170,6 +196,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         login.state = model.launchAtLogin ? .on : .off
         menu.addItem(login)
         menu.addItem(action("Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettingsWindow() })
+        if let tag = controller.updateChecker.available?.tagName {
+            menu.addItem(action("Có bản vflow \(tag)…", symbol: "arrow.down.circle") { [weak controller] in
+                controller?.openSettingsWindow(tab: .advanced)
+            })
+        }
         menu.addItem(action("Mở thư mục dữ liệu (~/.vflow)", symbol: "folder") { [weak controller] in controller?.openDataFolder() })
         menu.addItem(action("Hướng dẫn cấp quyền…", symbol: "questionmark.circle") { [weak controller] in controller?.openStatusWindow() })
         menu.addItem(.separator())

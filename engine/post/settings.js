@@ -1,8 +1,12 @@
 // Cài đặt người dùng (GET/PUT /v1/settings, contract/engine-api.md mục Cài đặt người dùng).
 // Lưu chung ~/.vflow/config.json (bảo toàn các khoá khác: rewrite.*, auto.apps, …).
 import { readFileSync, statSync, writeFileSync, renameSync, mkdirSync, chmodSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { isRuleMode } from './config.js';
+import { validateCustomModes } from './custommodes.js';
+import { validateSiteRules } from './siterules.js';
+import { validateVoiceCommands } from './voicecommands.js';
 
 // `llm_timeout_ms` mặc định 3500 (trước là 8000 — quá lâu để người dùng chờ, xem contract/engine-api.md
 // mục "Thời hạn LLM"); người dùng đã tự đặt giá trị khác thì giữ nguyên (mặc định chỉ áp khi khoá
@@ -32,6 +36,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
   stt_language: 'vi',
   translate_target: 'en',
   translate_formality: 'neutral',
+  number_format: true,
+  llm_provider: 'remote',
+  local_llm_model: null,
+  custom_modes: Object.freeze([]),
+  site_rules: Object.freeze({}),
+  voice_commands: Object.freeze([]),
+  file_tags: true,
+  file_tag_roots: Object.freeze([]),
+  hook_enabled: false,
+  model_idle_minutes: 15,
 });
 
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
@@ -39,8 +53,6 @@ const MAX_MODEL_LEN = 200;
 const MAX_APP_RULES = 100;
 /** Bundle id dạng reverse-DNS (ví dụ "com.apple.Terminal", "com.todesktop.230313mzl4w4u92"). */
 export const BUNDLE_ID_RE = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)+$/;
-/** Chế độ hợp lệ cho một luật app_rules (không có "auto" — tránh đệ quy). */
-export const APP_RULE_MODES = ['normal', 'clean', 'dev', 'tidy', 'email'];
 export const TONES = ['neutral', 'formal', 'casual'];
 export const STT_LANGUAGES = ['vi', 'en', 'auto'];
 
@@ -62,9 +74,7 @@ function validateAppRules(rules) {
   if (entries.length > MAX_APP_RULES) throw new SettingsError(`app_rules tối đa ${MAX_APP_RULES} mục`);
   for (const [id, mode] of entries) {
     if (!BUNDLE_ID_RE.test(id)) throw new SettingsError(`app_rules: bundle id không hợp lệ "${id}"`);
-    if (!APP_RULE_MODES.includes(mode)) {
-      throw new SettingsError(`app_rules["${id}"] phải là một trong: ${APP_RULE_MODES.join(', ')}`);
-    }
+    if (!isRuleMode(mode)) throw new SettingsError(`app_rules["${id}"]: chế độ không hợp lệ`);
   }
   return { ...rules };
 }
@@ -103,7 +113,49 @@ function validateValues(v) {
   if (!STT_LANGUAGES.includes(v.stt_language)) throw new SettingsError(`stt_language phải là một trong: ${STT_LANGUAGES.join(', ')}`);
   if (typeof v.translate_target !== 'string' || !/^[a-z]{2,3}$/i.test(v.translate_target)) throw new SettingsError('translate_target phải là mã ISO 2–3 chữ cái');
   if (!TONES.includes(v.translate_formality)) throw new SettingsError(`translate_formality phải là một trong: ${TONES.join(', ')}`);
+
+  for (const k of ['number_format', 'file_tags', 'hook_enabled']) {
+    if (typeof v[k] !== 'boolean') throw new SettingsError(`${k} phải là boolean`);
+  }
+  if (v.llm_provider !== 'remote' && v.llm_provider !== 'local') throw new SettingsError('llm_provider phải là remote hoặc local');
+  if (v.local_llm_model !== null && (typeof v.local_llm_model !== 'string'
+    || !v.local_llm_model.trim() || v.local_llm_model.length > MAX_MODEL_LEN || /\p{Cc}/u.test(v.local_llm_model))) {
+    throw new SettingsError(`local_llm_model phải là chuỗi khác rỗng tối đa ${MAX_MODEL_LEN} ký tự hoặc null`);
+  }
+  if (!Number.isInteger(v.model_idle_minutes) || v.model_idle_minutes < 0 || v.model_idle_minutes > 240) {
+    throw new SettingsError('model_idle_minutes phải là số nguyên 0–240');
+  }
+  if (!Array.isArray(v.file_tag_roots) || v.file_tag_roots.length > 10) {
+    throw new SettingsError('file_tag_roots phải là mảng tối đa 10 đường dẫn tuyệt đối');
+  }
+  for (const path of v.file_tag_roots) {
+    if (typeof path !== 'string' || path.includes('\0') || !isAbsolute(path)) throw new SettingsError('file_tag_roots phải chứa đường dẫn tuyệt đối');
+  }
+  v.file_tag_roots = Object.freeze([...v.file_tag_roots]);
+  try {
+    v.custom_modes = Object.freeze(validateCustomModes(v.custom_modes));
+    v.site_rules = Object.freeze(validateSiteRules(v.site_rules, isRuleMode));
+    v.voice_commands = Object.freeze(validateVoiceCommands(v.voice_commands));
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    throw new SettingsError(err.message);
+  }
   return v;
+}
+
+/** @param {unknown} patch */
+function patchKeys(patch) {
+  if (!isObj(patch)) throw new SettingsError('patch phải là object JSON');
+  const keys = Object.keys(patch);
+  for (const k of keys) if (!SETTINGS_KEYS.includes(k)) throw new SettingsError(`khoá lạ "${k}"`);
+  return keys;
+}
+
+/** Kiểm phần cài đặt của gói nhập trước khi bất kỳ dữ liệu nào được áp dụng. @param {unknown} patch */
+export function validateSettingsPatch(patch) {
+  const keys = patchKeys(patch);
+  const values = validateValues({ ...DEFAULT_SETTINGS, .../** @type {object} */ (patch) });
+  return Object.fromEntries(keys.map((k) => [k, values[k]]));
 }
 
 /**
@@ -134,8 +186,8 @@ function statMtime(path) {
 }
 
 /**
- * Đọc toàn bộ tệp cấu hình thô (không qua engine/post/config.js — settings.js chỉ quan tâm
- * bốn khoá cấp trên cùng, giữ nguyên phần còn lại). Không có tệp ⇒ object rỗng.
+ * Đọc toàn bộ tệp cấu hình thô, giữ nguyên những khoá không thuộc cài đặt người dùng.
+ * Không có tệp ⇒ object rỗng.
  * @param {string} path
  */
 function readRaw(path) {
@@ -197,12 +249,9 @@ export function createSettingsStore({ configPath }) {
      * @param {unknown} patch
      */
     update(patch) {
-      if (!isObj(patch)) throw new SettingsError('patch phải là object JSON');
-      for (const k of Object.keys(patch)) {
-        if (!SETTINGS_KEYS.includes(k)) throw new SettingsError(`khoá lạ "${k}"`);
-      }
+      patchKeys(patch);
       const { raw, settings } = current();
-      const merged = validateValues({ ...settings, ...patch });
+      const merged = validateValues({ ...settings, .../** @type {object} */ (patch) });
       const nextRaw = { ...raw, ...merged };
       writePrivateJson(configPath, nextRaw);
       cache = { mtimeMs: statMtime(configPath), raw: nextRaw, settings: merged };

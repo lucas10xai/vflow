@@ -201,25 +201,25 @@ export function checkGuard(input, output, guard) {
 /**
  * Chỉ gọi LLM, KHÔNG áp guard (dùng cho eval/tidy-bench.js để đo hành vi thật của model trước
  * khi bị guard chặn). Sản phẩm (tidy.js dùng trong index.js) dùng tidyText, luôn qua guard.
- * @param {{ text: string, rewrite: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
- *           fetchImpl?: typeof fetch, fewShotCount?: number }} args
+ * @param {{ text: string, rewrite?: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
+ *           localLlm?: import('./llm.js').LocalLlm, fetchImpl?: typeof fetch, fewShotCount?: number }} args
  * @returns {Promise<{ text: string, error: null } | { text: null, error: string }>}
  */
-export async function tidyRaw({ text, rewrite, settings, fetchImpl = fetch, fewShotCount }) {
+export async function tidyRaw({ text, rewrite, settings, localLlm, fetchImpl = fetch, fewShotCount }) {
   return callLlm({
-    messages: buildMessages(text, fewShotCount, settings?.tone), rewrite, settings, fetchImpl,
+    messages: buildMessages(text, fewShotCount, settings?.tone), rewrite, settings, localLlm, fetchImpl,
     temperature: 0, maxTokens: estimateMaxTokens(text),
   });
 }
 
 /**
- * @param {{ text: string, rewrite: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
+ * @param {{ text: string, rewrite?: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
  *           guard: { min_token_overlap: number, min_length_ratio: number, max_length_ratio: number },
- *           fetchImpl?: typeof fetch }} args
+ *           localLlm?: import('./llm.js').LocalLlm, fetchImpl?: typeof fetch }} args
  * @returns {Promise<{ text: string, error: null } | { text: null, error: string }>}
  */
-export async function tidyText({ text, rewrite, settings, guard, fetchImpl = fetch }) {
-  const r = await tidyRaw({ text, rewrite, settings, fetchImpl });
+export async function tidyText({ text, rewrite, settings, guard, localLlm, fetchImpl = fetch }) {
+  const r = await tidyRaw({ text, rewrite, settings, localLlm, fetchImpl });
   if (r.error !== null) return { text: null, error: r.error };
   if (!checkGuard(text, r.text, guard)) return { text: null, error: 'guard_rejected' };
   return { text: r.text, error: null };

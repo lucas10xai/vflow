@@ -10,12 +10,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createStt, vflowHome, DEFAULT_MODEL } from '../engine/stt/index.js';
 import { LOCAL_MODELS, findModel } from '../engine/stt/registry.js';
 import { listModels, pullModel, verifyModel } from '../engine/stt/models.js';
 import { createLocalProvider, loadSherpa } from '../engine/stt/local.js';
 import { decodeAudio, toTargetRate } from '../engine/stt/audio.js';
-import { createServer, listen, DEFAULT_PORT } from '../engine/server/index.js';
+import { createServer, listen, DEFAULT_PORT, VERSION } from '../engine/server/index.js';
 import { ensureToken } from '../engine/server/token.js';
 import { scoreBoth } from '../eval/metrics.js';
 import { runBench, benchMarkdown } from '../eval/bench.js';
@@ -23,10 +25,13 @@ import { findPairs, loadTerms, summarize, evalMarkdown } from '../eval/evaluate.
 
 const USAGE = `Cách dùng: vflow <lệnh> [tuỳ chọn]
 
-  transcribe <wav> [--model id] [--json]       nhận dạng một tệp wav (PCM16)
+  transcribe <wav> [--model id] [--json | --srt | --vtt]   nhận dạng tệp WAV (PCM16)
   models list                                  liệt kê model và trạng thái
   models pull <id>                             tải model về ~/.vflow/models/<id>/ (kiểm sha256)
+  models pull diarization                      tải model tách người nói (MIT, Apache-2.0)
   serve [--port N]                             chạy HTTP cục bộ 127.0.0.1 (mặc định ${DEFAULT_PORT} hoặc VFLOW_PORT)
+  mcp                                          máy chủ MCP stdio (kết nối engine đang chạy)
+  app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read>   điều khiển app macOS
   snippets list                                liệt kê snippets (~/.vflow/snippets.json)
   snippets add <trigger> <text...>             thêm/thay snippet (text là các từ còn lại, nối bằng dấu cách)
   snippets remove <trigger>                    xoá snippet theo trigger
@@ -71,8 +76,11 @@ async function readWave(file) {
 const pct = (r) => (r === null ? 'không xác định' : `${(r * 100).toFixed(2)}%`);
 
 async function cmdTranscribe(args) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { model: { type: 'string' }, json: { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+    model: { type: 'string' }, json: { type: 'boolean' }, srt: { type: 'boolean' }, vtt: { type: 'boolean' },
+  } });
   if (positionals.length !== 1) throw new UsageError('transcribe cần đúng một tệp wav');
+  if ([values.json, values.srt, values.vtt].filter(Boolean).length > 1) throw new UsageError('Chỉ chọn một trong --json, --srt và --vtt.');
   const file = positionals[0];
   const config = await readConfig();
   const stt = createStt({ home, config });
@@ -82,6 +90,12 @@ async function cmdTranscribe(args) {
   const t0 = performance.now();
   await stt.ensure(model);
   const loadMs = Math.round(performance.now() - t0);
+  if (values.srt || values.vtt) {
+    const { transcribeSegments, formatSegments } = await import('../engine/files/segments.js');
+    const segments = await transcribeSegments(wave, async (pcm, sampleRate) => (await stt.transcribe(model, { pcm, sampleRate })).text);
+    process.stdout.write(formatSegments(segments, values.srt ? 'srt' : 'vtt'));
+    return;
+  }
   const r = await stt.transcribe(model, { pcm: wave.samples, sampleRate: wave.sampleRate });
   const refFile = file.replace(/\.wav$/i, '.txt');
   const ref = fs.existsSync(refFile) ? (await fsp.readFile(refFile, 'utf8')).trim() : null;
@@ -112,6 +126,14 @@ async function cmdModels(args) {
   }
   if (sub === 'pull') {
     if (!id || rest.length) throw new UsageError('models pull cần đúng một id');
+    if (id === 'diarization') {
+      const { createDiarization } = await import('../engine/meeting/diarization.js');
+      const models = createDiarization({ home });
+      for (const { name, license, source } of (await models.status()).models) err(`${name}: ${license} (${source})`);
+      await models.pull();
+      process.stdout.write('Đã tải model tách người nói và kiểm tra SHA-256.\n');
+      return;
+    }
     const r = await pullModel(home, id, { log: err });
     for (const w of r.warnings) err(`CẢNH BÁO: ${w}`);
     process.stdout.write(`Đã tải ${id} vào ${r.dir} (${r.manifest.checksum_status})\n`);
@@ -133,31 +155,63 @@ async function cmdServe(args) {
   const { createStatsStore } = await import('../engine/post/stats.js');
   const { createAudioStore } = await import('../engine/post/audiostore.js');
   const { createCorrectionsStore } = await import('../engine/post/learn.js');
+  const { createLocalLlm } = await import('../engine/llm/index.js');
+  const { callLlm } = await import('../engine/post/llm.js');
+  const { validateConfig } = await import('../engine/post/config.js');
   const snippets = createSnippetStore({ path: path.join(home, 'snippets.json') });
   const settings = createSettingsStore({ configPath: path.join(home, 'config.json') });
   const log = (e) => err(JSON.stringify({ ts: new Date().toISOString(), ...e }));
   const stats = createStatsStore({ path: path.join(home, 'stats.json'), historyPath: path.join(home, 'history.jsonl'), log });
   const audio = createAudioStore({ home, settings, log });
   const corrections = createCorrectionsStore({ path: path.join(home, 'corrections.json'), log });
+  const localLlm = createLocalLlm({ home, log, getModel: () => settings.get().local_llm_model });
+  const rewrite = validateConfig(config).rewrite;
+  const callMeetingLlm = () => {
+    // Chụp cấu hình một lần; một yêu cầu nhiều phần không tự chuyển từ local sang cloud.
+    const llmSettings = settings.get();
+    return (args) => callLlm({ ...args, rewrite, settings: llmSettings, localLlm });
+  };
   const post = createPostProcessor({
     dictionaryPath: path.join(home, 'dictionary.json'), config, fetchImpl: fetch, now: () => new Date(),
-    snippets, settings, corrections,
+    snippets, settings, corrections, localLlm, home,
   });
-  const stt = createStt({ home, config });
-  const server = createServer({ stt, post, token, snippets, settings, stats, audio, home, log });
+  const stt = createStt({ home, config, idleMinutes: () => settings.get().model_idle_minutes });
+  const server = createServer({ stt, post, token, snippets, settings, stats, audio, home, log, localLlm, callMeetingLlm });
   const real = await listen(server, port);
   err(`vflow engine đang nghe http://127.0.0.1:${real} (token: ${path.join(home, 'token')}${created ? ', vừa tạo' : ''})`);
   try {
-    await stt.ensure(stt.defaultModel, { language: settings.get().stt_language });
+    await stt.warm(stt.defaultModel, { language: settings.get().stt_language });
     err(`Đã tải model mặc định ${stt.defaultModel}.`);
   } catch (e) {
     err(`CẢNH BÁO: model mặc định ${stt.defaultModel} chưa dùng được: ${/** @type {Error} */ (e).message}`);
   }
   await new Promise((resolve) => {
-    const stop = () => server.close(() => resolve(undefined));
+    const stop = () => {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+      server.close(() => resolve(undefined));
+    };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
   });
+  audio.close();
+  await localLlm.stop();
+}
+
+async function cmdMcp(args) {
+  if (args.length) throw new UsageError('mcp không nhận tham số.');
+  const port = Number(process.env.VFLOW_PORT ?? DEFAULT_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError('VFLOW_PORT không hợp lệ.');
+  const { serveMcp } = await import('../engine/mcp/index.js');
+  await serveMcp({ home, port, version: VERSION });
+}
+
+async function cmdApp(args) {
+  if (args.length !== 1 || !['start', 'stop', 'toggle', 'cancel', 'screenshot', 'draw', 'record', 'meeting', 'read'].includes(args[0])) {
+    throw new UsageError('app cần một lệnh: start, stop, toggle, cancel, screenshot, draw, record, meeting hoặc read.');
+  }
+  if (process.platform !== 'darwin') throw new Error('Lệnh app chỉ hỗ trợ macOS.');
+  await promisify(execFile)('/usr/bin/open', [`vflow://${args[0]}`]);
 }
 
 async function cmdSnippets(args) {
@@ -414,6 +468,8 @@ async function main(argv) {
     case 'transcribe': return cmdTranscribe(args);
     case 'models': return cmdModels(args);
     case 'serve': return cmdServe(args);
+    case 'mcp': return cmdMcp(args);
+    case 'app': return cmdApp(args);
     case 'snippets': return cmdSnippets(args);
     case 'settings': return cmdSettings(args);
     case 'bench': return cmdBench(args);

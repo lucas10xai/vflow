@@ -258,9 +258,8 @@ import Testing
     }
 
     @Test func everyToolAndColorHasAStableTitle() {
-        #expect(AnnotationTool.allCases.count == 10)
-        #expect(Set(AnnotationTool.allCases.map(\.symbol)).count == 10, "mỗi công cụ một biểu tượng riêng")
-        #expect(Set(AnnotationTool.allCases.map(\.title)).count == 10)
+        #expect(Set(AnnotationTool.allCases.map(\.symbol)).count == AnnotationTool.allCases.count, "mỗi công cụ một biểu tượng riêng")
+        #expect(Set(AnnotationTool.allCases.map(\.title)).count == AnnotationTool.allCases.count)
         for c in ShotColor.allCases { #expect((0...1).contains(c.rgb.r) && (0...1).contains(c.rgb.g) && (0...1).contains(c.rgb.b)) }
         #expect(StrokeWidth.small.lineWidth < StrokeWidth.medium.lineWidth && StrokeWidth.medium.lineWidth < StrokeWidth.large.lineWidth)
         #expect(StrokeWidth.small.fontSize < StrokeWidth.large.fontSize && StrokeWidth.small.mosaicBlock < StrokeWidth.large.mosaicBlock)

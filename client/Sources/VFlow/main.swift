@@ -4,6 +4,7 @@ import VFlowCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: AppController?
+    private var pendingCommand: URL?
     private var demo: OverlayController?
     private var terminating = false
 
@@ -45,11 +46,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let c = AppController()
         controller = c
+        AppShortcutRouter.controller = c
         c.start()
         buildMainMenu(controller: c)
+        if let url = pendingCommand {
+            pendingCommand = nil
+            c.handleOpenURL(url)
+        }
+        c.updateChecker.checkIfDue()
         if let i = args.firstIndex(of: "--open-tab") {
             guard args.count > i + 1 else {
-                FileHandle.standardError.write(Data("dùng: --open-tab tongquan|thongke|lichsu|tudien|snippet|caidat\n".utf8))
+                FileHandle.standardError.write(Data(MainTab.openTabUsage.utf8))
                 exit(64)
             }
             let flag = args[i + 1]
@@ -60,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if let tab = MainTab(flag: flag) {
                 c.openStatusWindow(tab: tab)
             } else {
-                FileHandle.standardError.write(Data("dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|caidat\n".utf8))
+                FileHandle.standardError.write(Data(MainTab.openTabUsage.utf8))
                 exit(64)
             }
         }
@@ -71,6 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             c.openSettingsWindow(tab: cat)
         }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // Chỉ thực thi một lệnh rõ ràng, không diễn dịch những URL phụ trong cùng sự kiện.
+        guard urls.count == 1, let url = urls.first, UrlCommand(url: url) != nil else { return }
+        if let controller { controller.handleOpenURL(url) }
+        else if pendingCommand == nil { pendingCommand = url }
     }
 
     /// `--demo-icon [--demo-seconds N]`: cửa sổ RIÊNG hiện biểu tượng thanh menu TEMPLATE
@@ -328,6 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let c = controller else { return nil }
         let dockMenu = NSMenu()
+        dockMenu.autoenablesItems = false
         StatusMenu.populate(dockMenu, model: c.statusModel, controller: c)
         return dockMenu
     }

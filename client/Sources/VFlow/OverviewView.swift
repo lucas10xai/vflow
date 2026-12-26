@@ -27,7 +27,7 @@ struct OverviewView: View {
 
             HeroCard(model: model, controller: controller)
             ShortcutsCard()
-            ModeCard(mode: model.mode, controller: controller) { controller.mode = $0 }
+            ModeCard(controller: controller, engineReady: model.engineReady)
             PermissionsCard(permissions: model.permissions)
             TodayCard(controller: controller, historyEnabled: controller.historyEnabled, onOpenStats: onOpenStats)
             SystemDisclosure(model: model, controller: controller)
@@ -247,42 +247,65 @@ struct Keycap: View {
 // MARK: - Thẻ chế độ
 
 private struct ModeCard: View {
-    let mode: DictationMode
     let controller: AppController
-    let onChange: @MainActor (DictationMode) -> Void
+    let engineReady: Bool
     @State private var settings: AppSettings?
+    @State private var localModelInstalled: Bool?
+    @AppStorage("mode") private var rawMode = DictationMode.auto.rawValue
+    @AppStorage("customModeId") private var customModeID: String?
 
     private let columns = [GridItem(.flexible(), spacing: Theme.Spacing.sm), GridItem(.flexible(), spacing: Theme.Spacing.sm)]
 
     var body: some View {
+        let current = settings ?? controller.cachedSettings
+        let activeID = customModeID.map { "custom:\($0)" } ?? rawMode
+        let reason = ModeAvailability.disabledReason(.translate, provider: current.llmProvider, cloudLlm: current.cloudLlm,
+                                                     localModelInstalled: localModelInstalled)
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             SectionTitle(text: "Chế độ")
             LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
-                ForEach(DictationMode.allCases, id: \.self) { m in
-                    ModeRow(mode: m, selected: m == mode, disabled: ModeAvailability.isDisabled(m, cloudLlm: settings?.cloudLlm ?? true)) { onChange(m) }
+                ForEach(DictationMode.allCases, id: \.self) { mode in
+                    let label = ModeCloudLabel.text(mode, provider: current.llmProvider, cloudLlm: current.cloudLlm)
+                    ModeRow(title: mode.title, subtitle: mode.subtitle, symbol: symbol(for: mode), privacy: label,
+                            selected: activeID == mode.rawValue, unavailable: ModeAvailability.disabledReason(
+                                mode, provider: current.llmProvider, cloudLlm: current.cloudLlm, localModelInstalled: localModelInstalled)) {
+                        controller.mode = mode
+                    }
+                }
+                ForEach(current.customModes) { mode in
+                    ModeRow(title: mode.name, subtitle: mode.prompt, symbol: "slider.horizontal.3",
+                            privacy: ModeCloudLabel.text(usesLlm: true, provider: current.llmProvider, cloudLlm: current.cloudLlm),
+                            selected: activeID == mode.engineMode,
+                            unavailable: current.llmProvider == .local ? ModeAvailability.localDisabledReason(localModelInstalled) : nil) {
+                        customModeID = mode.id
+                    }
                 }
             }
-            if mode == .translate {
-                TranslationControls(settings: settings, controller: controller)
+            if activeID == DictationMode.translate.rawValue {
+                TranslationControls(settings: current, controller: controller)
             }
-            if settings?.cloudLlm == false {
-                HStack { Text("Dịch cần gửi chữ qua máy chủ của bạn. Đám mây đang tắt.").font(.footnote).foregroundStyle(Theme.warningText); Spacer(); Button("Mở Cài đặt") { controller.openSettingsWindow(tab: .advanced) } }
+            if let reason {
+                HStack {
+                    Text(reason).font(.footnote).foregroundStyle(Theme.warningText)
+                    Spacer()
+                    Button("Mở Cài đặt") { controller.openSettingsWindow(tab: .advanced) }
+                }
             }
         }
         .cardBackground()
-        .task { if case .success(let value) = await controller.fetchSettings() { settings = value } }
+        .task(id: engineReady) {
+            if engineReady, case .success(let value) = await controller.fetchSettings() {
+                settings = value
+                localModelInstalled = controller.selectedLocalLlmInstalled
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vflowSettingsChanged, object: controller)) { _ in
+            settings = controller.cachedSettings
+            localModelInstalled = controller.selectedLocalLlmInstalled
+        }
     }
-}
 
-/// Thẻ chọn chế độ dạng LƯỚI 2 cột (gọn hơn danh sách dọc 6 dòng) — biểu tượng + tên + nhãn
-/// Trong máy/Gửi chữ + mô tả ngắn, viền cam rõ khi đang chọn.
-private struct ModeRow: View {
-    let mode: DictationMode
-    let selected: Bool
-    let disabled: Bool
-    let onSelect: () -> Void
-
-    private var symbol: String {
+    private func symbol(for mode: DictationMode) -> String {
         switch mode {
         case .auto: "sparkles"
         case .normal: "mic"
@@ -293,6 +316,18 @@ private struct ModeRow: View {
         case .translate: "translate"
         }
     }
+}
+
+/// Thẻ chọn chế độ dạng LƯỚI 2 cột (gọn hơn danh sách dọc 6 dòng) — biểu tượng + tên + nhãn
+/// Trong máy/Gửi chữ + mô tả ngắn, viền cam rõ khi đang chọn.
+private struct ModeRow: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let privacy: String
+    let selected: Bool
+    let unavailable: String?
+    let onSelect: () -> Void
 
     var body: some View {
         Button(action: onSelect) {
@@ -301,16 +336,20 @@ private struct ModeRow: View {
                     Image(systemName: symbol)
                         .font(.body)
                         .foregroundStyle(selected ? Theme.accent : .secondary)
-                    Text(mode.title).font(.callout.weight(.medium))
+                    Text(title).font(.callout.weight(.medium))
                     Spacer()
                     if selected {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.callout)
                     }
                 }
-                Text(mode.subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .lineLimit(2)
-                CloudBadge(cloud: mode.sendsTextToCloud)
+                Label(privacy, systemImage: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill")
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                    .foregroundStyle(.secondary)
             }
             .padding(Theme.Spacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -322,9 +361,10 @@ private struct ModeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
+        .disabled(unavailable != nil)
+        .help(unavailable ?? privacy)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(mode.title), \(ModeCloudLabel.text(mode)), \(mode.subtitle)\(selected ? ", đang chọn" : "")")
+        .accessibilityLabel("\(title), \(privacy), \(subtitle)\(selected ? ", đang chọn" : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -350,23 +390,6 @@ private struct TranslationControls: View {
         .onAppear { target = settings?.translateTarget ?? "en"; formality = settings?.translateFormality ?? .neutral }
     }
     private func save(target: String) { guard TranslationValidation.isValidISOCode(target) else { return }; Task { _ = await controller.applySettingsPatch(.init(translateTarget: target)) } }
-}
-
-private struct CloudBadge: View {
-    let cloud: Bool
-    var body: some View {
-        Label(ModeCloudLabel.text(DictationModeProxy.forCloud(cloud)), systemImage: cloud ? "cloud" : "lock.fill")
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(.quaternary, in: Capsule())
-            .foregroundStyle(.secondary)
-    }
-}
-
-/// `CloudBadge` chỉ cần nhãn đúng với `cloud`, không cần đúng `DictationMode` thật — tránh phải
-/// truyền cả `DictationMode` chỉ để lấy một nhãn hai giá trị.
-private enum DictationModeProxy {
-    static func forCloud(_ cloud: Bool) -> DictationMode { cloud ? .tidy : .normal }
 }
 
 // MARK: - Thẻ quyền

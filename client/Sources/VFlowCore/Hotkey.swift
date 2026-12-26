@@ -8,6 +8,7 @@ public enum KeyInput: Equatable, Sendable {
     /// ⌃ trái xuống/lên — tách riêng khỏi `otherModifierDown/Up` vì dùng làm tổ hợp Command Mode.
     case leftControlDown
     case leftControlUp
+    case leftShiftDown
     /// ⌥ phải, ⌘, ⌃ phải, ⇧, fn, Caps Lock.
     case otherModifierDown
     case otherModifierUp
@@ -43,6 +44,8 @@ public enum HotkeyAction: Equatable, Sendable {
     /// ⌃ trái nhận được trong 400 ms đầu của lần giữ ⌥ ⇒ chuyển sang ghi lệnh (Command Mode).
     case startCommandRecording
     case stopAndSendCommand(SendReason)
+    case showQuickTranslation
+    case undoCancellation
     case cancel(CancelReason)
     /// Đang dịch quá lâu (mất phản hồi) ⇒ trả về rảnh.
     case busyTimedOut
@@ -92,6 +95,12 @@ public struct HotkeyStateMachine: Sendable {
     /// Thời điểm ⌥ trái xuống của lần giữ hiện tại — để tính cửa sổ 400 ms cho ⌃ (độc lập khỏi
     /// `since` của `.recording`, vì `since` đó là lúc ĐÃ qua ngưỡng 200 ms, không phải lúc ⌥ xuống).
     private var optionDownAt: TimeInterval?
+    public private(set) var isQuickTranslating = false
+    public var quickTranslateEnabled = true
+    public var offersCancelUndo = false {
+        didSet { if !offersCancelUndo { singleTapUndoAt = nil } }
+    }
+    private var singleTapUndoAt: TimeInterval?
 
     public init(holdThreshold: TimeInterval = defaultHoldThreshold,
                 maxRecording: TimeInterval = defaultMaxRecording,
@@ -118,7 +127,7 @@ public struct HotkeyStateMachine: Sendable {
         return false
     }
 
-    public var needsTicks: Bool { phase != .idle }
+    public var needsTicks: Bool { phase != .idle || singleTapUndoAt != nil }
 
     /// Giây còn lại trước khi tự gửi (120 s), `nil` khi không đang ghi — dùng để hiện cảnh báo ở
     /// giây thứ 100 (xem `HotkeyStateMachine.defaultMaxRecording`).
@@ -137,10 +146,13 @@ public struct HotkeyStateMachine: Sendable {
             return .none
 
         case (.idle, .leftOptionDown(let othersHeld)):
+            singleTapUndoAt = nil
+            isQuickTranslating = false
             optionDownAt = now
             phase = othersHeld ? .suppressed : .armed(since: now)
             return .none
         case (.idle, _):
+            singleTapUndoAt = nil
             return .none
 
         case (.armed, .leftOptionUp):
@@ -153,15 +165,22 @@ public struct HotkeyStateMachine: Sendable {
                 return .startRecording
             }
             lastQuickTapUpAt = now
+            if offersCancelUndo { singleTapUndoAt = now }
             return .none
+        case (.armed(let since), .leftShiftDown) where quickTranslateEnabled && now - since <= commandWindow:
+            lastQuickTapUpAt = nil
+            isQuickTranslating = true
+            phase = .recording(since: now)
+            return .startRecording
         case (.armed(let since), .leftControlDown):
             if now - (optionDownAt ?? since) < commandWindow {
+                lastQuickTapUpAt = nil
                 phase = .recordingCommand(since: now)
                 return .startCommandRecording
             }
             phase = .suppressed // ⌃ tới muộn: huỷ tổ hợp như luật cũ, chưa ghi gì nên không cần cancel
             return .none
-        case (.armed, .keyDown), (.armed, .otherModifierDown), (.armed, .mouseDown):
+        case (.armed, .keyDown), (.armed, .leftShiftDown), (.armed, .otherModifierDown), (.armed, .mouseDown):
             phase = .suppressed // ⌥ đang làm việc khác (⌥←, ⌥-click, ký tự đặc biệt…)
             return .none
         case (.armed, .leftOptionDown):
@@ -179,14 +198,18 @@ public struct HotkeyStateMachine: Sendable {
         case (.recording, .leftOptionUp):
             phase = .busy(since: now)
             return .stopAndSend(.released)
+        case (.recording(let since), .leftShiftDown) where quickTranslateEnabled && now - (optionDownAt ?? since) <= commandWindow:
+            guard !isQuickTranslating else { return .none }
+            isQuickTranslating = true
+            return .showQuickTranslation
         case (.recording(let since), .leftControlDown):
-            if now - (optionDownAt ?? since) < commandWindow {
+            if !isQuickTranslating, now - (optionDownAt ?? since) < commandWindow {
                 phase = .recordingCommand(since: now)
                 return .startCommandRecording
             }
             phase = .suppressed // ⌥ vẫn đang giữ: chờ nhả rồi mới về rảnh
             return .cancel(.otherInput)
-        case (.recording, .keyDown), (.recording, .otherModifierDown), (.recording, .mouseDown):
+        case (.recording, .keyDown), (.recording, .leftShiftDown), (.recording, .otherModifierDown), (.recording, .mouseDown):
             phase = .suppressed // ⌥ vẫn đang giữ: chờ nhả rồi mới về rảnh
             return .cancel(.otherInput)
         case (.recording, .leftOptionDown):
@@ -207,7 +230,7 @@ public struct HotkeyStateMachine: Sendable {
             phase = .busy(since: now)
             return .stopAndSend(.released)
         case (.recordingLocked, .keyDown), (.recordingLocked, .otherModifierDown),
-             (.recordingLocked, .mouseDown), (.recordingLocked, .leftControlDown):
+             (.recordingLocked, .mouseDown), (.recordingLocked, .leftControlDown), (.recordingLocked, .leftShiftDown):
             phase = .idle // không có phím nào đang giữ để chờ nhả
             return .cancel(.otherInput)
         case (.recordingLocked, .escape):
@@ -219,7 +242,8 @@ public struct HotkeyStateMachine: Sendable {
         case (.recordingCommand, .leftOptionUp):
             phase = .busyCommand(since: now)
             return .stopAndSendCommand(.released)
-        case (.recordingCommand, .keyDown), (.recordingCommand, .otherModifierDown), (.recordingCommand, .mouseDown):
+        case (.recordingCommand, .keyDown), (.recordingCommand, .leftShiftDown),
+             (.recordingCommand, .otherModifierDown), (.recordingCommand, .mouseDown):
             phase = .suppressed
             return .cancel(.otherInput)
         case (.recordingCommand, .leftOptionDown), (.recordingCommand, .leftControlDown):
@@ -237,10 +261,16 @@ public struct HotkeyStateMachine: Sendable {
     public mutating func tick(at now: TimeInterval, optionHeld: Bool) -> HotkeyAction {
         switch phase {
         case .idle:
+            if let tapped = singleTapUndoAt, now - tapped > doubleTapGap {
+                singleTapUndoAt = nil
+                lastQuickTapUpAt = nil
+                if !optionHeld { return .undoCancellation }
+            }
             return .none
         case .armed(let since):
             if !optionHeld { phase = .idle; return .none }
             if now - since >= holdThreshold {
+                lastQuickTapUpAt = nil
                 phase = .recording(since: now)
                 return .startRecording
             }
@@ -301,12 +331,41 @@ public struct HotkeyStateMachine: Sendable {
     /// Việc ngoài phím nóng (menu “Thử lại lần cuối”): chỉ nhận khi đang rảnh.
     public mutating func beginExternalJob(at now: TimeInterval) -> Bool {
         guard phase == .idle else { return false }
+        singleTapUndoAt = nil
         phase = .busy(since: now)
         return true
     }
 
+    /// Điểm vào ngoài bàn phím (URL/menu): tạo lượt khoá, không mô phỏng cạnh phím vật lý.
+    public mutating func startLocked(at now: TimeInterval) -> HotkeyAction {
+        guard phase == .idle else { return .none }
+        lastQuickTapUpAt = nil
+        singleTapUndoAt = nil
+        isQuickTranslating = false
+        phase = .recordingLocked(since: now)
+        return .startRecording
+    }
+
+    public mutating func stopRecording(at now: TimeInterval) -> HotkeyAction {
+        guard isRecording else { return .none }
+        return handle(.leftOptionUp, at: now)
+    }
+
+    /// Khi tổ hợp phím tắt dùng cả phím nói (vd. ⌥⌘V), không nhầm cạnh ⌥ với một lần ghi riêng.
+    public mutating func prepareForStandaloneChord() {
+        switch phase {
+        case .armed, .suppressed:
+            lastQuickTapUpAt = nil
+            singleTapUndoAt = nil
+            phase = .idle
+        default: break
+        }
+    }
+
     /// Event tap bị hệ thống tắt hoặc app mất dấu sự kiện.
     public mutating func reset(optionHeld: Bool) -> HotkeyAction {
+        singleTapUndoAt = nil
+        lastQuickTapUpAt = nil
         switch phase {
         case .recording, .recordingCommand:
             phase = optionHeld ? .suppressed : .idle
@@ -424,6 +483,9 @@ public struct HotkeyChord: Equatable, Sendable, Codable {
 
     /// Mặc định ⌥⌘V cho "Chèn lại câu vừa rồi".
     public static let reinsertDefault = HotkeyChord(command: true, option: true, keyCode: 9)
+    public static let talkDrawDefault = HotkeyChord(command: true, control: true, keyCode: 7)
+    public static let screenRecordDefault = HotkeyChord(command: true, control: true, keyCode: 14)
+    public static let readAloudDefault = HotkeyChord(command: true, control: true, keyCode: 1)
 
     /// Có khớp một sự kiện keyDown (mã phím ảo + cờ CGEventFlags thô) không — so khớp CHÍNH XÁC
     /// bộ phím bổ trợ (không khớp nếu có thêm phím bổ trợ khác đang giữ, tránh bắt nhầm).
@@ -508,7 +570,7 @@ public enum KeyClassifier {
     private static let candidateBits: UInt64 = HoldModifierKey.allCases.reduce(0) { $0 | $1.deviceBit }
 
     public static func classify(kind: EventKind, keyCode: Int64, flags: UInt64,
-                                config: HotkeyKeyConfig = .defaultConfig) -> KeyInput {
+                                config: HotkeyKeyConfig = .defaultConfig, quickTranslateEnabled: Bool = false) -> KeyInput {
         switch kind {
         case .keyDown: return keyCode == keyCodeEscape ? .escape : .keyDown
         case .mouseDown: return .mouseDown
@@ -523,6 +585,7 @@ public enum KeyClassifier {
             if keyCode == cmd.keyCode {
                 return flags & cmd.deviceBit != 0 ? .leftControlDown : .leftControlUp
             }
+            if quickTranslateEnabled && keyCode == 56 && flags & deviceLeftShift != 0 { return .leftShiftDown }
             if keyCode == 57 { return .otherModifierDown } // Caps Lock: mỗi lần bấm đều là “phím khác”
             if let bit = allModifierBits[keyCode] {
                 return flags & bit != 0 ? .otherModifierDown : .otherModifierUp

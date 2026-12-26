@@ -144,6 +144,14 @@ private enum Img {
 
 @MainActor
 @Suite struct ScreenshotVisionOCRTests {
+    @Test func readsTheCompleteHTTPSPayloadFromASyntheticQR() async throws {
+        let payload = "https://example.org/docs?from=qr#first"
+        let image = try #require(ScreenshotDemo.qrImage(payload))
+        let result = try await ScreenshotOCR.codes(image)
+        #expect(result.payloads == [payload])
+        #expect(result.unreadable == 0)
+    }
+
     /// Vẽ chữ thật (không phải ảnh mẫu giả) rồi cho Vision đọc — kiểm chuỗi OCR chạy được trên máy này.
     func textImage(_ lines: [String]) -> CGImage {
         let w = 1000, h = 100 * lines.count + 40

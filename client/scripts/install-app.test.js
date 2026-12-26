@@ -7,11 +7,8 @@
 // VFLOW_INSTALL_DEST_APP / VFLOW_INSTALL_BACKUP_DIR (thư mục tạm), VFLOW_INSTALL_SKIP_BUILD=1 (bỏ
 // qua build-app.sh thật), VFLOW_INSTALL_NO_REOPEN=1, VFLOW_INSTALL_QUIT_TIMEOUT_SECONDS rút ngắn.
 //
-// GIỚI HẠN ĐÃ BIẾT: `osascript … quit …` được gọi thật trong script nhưng tiến trình giả không phải
-// app GUI nên không phản hồi Apple Event — kịch bản "thoát được" mô phỏng bằng tiến trình giả TỰ
-// thoát sau một khoảng ngắn (độc lập với AppleScript, vì script vốn đã `|| true` bỏ qua lỗi
-// osascript). Đây là đúng phần logic được SỬA ở lần này (chờ + kiểm lại bằng pgrep + quyết định dừng
-// hay tiếp tục) — không kiểm luồng Apple Event thật.
+// Chặn Apple Events, mở app, ký/xác minh chữ ký và truy cập Keychain thật. Shim ghi nhật ký để
+// test thất bại nếu các lệnh bảo vệ bị bỏ qua hoặc nhận tham số ngoài các đường dẫn fixture.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -35,6 +32,34 @@ let engineFakeBin;
 test.before(() => {
   if (skip) return;
   fixturesDir = mkdtempSync(join(tmpdir(), 'vflow-install-fixtures-'));
+  const shim = `#!/bin/bash
+case "\${0##*/}" in
+  osascript)
+    if [ "$#" = 2 ] && [ "$1" = -e ] && [ "$2" = 'tell application id "org.aios.vflow" to quit' ]; then
+      printf '%s\\n' quit >> "$VFLOW_TEST_AUDIT"
+      exit 0
+    fi
+    ;;
+  codesign)
+    if [ "$#" = 4 ] && [ "$1" = --verify ] && [ "$2" = --deep ] && [ "$3" = --strict ] &&
+       [ "$4" = "$VFLOW_INSTALL_DEST_APP" ] && [ -x "$4/Contents/MacOS/VFlow" ]; then
+      printf '%s\\n' verify >> "$VFLOW_TEST_AUDIT"
+      exit 0
+    fi
+    ;;
+  security)
+    if [ "$*" = 'find-identity -v -p codesigning' ] || [ "$*" = 'find-identity -p codesigning' ]; then
+      echo '0 identities found'
+      exit 0
+    fi
+    ;;
+esac
+printf 'CẤM: %s\\n' "\${0##*/}" >> "$VFLOW_TEST_AUDIT"
+exit 125
+`;
+  for (const command of ['osascript', 'open', 'codesign', 'security']) {
+    writeFileSync(join(fixturesDir, command), shim, { mode: 0o755 });
+  }
 
   // "engine" giả: sleep theo biến môi trường FAKE_SLEEP_SECONDS (mặc định dài, không tự thoát).
   writeFileSync(
@@ -64,7 +89,7 @@ test.after(() => {
   if (fixturesDir) rmSync(fixturesDir, { recursive: true, force: true });
 });
 
-/** Dựng SRC_APP (bản "mới" sẽ cài đè) — bundle tối giản, ký ad-hoc để codesign --verify qua được. */
+/** Dựng SRC_APP (bản "mới" sẽ cài đè) — bundle tối giản, không ký hay mở app. */
 const FAKE_INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -78,12 +103,8 @@ function buildFakeSrcApp(dir, marker) {
   const macos = join(dir, 'VFlow.app', 'Contents', 'MacOS');
   mkdirSync(macos, { recursive: true });
   writeFileSync(join(dir, 'VFlow.app', 'Contents', 'VERSION'), marker);
-  // Info.plist với CFBundleExecutable là điều kiện để codesign coi MacOS/VFlow là MAIN EXECUTABLE
-  // (không phải một "resource" trong seal) — thiếu nó thì `ditto` + `codesign --verify` sau đó báo
-  // "a sealed resource is missing or invalid" dù nội dung giống hệt (đã đo thật trước khi thêm).
   writeFileSync(join(dir, 'VFlow.app', 'Contents', 'Info.plist'), FAKE_INFO_PLIST);
   execFileSync('cp', [vflowFakeBin, join(macos, 'VFlow')]);
-  execFileSync('codesign', ['--force', '--deep', '-s', '-', join(dir, 'VFlow.app')]);
   return join(dir, 'VFlow.app');
 }
 
@@ -100,16 +121,37 @@ function buildFakeDestApp(dir, marker) {
   return { app: join(dir, 'vflow.app'), enginePath: join(engineDir, 'vflow.js'), exePath: join(macos, 'VFlow') };
 }
 
-function runInstall(env) {
-  return spawnSync('bash', [scriptPath], {
+function runInstall(env, expectVerified) {
+  const home = mkdtempSync(join(fixturesDir, 'sandbox-home-'));
+  const audit = join(home, 'audit');
+  // PATH shims không đủ nếu script gọi đường dẫn tuyệt đối. Sandbox từ chối chạy cả bốn nhị phân
+  // hệ thống; không có nhánh chạy không sandbox nếu công cụ này không dùng được.
+  const profile = `(version 1)
+    (allow default)
+    ; ps là setuid nên sandbox mặc định cấm; thiếu nó script tưởng không có tiến trình nào đang chạy.
+    (allow process-exec (with no-sandbox) (literal "/bin/ps"))
+    (deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open")
+                       (literal "/usr/bin/codesign") (literal "/usr/bin/security"))
+    (deny file-write* (subpath "/Applications"))
+    (deny file-read* file-write* (subpath ${JSON.stringify(join(process.env.HOME, '.vflow'))}))`;
+  const result = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, '/bin/bash', scriptPath], {
     encoding: 'utf8',
     env: {
       ...process.env,
+      ...env,
+      PATH: `${fixturesDir}:${process.env.PATH}`,
+      HOME: home,
+      VFLOW_HOME: home,
+      VFLOW_TEST_AUDIT: audit,
       VFLOW_INSTALL_SKIP_BUILD: '1',
       VFLOW_INSTALL_NO_REOPEN: '1',
-      ...env,
     },
   });
+  assert.ifError(result.error);
+  const calls = existsSync(audit) ? readFileSync(audit, 'utf8').trim().split('\n') : [];
+  assert.deepEqual(calls, expectVerified ? ['quit', 'verify'] : ['quit'],
+    `Lệnh GUI hoặc chữ ký vượt ngoài shim; không được chạy bên ngoài sandbox.\n${result.stderr}`);
+  return result;
 }
 
 /**
@@ -166,7 +208,7 @@ test('tiến trình thoát được trong thời gian chờ ⇒ cài đè thành
     VFLOW_INSTALL_DEST_APP: destApp,
     VFLOW_INSTALL_BACKUP_DIR: backupDir,
     VFLOW_INSTALL_QUIT_TIMEOUT_SECONDS: '10',
-  });
+  }, true);
 
   assert.equal(result.status, 0, `install-app.sh phải thoát 0 khi tiến trình cũ thoát kịp.\n${result.stdout}\n${result.stderr}`);
   assert.equal(
@@ -204,7 +246,7 @@ test('tiến trình cứng đầu không thoát ⇒ dừng mã khác 0, KHÔNG c
       VFLOW_INSTALL_DEST_APP: destApp,
       VFLOW_INSTALL_BACKUP_DIR: backupDir,
       VFLOW_INSTALL_QUIT_TIMEOUT_SECONDS: '2',
-    });
+    }, false);
 
     assert.notEqual(result.status, 0, 'install-app.sh phải DỪNG (mã khác 0) khi tiến trình cũ không thoát kịp');
     assert.match(result.stderr, /VẪN CÒN SỐNG/, 'phải báo rõ tiến trình còn sống, không im lặng');

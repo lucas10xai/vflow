@@ -19,10 +19,11 @@ export function checkTranslateGuard(input, output, target) {
   return true;
 }
 
-/** @param {{text:string,target:string,formality:string,rewrite:any,settings:any,fetchImpl?:typeof fetch}} args */
-export async function translateText({ text, target, formality, rewrite, settings, fetchImpl }) {
+/** @param {{text:string,target:string,formality:string,rewrite?:import('./llm.js').RewriteConfig,
+ * settings?:import('./llm.js').LlmSettings,localLlm?:import('./llm.js').LocalLlm,fetchImpl?:typeof fetch}} args */
+export async function translateText({ text, target, formality, rewrite, settings, localLlm, fetchImpl }) {
   const r = await callLlm({
-    rewrite, settings, fetchImpl, temperature: 0,
+    rewrite, settings, localLlm, fetchImpl, temperature: 0, task: 'translate',
     messages: [
       { role: 'system', content: `Dịch chính xác văn bản tiếng Việt sang ngôn ngữ mã ${target}. Phong cách: ${formality}. Chỉ trả bản dịch, không lời dẫn, giải thích hay dấu ngoặc.` },
       { role: 'user', content: text },

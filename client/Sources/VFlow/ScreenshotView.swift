@@ -87,6 +87,11 @@ private struct CaptureCard: View {
 
             HStack(spacing: Theme.Spacing.sm) {
                 Button {
+                    controller.chooseScreenshotImageToEdit()
+                } label: {
+                    Label("Mở ảnh để sửa…", systemImage: "photo")
+                }
+                Button {
                     controller.repeatLastScreenshot(afterDelay: 0.4, hidingWindows: true)
                 } label: { Label("Chụp lại vùng vừa chụp", systemImage: "arrow.counterclockwise") }
                     .disabled(!controller.hasLastScreenshotRegion)
@@ -126,8 +131,11 @@ private struct ToolsCard: View {
         Row(symbol: "pencil.and.outline", title: "Chú thích", text: "Khung, elip, mũi tên (thẳng/cong), bút, bút dạ, chữ, số bước ①②③. Giữ ⇧ để vuông/tròn/45°. ⌘Z hoàn tác."),
         Row(symbol: "rectangle.fill", title: "Che kín & Mosaic", text: "Che kín = khối đen đặc, không lộ chữ bên dưới. Mosaic ô lớn để làm mờ."),
         Row(symbol: "shield.lefthalf.filled", title: "Gợi ý che", text: "Tự tìm email, số điện thoại, số thẻ/tài khoản, mật khẩu/OTP trong vùng chọn và che — vẫn nên tự xem lại."),
-        Row(symbol: "text.viewfinder", title: "Sao chép chữ (OCR)", text: "Đọc chữ trong ảnh ngay trên máy, chép vào clipboard."),
-        Row(symbol: "character.bubble", title: "Dịch chữ trong ảnh", text: "Chỉ gửi CHỮ đã đọc, chỉ khi bạn bấm và đã bật Dịch ở Cài đặt › Nâng cao."),
+        Row(symbol: "text.viewfinder", title: "Chữ, bảng và mã vạch", text: "Đọc trên máy. Sao chép chữ hoặc bảng dạng TSV/Markdown; chỉ mở địa chỉ HTTP(S) từ QR khi bạn xem địa chỉ và bấm mở."),
+        Row(symbol: "character.bubble", title: "Dịch đè lên ảnh", text: "Chỉ xử lý chữ chưa che khi bạn bấm. Dùng model trong máy hoặc máy chủ do bạn cấu hình; không gửi ảnh."),
+        Row(symbol: "viewfinder", title: "Spotlight", text: "Kéo một vùng để giữ sáng, làm tối bên ngoài. ⌘Z để hoàn tác."),
+        Row(symbol: "rectangle.on.rectangle.angled", title: "Nền đẹp", text: "Xem thử lề, bo góc, bóng và khung màu hoặc gradient. Ảnh gốc giữ độ phân giải."),
+        Row(symbol: "photo", title: "Ảnh thu nhỏ", text: "Sau khi sao chép hoặc lưu, ảnh nổi ở góc để sửa tiếp, sao chép, lưu hoặc kéo ra."),
         Row(symbol: "pin", title: "Ghim lên màn hình", text: "Ảnh nổi đúng chỗ vùng chọn: kéo, cuộn để phóng/thu, chuột phải đổi độ trong suốt, nhấp đúp để đóng."),
         Row(symbol: "arrow.up.and.down.text.horizontal", title: "Chụp cuộn", text: "Tự cuộn và ghép trang dài thành một ảnh. Esc để dừng. Cần quyền Trợ năng."),
         Row(symbol: "hand.draw", title: "Kéo ảnh ra", text: "Kéo nút này thả thẳng vào Zalo, Mail, Finder, trình duyệt."),
@@ -215,8 +223,8 @@ private struct HistoryCard: View {
                 get: { enabled },
                 set: { controller.screenshotHistoryEnabled = $0; reload() }))
             Text(enabled
-                 ? "Giữ \(controller.screenshotHistoryDays) ngày, tối đa \(controller.screenshotHistoryMaxMB) MB (đang dùng \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))). Chỉ bạn đọc được; chỉnh ở Cài đặt › Phím tắt."
-                 : "Đang TẮT: ảnh chỉ nằm trong clipboard/tệp bạn tự lưu. Bật để vflow giữ ảnh vừa sao chép/lưu/ghim, tự xoá khi quá hạn.")
+                 ? "Giữ \(controller.screenshotHistoryDays) ngày, tối đa \(controller.screenshotHistoryMaxMB) MB (đang dùng \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))). Bản chỉnh sửa riêng giữ ảnh gốc, kể cả vùng đã che. Tắt lịch sử sẽ xoá bản chỉnh sửa, giữ PNG đến hạn. Chỉnh giới hạn ở Cài đặt › Phím tắt."
+                 : "Đang TẮT: không lưu bản gốc chỉnh sửa mới. Bật để giữ ảnh vừa sao chép/lưu/ghim và có thể sửa lại chú thích.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -233,7 +241,8 @@ private struct HistoryCard: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Mở") { controller.openScreenshotFile(item.url) }
+                            Button("Sửa tiếp") { controller.editScreenshotFile(item.url, fromHistory: true) }
+                            Button("Mở PNG") { controller.openScreenshotFile(item.url) }
                             Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                         }
                     }

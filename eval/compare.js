@@ -77,9 +77,38 @@ export function heardAt(ref, hyp, term) {
 }
 
 /**
- * @typedef {{ name: string, ref: string, audio_ms?: number, stt_ms?: number,
+ * @typedef {{ name: string, wav: string, ref: string, english?: true|string[] }} ComparePair
+ * @typedef {{ name: string, ref: string, audio_ms?: number, stt_ms?: number, english?: true|string[],
  *             raw?: string, post?: string, error?: { code: string, reason?: string|null, message: string } }} ClipResult
  */
+
+/**
+ * Đếm từng từ tiếng Anh tham chiếu theo căn hàng, không tính từ bị thay/xóa hoặc chèn nhầm vị trí.
+ * Nhãn `true` là câu thuần Anh; mảng là những từ tiếng Anh có mặt trong một câu Việt–Anh.
+ * @param {ClipResult[]} items
+ */
+function englishWordReport(items) {
+  const pure = { expected: 0, hit: 0 };
+  const mixed = { expected: 0, hit: 0 };
+  for (const it of items) {
+    if (!it.english || it.error || typeof it.raw !== 'string') continue;
+    const ref = normalizeText(it.ref).split(' ').filter(Boolean);
+    const hyp = normalizeText(it.raw).split(' ').filter(Boolean);
+    const terms = it.english === true ? null : new Set(it.english.flatMap((s) => normalizeText(s).split(' ')));
+    const group = terms ? mixed : pure;
+    for (const op of alignWords(ref, hyp)) {
+      if (op.r === undefined || (terms && !terms.has(ref[op.r]))) continue;
+      group.expected++;
+      if (op.op === 'eq') group.hit++;
+    }
+  }
+  const rate = ({ expected, hit }) => ({ expected, hit, rate: expected ? hit / expected : null });
+  return {
+    all: rate({ expected: pure.expected + mixed.expected, hit: pure.hit + mixed.hit }),
+    pure: rate(pure),
+    mixed: rate(mixed),
+  };
+}
 
 /**
  * Bắt thuật ngữ: mỗi (clip, thuật ngữ có trong tham chiếu) tính một lần. Chỉ clip thành công.
@@ -113,7 +142,7 @@ export function summarizeModel(items, terms) {
   const ok = items.filter((it) => !it.error);
   const failed = items.filter((it) => it.error);
   const raw = ok.map((it) => scoreBoth(it.ref, /** @type {string} */ (it.raw)));
-  const post = ok.map((it) => scoreBoth(it.ref, /** @type {string} */ (it.post)));
+  const post = ok.filter((it) => typeof it.post === 'string').map((it) => scoreBoth(it.ref, /** @type {string} */ (it.post)));
   const agg = (/** @type {ReturnType<typeof scoreBoth>[]} */ s) => (s.length === 0 ? null : {
     tone: aggregate(s.map((x) => x.tone)), no_tone: aggregate(s.map((x) => x.no_tone)),
   });
@@ -133,6 +162,7 @@ export function summarizeModel(items, terms) {
     latency_5s: { band_ms: [lo, hi], clips: band.length, median: percentile(band, 0.5), p95: percentile(band, 0.95) },
     audio_ms_total: ok.reduce((s, it) => s + (it.audio_ms ?? 0), 0),
     terms: terms === null ? null : termReport(items, terms),
+    english_words: items.some((it) => it.english) ? englishWordReport(ok) : null,
   };
 }
 
@@ -191,14 +221,15 @@ const pctStr = (r) => (r === null || r === undefined ? 'không xác định' : `
 
 /**
  * Chạy mọi model trên mọi clip. Model không tải được ⇒ ghi `load_error`, mọi clip của nó là lỗi.
- * @param {{ pairs: { name: string, wav: string, ref: string }[], models: string[],
- *           stt: { ensure: (id: string) => Promise<any>, transcribe: (id: string, input: any) => Promise<{ text: string, audio_ms: number, stt_ms: number }> },
- *           post: { process: (a: { textRaw: string, mode: string }) => Promise<{ text: string }> },
+ * @param {{ pairs: ComparePair[], models: string[],
+ *           stt: { ensure: (id: string, opts?: { language?: string }) => Promise<any>, transcribe: (id: string, input: any) => Promise<{ text: string, audio_ms: number, stt_ms: number }> },
+ *           post?: { process: (a: { textRaw: string, mode: string }) => Promise<{ text: string }> },
  *           readWave: (file: string) => Promise<{ samples: Float32Array, sampleRate: number }>,
- *           mode?: string, warmup?: boolean, log?: (s: string) => void }} o
+ *           mode?: string, warmup?: boolean, log?: (s: string) => void,
+ *           languageFor?: (id: string, clip: ComparePair) => string|undefined }} o
  */
-export async function runCompare({ pairs, models, stt, post, readWave, mode = 'normal', warmup = true, log = () => {} }) {
-  /** @type {Record<string, { load_error: any, load_ms: number|null, items: ClipResult[] }>} */
+export async function runCompare({ pairs, models, stt, post, readWave, mode = 'normal', warmup = true, log = () => {}, languageFor }) {
+  /** @type {Record<string, { load_error: any, load_ms: number|null, items: ClipResult[], peak_rss_kib?: number }>} */
   const out = {};
   for (const id of models) {
     /** @type {ClipResult[]} */
@@ -207,26 +238,30 @@ export async function runCompare({ pairs, models, stt, post, readWave, mode = 'n
     let loadMs = null;
     const t0 = performance.now();
     try {
-      await stt.ensure(id);
+      await stt.ensure(id, pairs.length && languageFor ? { language: languageFor(id, pairs[0]) } : undefined);
       loadMs = Math.round(performance.now() - t0);
     } catch (e) {
       loadError = errInfo(e);
       log(`[${id}] không tải được: ${loadError.code}${loadError.reason ? `/${loadError.reason}` : ''}`);
     }
+    const recognize = async (p) => {
+      const w = await readWave(p.wav);
+      return stt.transcribe(id, { pcm: w.samples, sampleRate: w.sampleRate, language: languageFor?.(id, p) });
+    };
     if (!loadError && warmup && pairs.length) {
       // Lượt khởi động (không tính số): tránh lần gọi đầu chậm vì cấp phát/kết nối.
-      try { const w = await readWave(pairs[0].wav); await stt.transcribe(id, { pcm: w.samples, sampleRate: w.sampleRate }); } catch { /* clip lỗi sẽ hiện ở lượt đo */ }
+      try { await recognize(pairs[0]); } catch { /* clip lỗi sẽ hiện ở lượt đo */ }
     }
     for (const p of pairs) {
-      if (loadError) { items.push({ name: p.name, ref: p.ref, error: loadError }); continue; }
+      const clip = { name: p.name, ref: p.ref, english: p.english };
+      if (loadError) { items.push({ ...clip, error: loadError }); continue; }
       try {
-        const w = await readWave(p.wav);
-        const r = await stt.transcribe(id, { pcm: w.samples, sampleRate: w.sampleRate });
-        const pp = await post.process({ textRaw: r.text, mode });
-        items.push({ name: p.name, ref: p.ref, audio_ms: r.audio_ms, stt_ms: r.stt_ms, raw: r.text, post: pp.text });
+        const r = await recognize(p);
+        const pp = post ? await post.process({ textRaw: r.text, mode }) : null;
+        items.push({ ...clip, audio_ms: r.audio_ms, stt_ms: r.stt_ms, raw: r.text, post: pp?.text });
       } catch (e) {
         const info = errInfo(e);
-        items.push({ name: p.name, ref: p.ref, error: info });
+        items.push({ ...clip, error: info });
         log(`[${id}] ${p.name}: lỗi ${info.code}${info.reason ? `/${info.reason}` : ''}`);
       }
     }
@@ -254,7 +289,7 @@ export function buildReport(o) {
   /** @type {Record<string, any>} */
   const models = {};
   for (const [id, r] of Object.entries(o.runs)) {
-    models[id] = { ...summarizeModel(r.items, o.terms), load_error: r.load_error, load_ms: r.load_ms };
+    models[id] = { ...summarizeModel(r.items, o.terms), load_error: r.load_error, load_ms: r.load_ms, peak_rss_kib: r.peak_rss_kib ?? null };
   }
   return {
     date: o.date ?? new Date().toISOString(),
@@ -268,7 +303,7 @@ export function buildReport(o) {
     representative: rep,
     criteria: CRITERIA,
     models,
-    verdict: verdict(models, rep),
+    verdict: o.mode === 'raw' ? null : verdict(models, rep),
     clips: Object.fromEntries(Object.entries(o.runs).map(([id, r]) => [id, r.items])),
   };
 }
@@ -288,10 +323,12 @@ export function compareMarkdown(r) {
   L.push(`# So sánh model STT — bộ \`${r.set}\``, '',
     `Ngày ${r.date}${r.host ? ` · máy ${r.host}` : ''} · ${r.count} câu · chế độ post \`${r.mode}\` · từ điển: ${r.dictionary}`, '');
   if (r.missing_ref.length) L.push(`Wav thiếu .txt (không chấm): ${r.missing_ref.join(', ')}`, '');
-  L.push(`**KẾT LUẬN:** ${r.verdict.text}`, '');
-  for (const id of ids) {
-    const c = r.verdict.checks[id];
-    L.push(`- \`${id}\`: ${c.eligible ? 'đạt điều kiện RTF/độ trễ' : `không đạt/không xác định — ${c.reasons.join('; ')}`}`);
+  if (r.verdict) {
+    L.push(`**KẾT LUẬN:** ${r.verdict.text}`, '');
+    for (const id of ids) {
+      const c = r.verdict.checks[id];
+      L.push(`- \`${id}\`: ${c.eligible ? 'đạt điều kiện RTF/độ trễ' : `không đạt/không xác định — ${c.reasons.join('; ')}`}`);
+    }
   }
   L.push('', '## Bảng tổng hợp', '',
     `| Chỉ số | ${ids.map((id) => `\`${id}\``).join(' | ')} |`, `|---|${ids.map(() => '---:').join('|')}|`);
@@ -299,18 +336,28 @@ export function compareMarkdown(r) {
   row('Clip thành công / lỗi', (s) => `${s.ok}/${s.clips} · lỗi ${s.failed}`);
   row('WER thô (nhạy dấu)', (s) => cell(s.raw?.tone.wer));
   row('WER thô (không dấu thanh)', (s) => cell(s.raw?.no_tone.wer));
-  row('WER sau post (nhạy dấu)', (s) => cell(s.post?.tone.wer));
-  row('WER sau post (không dấu thanh)', (s) => cell(s.post?.no_tone.wer));
   row('CER thô (nhạy dấu)', (s) => cell(s.raw?.tone.cer));
   row('CER thô (không dấu thanh)', (s) => cell(s.raw?.no_tone.cer));
-  row('CER sau post (nhạy dấu)', (s) => cell(s.post?.tone.cer));
-  row('CER sau post (không dấu thanh)', (s) => cell(s.post?.no_tone.cer));
-  row('Thuật ngữ đúng: thô', (s) => (s.terms ? `${s.terms.hit_raw}/${s.terms.expected} (${pctStr(s.terms.rate_raw)})` : 'không có terms.json'));
-  row('Thuật ngữ đúng: sau post', (s) => (s.terms ? `${s.terms.hit_post}/${s.terms.expected} (${pctStr(s.terms.rate_post)})` : 'không có terms.json'));
+  if (r.mode !== 'raw') {
+    row('WER sau post (nhạy dấu)', (s) => cell(s.post?.tone.wer));
+    row('WER sau post (không dấu thanh)', (s) => cell(s.post?.no_tone.wer));
+    row('CER sau post (nhạy dấu)', (s) => cell(s.post?.tone.cer));
+    row('CER sau post (không dấu thanh)', (s) => cell(s.post?.no_tone.cer));
+    row('Thuật ngữ đúng: thô', (s) => (s.terms ? `${s.terms.hit_raw}/${s.terms.expected} (${pctStr(s.terms.rate_raw)})` : 'không có terms.json'));
+    row('Thuật ngữ đúng: sau post', (s) => (s.terms ? `${s.terms.hit_post}/${s.terms.expected} (${pctStr(s.terms.rate_post)})` : 'không có terms.json'));
+  }
   row('Độ trễ stt trung vị / p95 (ms)', (s) => `${ms(s.latency_ms.median)} / ${ms(s.latency_ms.p95)}`);
   row(`Độ trễ câu ${r.criteria.band5s[0] / 1000}–${r.criteria.band5s[1] / 1000} s: số clip · p95 (ms)`, (s) => `${s.latency_5s.clips} · ${ms(s.latency_5s.p95)}`);
   row('RTF trung vị / p95', (s) => `${fx(s.rtf.median)} / ${fx(s.rtf.p95)}`);
-  row('Tải model (ms)', (s) => (s.load_error ? `lỗi ${s.load_error.code}${s.load_error.reason ? `/${s.load_error.reason}` : ''}` : ms(s.load_ms)));
+  row('Nạp model (ms)', (s) => (s.load_error ? `lỗi ${s.load_error.code}${s.load_error.reason ? `/${s.load_error.reason}` : ''}` : ms(s.load_ms)));
+  if (ids.some((id) => r.models[id].peak_rss_kib !== null)) {
+    row('RSS đỉnh HĐH (MiB)', (s) => s.peak_rss_kib === null ? 'không xác định' : fx(s.peak_rss_kib / 1024));
+  }
+  if (ids.some((id) => r.models[id].english_words)) {
+    const englishCell = (/** @type {any} */ s) => s?.expected ? `${s.hit}/${s.expected} (${pctStr(s.rate)})` : 'không xác định';
+    row('Từ tiếng Anh đúng (thô, tất cả)', (s) => englishCell(s.english_words?.all));
+    row('Từ tiếng Anh đúng (thô, clip Việt–Anh)', (s) => englishCell(s.english_words?.mixed));
+  }
   L.push('', 'Độ trễ stt = thời gian từ lúc gửi âm thanh tới lúc có chữ thô, đo trên máy chạy lệnh (model từ xa gồm cả mạng/tunnel), không gồm post. WER/CER = tổng lỗi / tổng độ dài tham chiếu, chỉ trên clip thành công.');
 
   for (const id of ids) {
@@ -343,7 +390,7 @@ export function compareMarkdown(r) {
     for (const it of r.clips[id]) {
       L.push(it.error
         ? `| ${it.name} | — | — | LỖI ${esc(it.error.code)}${it.error.reason ? `/${esc(it.error.reason)}` : ''} | — |`
-        : `| ${it.name} | ${it.audio_ms} | ${it.stt_ms} | ${esc(/** @type {string} */ (it.raw))} | ${esc(/** @type {string} */ (it.post))} |`);
+        : `| ${it.name} | ${it.audio_ms} | ${it.stt_ms} | ${esc(/** @type {string} */ (it.raw))} | ${it.post === undefined ? '—' : esc(it.post)} |`);
     }
     L.push('');
   }

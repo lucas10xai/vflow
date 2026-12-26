@@ -32,6 +32,7 @@ struct HistoryView: View {
     @State private var selection: String?
     @State private var addDictionaryFor: HistoryEntry?
     @State private var translatingEntry: HistoryEntry?
+    @State private var retranscribingEntry: HistoryEntry?
 
     private var groups: [HistoryGrouping.DayGroup] {
         HistoryGrouping.grouped(entries: entries, now: Date())
@@ -59,6 +60,11 @@ struct HistoryView: View {
             AddToDictionarySheet(controller: controller, prefill: entry.text) { addDictionaryFor = nil }
         }
         .sheet(item: $translatingEntry) { entry in TranslationSheet(controller: controller, entry: entry) { translatingEntry = nil } }
+        .sheet(item: $retranscribingEntry) { entry in
+            HistoryRetranscriptionSheet(controller: controller, entry: entry, onMissingAudio: {
+                if let id = entry.audioId { handleMissingAudio(id) }
+            }, onReplace: { load() })
+        }
         .alert("Xoá toàn bộ lịch sử?", isPresented: $confirmClearAll) {
             Button("Xoá", role: .destructive) { clearAll() }
             Button("Huỷ", role: .cancel) {}
@@ -116,6 +122,7 @@ struct HistoryView: View {
                                     Button("Dịch câu này…") { translatingEntry = entry }
                                     Button("Thêm vào từ điển…") { addDictionaryFor = entry }
                                     if entry.hasAudio {
+                                        Button("Nhận dạng lại bằng…") { retranscribingEntry = entry }
                                         Button("Xoá âm thanh của câu này") { deleteAudio(entry) }
                                     }
                                     Divider()
@@ -276,6 +283,172 @@ struct HistoryView: View {
         switch result {
         case .success: acceptedTerms.insert(s.term)
         case .failure(let e): correctionError = ErrorText.message(e)
+        }
+    }
+}
+
+private struct HistoryRetranscriptionSheet: View {
+    let controller: AppController
+    let entry: HistoryEntry
+    let onMissingAudio: () -> Void
+    let onReplace: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var models: [ModelPickerRow] = []
+    @State private var selectedID = ""
+    @State private var language: SpeechLanguage? = nil
+    @State private var running = false
+    @State private var loaded = false
+    @State private var result: TranscribeResult?
+    @State private var error: String?
+    @State private var work: Task<Void, Never>?
+
+    private var selected: ModelPickerRow? { models.first { $0.id == selectedID } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text("Nhận dạng lại âm thanh đã lưu").font(.headline)
+            Text("Dùng âm thanh đã lưu và chế độ Thường. Câu trong lịch sử chỉ đổi khi bạn bấm Thay câu.")
+                .font(.footnote).foregroundStyle(.secondary)
+            if controller.cachedSettings.hookEnabled {
+                Text("Script hook đang bật và sẽ chạy khi nhận dạng lại.")
+                    .font(.footnote).foregroundStyle(Theme.warningText)
+            }
+            if !loaded {
+                if error == nil { ProgressView("Đang đọc danh sách model…") }
+                else { Button("Thử tải lại danh sách") { work = Task { await loadModels() } } }
+            } else if models.isEmpty {
+                Text("Không có model trong máy để nhận dạng lại. Hãy tải model từ Cài đặt › Giọng nói.")
+            } else {
+                HStack {
+                    Picker("Model", selection: $selectedID) {
+                        ForEach(models) { row in Text(row.catalog?.title ?? row.id).tag(row.id) }
+                    }
+                    .onChange(of: selectedID) { _, _ in language = nil; result = nil }
+                    Picker("Ngôn ngữ", selection: $language) {
+                        Text("Cài đặt engine").tag(SpeechLanguage?.none)
+                        ForEach(SpeechLanguage.allCases, id: \.self) { item in
+                            if SpeechLanguageAvailability.isEnabled(item, supportedLanguages: selected?.languages, autoDetect: selected?.autoDetect) {
+                                Text(item.title).tag(Optional(item))
+                            }
+                        }
+                    }
+                    .onChange(of: language) { _, _ in result = nil }
+                }
+                .disabled(running)
+            }
+            ScrollView {
+                HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                    comparison(title: "Câu đang lưu · \(entry.model)", text: entry.text)
+                    if let result {
+                        comparison(title: "Câu nhận dạng lại · \(result.model)", text: result.text)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 140, maxHeight: 260)
+            if result?.hookError != nil {
+                Text("Script hook lỗi, đã dùng chữ trước khi chạy script.").font(.footnote).foregroundStyle(Theme.warningText)
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(Color.red) }
+            HStack {
+                Button("Đóng", role: .cancel) { dismiss() }
+                Spacer()
+                if running { ProgressView().controlSize(.small) }
+                Button("Nhận dạng lại") { work = Task { await recognize() } }
+                    .disabled(running || selected == nil)
+                if let result {
+                    Button("Thay câu") { replace(with: result) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(running)
+                }
+            }
+        }
+        .padding(Theme.Spacing.lg)
+        .frame(width: 580)
+        .task { await loadModels() }
+        .onDisappear { work?.cancel() }
+    }
+
+    private func comparison(title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(title).font(.subheadline.bold())
+            Text(text).textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func loadModels() async {
+        error = nil
+        switch await controller.fetchModels() {
+        case .success(let list):
+            models = ModelPickerBuilder.selectable(ModelPickerBuilder.rows(models: list, selectedID: controller.selectedModelID))
+            selectedID = models.first { $0.id != entry.model }?.id ?? models.first?.id ?? ""
+            loaded = true
+        case .failure(let failure): error = ErrorText.message(failure)
+        }
+    }
+
+    private func recognize() async {
+        guard let id = entry.audioId, let model = selected?.id, !running else { return }
+        running = true; result = nil; error = nil
+        defer { running = false }
+        do {
+            let port = try controller.resolvedPort().get()
+            let token = try controller.readToken().get()
+            let request = EngineAPI.audioRetranscribeRequest(port: port, token: token, id: id, model: model,
+                                                             mode: DictationMode.normal.rawValue, lang: language)
+            let (data, response) = try await controller.session.data(for: request)
+            guard !Task.isCancelled else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let candidate = try EngineAPI.parseTranscribe(status: status, data: data).get()
+            if candidate.silence || candidate.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                error = "Model không nhận ra lời nói trong bản ghi này."
+            } else if candidate.mode.isEmpty || candidate.model.isEmpty {
+                error = "Engine không cho biết chế độ hoặc model đã nhận dạng. Câu gốc chưa thay đổi."
+            } else {
+                result = candidate
+            }
+        } catch let failure as ClientError {
+            if case .engine(404, _, _) = failure {
+                // Engine cũ cũng có thể trả 404 chỉ vì chưa hỗ trợ route nhận dạng lại.
+                let inventory = await controller.fetchAudioHistory()
+                guard !Task.isCancelled else { return }
+                if case .success(let list) = inventory, list.count == list.items.count,
+                   !list.items.contains(where: { $0.id == id }) {
+                    onMissingAudio()
+                    error = "Âm thanh đã bị xoá hoặc hết hạn. Câu gốc vẫn còn."
+                } else {
+                    error = "Engine không hỗ trợ hoặc không tìm thấy đường nhận dạng lại. Câu gốc chưa thay đổi."
+                }
+            } else {
+                error = ErrorText.message(failure)
+            }
+        } catch {
+            if !Task.isCancelled { self.error = "Không nhận dạng lại được: \(error.localizedDescription)" }
+        }
+    }
+
+    private func replace(with result: TranscribeResult) {
+        var replacement = entry
+        replacement.text = result.text
+        replacement.textRaw = result.textRaw
+        replacement.model = result.model
+        replacement.mode = result.mode
+        replacement.totalMs = result.totalMs
+        replacement.degradedReason = result.degradedReason
+        do {
+            guard try controller.historyStore.replace(entry, with: replacement) else {
+                error = "Câu này vừa thay đổi hoặc bị xoá. Hãy đóng và mở lại từ lịch sử."
+                self.result = nil
+                return
+            }
+            onReplace()
+            dismiss()
+        } catch HistoryError.io(let detail) {
+            error = "Không thay được câu: \(detail)"
+        } catch {
+            self.error = "Không thay được câu: \(error.localizedDescription)"
         }
     }
 }

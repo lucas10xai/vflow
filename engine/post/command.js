@@ -48,18 +48,17 @@ function buildMessages({ instruction, selection, context }) {
 
 /** Mã lỗi LLM dùng chung -> mã lỗi Command Mode theo contract. */
 function toCommandCode(llmError) {
-  if (llmError === 'cloud_disabled') return 'cloud_disabled';
-  if (llmError === 'timeout') return 'timeout';
+  if (llmError === 'cloud_disabled' || llmError === 'timeout' || llmError === 'local_llm_missing') return llmError;
   return 'rewrite_unavailable'; // network, empty, bad_response, no_key, no_model, http_<status>
 }
 
 /**
  * @param {{ instruction: unknown, selection?: unknown, context?: unknown,
- *           rewrite: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
- *           fetchImpl?: typeof fetch }} args
+ *           rewrite?: import('./llm.js').RewriteConfig, settings?: import('./llm.js').LlmSettings,
+ *           localLlm?: import('./llm.js').LocalLlm, fetchImpl?: typeof fetch }} args
  * @returns {Promise<{ text: string, kind: 'edit'|'draft', timings_ms: { llm: number } }>}
  */
-export async function runCommand({ instruction, selection = '', context = '', rewrite, settings, fetchImpl = fetch }) {
+export async function runCommand({ instruction, selection = '', context = '', rewrite, settings, localLlm, fetchImpl = fetch }) {
   if (typeof instruction !== 'string' || instruction.trim() === '') {
     throw new CommandError('bad_request', 'instruction phải là chuỗi khác rỗng.');
   }
@@ -71,7 +70,7 @@ export async function runCommand({ instruction, selection = '', context = '', re
 
   const kind = selection.trim() !== '' ? 'edit' : 'draft';
   const started = Date.now();
-  const r = await callLlm({ messages: buildMessages({ instruction, selection, context }), rewrite, settings, fetchImpl });
+  const r = await callLlm({ messages: buildMessages({ instruction, selection, context }), rewrite, settings, localLlm, fetchImpl });
   const llmMs = Date.now() - started;
   if (r.error !== null) throw new CommandError(toCommandCode(r.error), commandErrorMessage(r.error));
   return { text: r.text, kind, timings_ms: { llm: llmMs } };
@@ -81,5 +80,6 @@ export async function runCommand({ instruction, selection = '', context = '', re
 function commandErrorMessage(code) {
   if (code === 'cloud_disabled') return 'Chế độ đám mây đang tắt, không thể dùng Command Mode.';
   if (code === 'timeout') return 'Lệnh xử lý quá thời gian, vui lòng thử lại.';
+  if (code === 'local_llm_missing') return 'Chưa có model LLM trong máy. Hãy tải model trong Cài đặt.';
   return 'Không thể xử lý lệnh lúc này (dịch vụ viết lại không khả dụng).';
 }

@@ -131,6 +131,8 @@ for appearance in light dark; do
   capture "$HOME_STATS_OFF" granted thongke         "$appearance" "stats_disabled_$appearance"
   capture "$HOME_FULL"  granted lichsu              "$appearance" "history_with-data_$appearance"
   capture "$HOME_EMPTY" granted lichsu              "$appearance" "history_empty_$appearance"
+  capture "$HOME_FULL"  granted files               "$appearance" "files_$appearance"
+  capture "$HOME_FULL"  granted meetings            "$appearance" "meetings_$appearance"
   capture "$HOME_FULL"  granted tudien              "$appearance" "dictionary_with-suggestions_$appearance"
   capture "$HOME_FULL"  granted snippet             "$appearance" "snippets_$appearance"
   capture "$HOME_FULL"  granted "tudien:them-loi"   "$appearance" "dictionary_add-invalid_$appearance"

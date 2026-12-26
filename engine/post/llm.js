@@ -2,10 +2,11 @@
 // Đọc được CẢ JSON thường LẪN SSE (9Router quan sát thật: trả SSE dù không yêu cầu stream).
 // Khoá đọc từ rewrite.key_file mỗi lần gọi; không bao giờ đưa khoá/văn bản vào log/lỗi/kết quả.
 import { readFileSync } from 'node:fs';
+import { fetchLoopback } from '../llm/loopback.js';
 import { expandHome } from './config.js';
 
 /** Mã lỗi có thể trả (ngoài `http_<status>`). */
-export const LLM_ERROR_CODES = ['timeout', 'network', 'empty', 'bad_response', 'no_key', 'no_model', 'cloud_disabled'];
+export const LLM_ERROR_CODES = ['timeout', 'network', 'empty', 'bad_response', 'no_key', 'no_model', 'cloud_disabled', 'local_llm_missing', 'local_llm_unsuitable'];
 
 /**
  * Giọng điệu (settings.tone, contract/engine-api.md mục "Giọng điệu và nói nhỏ"): chỉ thêm MỘT
@@ -25,7 +26,8 @@ export function toneInstruction(tone) {
 
 /**
  * @typedef {{ url: string, model: string|null, timeout_ms: number, key_file: string|null }} RewriteConfig
- * @typedef {{ cloud_llm?: boolean, llm_model?: string|null, llm_timeout_ms?: number }} LlmSettings
+ * @typedef {{ cloud_llm?: boolean, llm_provider?: 'remote'|'local', llm_model?: string|null, llm_timeout_ms?: number, tone?: string }} LlmSettings
+ * @typedef {Pick<ReturnType<typeof import('../llm/index.js').createLocalLlm>, 'endpoint'>} LocalLlm
  */
 
 /**
@@ -44,35 +46,60 @@ function readKey(keyFile) {
 
 /**
  * Gọi endpoint OpenAI-compatible. Không ném lỗi: mọi thất bại trả về `{ text: null, error }`.
- * @param {{ messages: {role:string, content:string}[], rewrite: RewriteConfig, settings?: LlmSettings,
- *           fetchImpl?: typeof fetch, maxOutputChars?: number, temperature?: number, maxTokens?: number }} args
+ * @param {{ messages: {role:string, content:string}[], rewrite?: RewriteConfig, settings?: LlmSettings,
+ *           localLlm?: LocalLlm, fetchImpl?: typeof fetch, signal?:AbortSignal, maxOutputChars?: number,
+ *           temperature?: number, maxTokens?: number, task?: string }} args task: xem `endpoint()` của LLM trong máy
  * @returns {Promise<{ text: string, error: null } | { text: null, error: string }>}
  */
-export async function callLlm({ messages, rewrite, settings, fetchImpl = fetch, maxOutputChars, temperature = 0.2, maxTokens }) {
-  const cloudLlm = settings?.cloud_llm ?? true;
-  if (!cloudLlm) return { text: null, error: 'cloud_disabled' };
+export async function callLlm({ messages, rewrite, settings, localLlm, fetchImpl = fetch, signal, maxOutputChars, temperature = 0.2, maxTokens, task }) {
+  let url, model, key, lease;
+  if (signal?.aborted) return { text: null, error: 'timeout' };
+  const isLocal = settings?.llm_provider === 'local';
+  if (isLocal) {
+    if (!localLlm) return { text: null, error: 'local_llm_missing' };
+    lease = new AbortController();
+    try {
+      // Endpoint tự giới hạn thời gian nạp model; bộ đếm sinh chữ chỉ bắt đầu sau đó.
+      const lifetime = signal ? AbortSignal.any([signal, lease.signal]) : lease.signal;
+      ({ url, model, key } = await localLlm.endpoint({ signal: lifetime, keepAlive: true, task }));
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || parsed.username || parsed.password) {
+        lease.abort();
+        return { text: null, error: 'network' };
+      }
+    } catch (err) {
+      lease.abort();
+      if (signal?.aborted) return { text: null, error: 'timeout' };
+      const code = err?.code;
+      return { text: null, error: ['timeout', 'local_llm_missing', 'local_llm_unsuitable'].includes(code) ? code : 'network' };
+    }
+  } else {
+    if (!(settings?.cloud_llm ?? true)) return { text: null, error: 'cloud_disabled' };
+    model = settings?.llm_model ?? rewrite?.model;
+    if (!model) return { text: null, error: 'no_model' };
+    key = readKey(rewrite?.key_file);
+    if (!key) return { text: null, error: 'no_key' };
+    url = rewrite.url;
+  }
 
-  const model = settings?.llm_model ?? rewrite.model;
-  if (!model) return { text: null, error: 'no_model' };
-
-  const key = readKey(rewrite.key_file);
-  if (!key) return { text: null, error: 'no_key' };
-
-  const timeoutMs = settings?.llm_timeout_ms ?? rewrite.timeout_ms;
+  const timeoutMs = settings?.llm_timeout_ms ?? rewrite?.timeout_ms ?? 30_000;
   const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const request = isLocal && fetchImpl === fetch ? fetchLoopback : fetchImpl;
   try {
     let res;
     try {
-      res = await fetchImpl(`${rewrite.url.replace(/\/+$/, '')}/chat/completions`, {
+      combined.throwIfAborted();
+      res = await request(`${url.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
         body: JSON.stringify({ model, temperature, stream: false, messages, ...(maxTokens ? { max_tokens: maxTokens } : {}) }),
-        signal: controller.signal,
+        signal: combined,
         redirect: 'error',
       });
     } catch {
-      return { text: null, error: controller.signal.aborted ? 'timeout' : 'network' };
+      return { text: null, error: combined.aborted ? 'timeout' : 'network' };
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
@@ -82,11 +109,12 @@ export async function callLlm({ messages, rewrite, settings, fetchImpl = fetch, 
     try {
       body = await res.text();
     } catch {
-      return { text: null, error: controller.signal.aborted ? 'timeout' : 'network' };
+      return { text: null, error: combined.aborted ? 'timeout' : 'network' };
     }
     return finishContent(parseBody(body), maxOutputChars);
   } finally {
     clearTimeout(timer);
+    lease?.abort();
   }
 }
 

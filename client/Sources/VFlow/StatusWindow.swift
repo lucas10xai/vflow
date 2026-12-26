@@ -234,7 +234,7 @@ struct MainWindowView: View {
                        onOpenSettings: { controller.openSettingsWindow() })
     }
 
-    /// ⌘1…⌘4 chuyển mục thanh bên (nút ẩn, chỉ mang phím tắt — `MainTab.keyboardShortcutDigit`).
+    /// ⌘1…⌘8 chuyển mục thanh bên (nút ẩn — `MainTab.keyboardShortcutDigit`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
             Button("") { viewModel.selectedTab = tab }
@@ -253,6 +253,8 @@ struct MainWindowView: View {
         case .screenshot: ScreenshotView(model: model, controller: controller)
         case .dictionary: DictionaryView(model: model, controller: controller, debugOpenEditor: viewModel.debugOpenDictionaryEditor)
         case .snippets: SnippetsView(model: model, controller: controller)
+        case .files: FileTranscribeView(app: controller)
+        case .meetings: MeetingsView(app: controller)
         }
     }
 }

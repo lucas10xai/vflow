@@ -21,15 +21,32 @@
   - **Lịch sử ảnh chụp (tuỳ chọn, MẶC ĐỊNH TẮT):** Cài đặt › Phím tắt › Lịch sử ảnh chụp — lưu ảnh vừa sao chép/lưu/ghim vào `<VFLOW_HOME>/screenshots` (thư mục 0700, tệp 0600), tự xoá theo số ngày (mặc định 7) / dung lượng (500 MB) / tối đa 300 ảnh, dọn cả lúc khởi động kể cả khi đang tắt; menu "Ảnh chụp gần đây", mở thư mục, xoá toàn bộ (có hỏi lại).
   - **Mục "Chụp màn hình" trong cửa sổ chính** (thanh bên › Công cụ, ⌘4): nút **Chụp ngay**, **Chụp lại vùng vừa chụp**, **Hẹn giờ** 3/5/10 giây, "Đóng N ảnh ghim", danh sách mọi công cụ có trong lúc chụp, trạng thái quyền Ghi màn hình/Trợ năng (kèm nút mở Cài đặt hệ thống) và "Ảnh chụp gần đây" (bật/tắt lịch sử, ảnh thu nhỏ, Mở/Hiện trong Finder). Bấm chụp từ cửa sổ vflow thì cửa sổ chính/Cài đặt được ẩn trước để không lọt vào ảnh. Phím chuyển mục Từ điển/Snippets đổi từ ⌘4/⌘5 thành ⌘5/⌘6. `--open-tab chupmanhinh`.
 - **Chọn model nhận dạng ngay trong Cài đặt › Giọng nói** (đầu tab, mục "Model nhận dạng"): ô chọn các model ĐÃ TẢI kèm dòng đánh đổi (tốc độ/RAM/giấy phép) của model đang chọn; chọn xong vflow nạp thử model ngay (lỗi hiện tại chỗ, giữ lựa chọn cũ) rồi mới lưu. Tải thêm/xoá/xem giấy phép vẫn ở "Quản lý model…". "Mặc định của engine" = dùng `default_model` trong cấu hình engine.
+- **Nhận dạng:** thêm model `qwen3-asr-0.6b` (Apache-2.0, đa ngôn ngữ, ~838 MiB) và `vietnote-78m`/`vietnote-78m-streaming` (Việt pha Anh, cấm thương mại). `cohere-transcribe-2-nano` có trong danh sách nhưng đang khoá, chờ bản sherpa-onnx hỗ trợ. Model mặc định không đổi.
+- **Số đọc thành chữ số**, **chế độ tự tạo bằng prompt riêng**, **luật theo website**, **lệnh thoại gán phím tắt**, **đọc tên tệp ⇒ `@đường/dẫn`**, **script tự sửa chữ trước khi dán** (mặc định tắt).
+- **LLM chạy trong máy** cho Gọn, Thư, Command Mode, chế độ tự tạo và tóm tắt họp: chữ không rời máy, dùng được cả khi tắt đám mây.
+- **Đọc chính tả:** hoàn tác khi lỡ huỷ (8 giây), âm báo bằng âm có sẵn của macOS, giảm âm lượng máy khi nói, dịch một lần bằng ⇧ trái, gõ trực tiếp ở nơi chặn dán, học từ chỗ sửa ngay trong ô vừa dán (mặc định tắt), nhận dạng lại câu cũ bằng model khác, tự nhả model khi rảnh.
+- **Vừa nói vừa khoanh màn hình** (⌃⌘X) và **quay màn hình MP4/GIF** (⌃⌘E).
+- **Chụp màn hình:** ảnh thu nhỏ nổi, đọc QR, nền đẹp, spotlight, mở lại để sửa chú thích, dịch đè lên ảnh, OCR bảng ra TSV/Markdown.
+- **Tệp âm thanh/video ra chữ, SRT, VTT**; **ghi chú cuộc họp** có tách người nói và tóm tắt; **đọc to** đoạn đang chọn (⌃⌘S).
+- **Điều khiển từ ngoài:** `vflow://`, Phím tắt macOS, `vflow app …`, và máy chủ MCP `vflow mcp`.
+- **Nhập từ điển/snippets** từ Wispr Flow, Superwhisper, CSV/JSON; **kiểm tra bản mới** (mặc định tắt, không tự thay app).
+- **Phát hành:** ký Developer ID và công chứng khi có bí mật; tự sinh Homebrew cask.
 
 ### Đổi
+- Nâng `sherpa-onnx-node` lên 2.0.4.
+- Nhãn "gửi ra ngoài/trong máy" của từng chế độ nay theo nơi chạy LLM đang chọn.
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
 
 ### Sửa
 - App không còn treo cứng (giao diện, phím tắt, đồng hồ) khi hệ thống âm thanh (coreaudiod) phản hồi chậm hoặc kẹt lúc bắt đầu ghi âm — thường gặp khi có micro iPhone (Continuity) hoặc thiết bị âm thanh vừa đổi. Việc mở micro giờ chạy trên hàng đợi nền với hạn chót 3 giây; quá hạn thì báo lỗi "micro hoặc âm thanh hệ thống không phản hồi" thay vì đứng im. Áp dụng cả cho ghi âm chính và sheet Dạy từ.
 - Engine: Whisper được nạp ngay với đúng `stt_language` thay vì nạp rỗng rồi dựng lại cả model (~1 GB) ở câu nói đầu tiên — bỏ ~1 giây trễ và đỉnh RAM gấp đôi ở câu đầu sau khi engine khởi động.
+- Dịch thất bại giờ báo đúng lý do và giữ bản ghi để thử lại, thay vì báo "Không nghe thấy gì" rồi xoá mất câu nói.
+- Model streaming không còn mất chữ cuối câu (đệm im lặng ngắn hơn một khúc xử lý).
 
 ### Đã biết
+- Chưa kiểm trên máy thật: chụp/quay màn hình, phím tắt mới, micro và tiếng máy trong cuộc họp, gõ trực tiếp, giảm âm lượng (xem `docs/manual-test-checklist.md`).
+- LLM 1,5B trong máy bị chặn dịch vì sai nghĩa; bản 4B có thể nhầm ngôi xưng. Thư do model nhỏ soạn có thể thêm ý.
+- Chép tệp dài: chữ ở chỗ nối hai khúc có thể lặp nếu model nghe hai lượt khác nhau.
 - Micro mở chậm hơn 3 giây (dù bình thường) sẽ bị báo lỗi; nhả phím rất nhanh trước khi micro lên gửi âm thanh rỗng như một cú chạm nhanh; engine âm thanh bị kẹt thật sẽ giữ một luồng nền cho tới khi hệ thống nhả.
 - Chụp cuộn: footer dính (thanh cố định ở đáy) bị lặp ở mỗi mối nối; nội dung lặp tuần hoàn hoàn toàn (bảng kẻ đều) có thể bị ghép lệch; cuộn có hoạt ảnh quá lâu hoặc trang tải thêm khi cuộn làm dừng sớm. Chiều cuộn thật (cuộn tự nhiên) chưa kiểm trên máy thật — bộ điều phối tự thử chiều ngược nếu thấy ngược.
 - Gợi ý che dựa trên chữ Vision đọc được và luật mẫu: có thể sót (chữ mờ/nhỏ, ảnh chụp có nhiễu) và che thừa. Không thay thế việc tự kiểm tra.

@@ -15,6 +15,7 @@ enum ScreenshotOCR {
     struct Result: Sendable {
         var boxes: [OCRBox]
         var masks: [MaskHit]
+        var tableWords: [OCRBox]
         var text: String { OCRText.join(boxes) }
     }
 
@@ -32,11 +33,35 @@ enum ScreenshotOCR {
     }
 
     /// Nhận dạng chữ; `detectSensitive` thì tìm thêm thông tin nhạy cảm và trả khung từng chỗ. Chạy ở luồng nền.
-    static func analyze(_ image: CGImage, detectSensitive: Bool) async throws -> Result {
-        try await Task.detached(priority: .userInitiated) { try analyzeSync(image, detectSensitive: detectSensitive) }.value
+    static func analyze(_ image: CGImage, detectSensitive: Bool, forTable: Bool = false) async throws -> Result {
+        try await Task.detached(priority: .userInitiated) {
+            try analyzeSync(image, detectSensitive: detectSensitive, forTable: forTable)
+        }.value
     }
 
-    private static func analyzeSync(_ image: CGImage, detectSensitive: Bool) throws -> Result {
+    struct CodeResult: Sendable {
+        var payloads: [String]
+        var unreadable: Int
+    }
+
+    static func codes(_ image: CGImage) async throws -> CodeResult {
+        try await Task.detached(priority: .userInitiated) {
+            let request = VNDetectBarcodesRequest()
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            var result = CodeResult(payloads: [], unreadable: 0)
+            var seen: Set<String> = []
+            for observation in request.results ?? [] {
+                if let payload = observation.payloadStringValue, !payload.isEmpty {
+                    if seen.insert(payload).inserted { result.payloads.append(payload) }
+                } else {
+                    result.unreadable += 1
+                }
+            }
+            return result
+        }.value
+    }
+
+    private static func analyzeSync(_ image: CGImage, detectSensitive: Bool, forTable: Bool) throws -> Result {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -54,10 +79,24 @@ enum ScreenshotOCR {
         }
         var boxes: [OCRBox] = []
         var masks: [MaskHit] = []
+        var tableWords: [OCRBox] = []
+        let wordPattern = forTable ? try NSRegularExpression(pattern: #"\S+"#) : nil
         for observation in request.results ?? [] {
             guard let candidate = observation.topCandidates(1).first else { continue }
             let b = observation.boundingBox
-            boxes.append(OCRBox(text: candidate.string, x: b.minX, y: b.minY, width: b.width, height: b.height))
+            let value = candidate.string
+            let box = OCRBox(text: value, x: b.minX, y: b.minY, width: b.width, height: b.height)
+            boxes.append(box)
+            if let wordPattern {
+                let words = wordPattern.matches(in: value, range: NSRange(value.startIndex..., in: value)).compactMap { match -> OCRBox? in
+                    guard let range = Range(match.range, in: value),
+                          let r = try? candidate.boundingBox(for: range)?.boundingBox else { return nil }
+                    return OCRBox(text: String(value[range]), x: r.minX, y: r.minY, width: r.width, height: r.height)
+                }
+                // Vision có thể chỉ trả khung cả dòng cho mọi từ: không được giả rằng đã tách cột.
+                let distinct = zip(words, words.dropFirst()).allSatisfy { first, next in abs(first.x - next.x) > 0.0001 }
+                tableWords.append(contentsOf: !words.isEmpty && distinct ? words : [box])
+            }
             guard detectSensitive else { continue }
             for m in SensitiveDetector.matches(in: candidate.string) {
                 // Khung CHÍNH XÁC của đoạn khớp (không phải cả dòng) để chỉ che đúng chỗ cần che.
@@ -65,6 +104,6 @@ enum ScreenshotOCR {
                 masks.append(MaskHit(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height, kind: m.kind))
             }
         }
-        return Result(boxes: boxes, masks: masks)
+        return Result(boxes: boxes, masks: masks, tableWords: tableWords)
     }
 }
