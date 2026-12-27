@@ -63,7 +63,7 @@ public final class MicLaunchRunner<Value: Sendable> {
 
     private var tracker = MicLaunchTracker()
     private var resume: ((Outcome) -> Void)?
-    private let deadline: TimeInterval
+    var deadline: TimeInterval
 
     public init(deadline: TimeInterval = MicOpenPolicy.deadlineSeconds) {
         self.deadline = deadline

@@ -87,7 +87,7 @@ public final class PCM16StreamConverter {
 
 /// AVAssetReader chỉ giải mã một buffer mỗi lượt; không kéo tiếp khi consumer đang gửi một khúc.
 public enum FileTranscribeDecoder {
-    public nonisolated static func stream(
+    @MediaReading public static func stream(
         url: URL,
         limitMs: Int = 300_000,
         overlapMs: Int = 2_000,

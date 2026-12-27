@@ -79,8 +79,15 @@ private final class Latch: @unchecked Sendable {
 
 @MainActor
 @Suite struct MicLaunchRunnerTests {
+    /// Cho các test không kiểm việc hết hạn: luồng chính có thể bận nhiều giây khi cả bộ chạy song song.
+    private let farDeadline: TimeInterval = 120
+
+    private func untilPending<T>(_ r: MicLaunchRunner<T>) async {
+        while !r.isPending { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
     @Test func fastWorkReturnsValue() async {
-        let r = MicLaunchRunner<Int>(deadline: 2)
+        let r = MicLaunchRunner<Int>(deadline: farDeadline)
         let out = await r.run(on: DispatchQueue(label: "t.fast")) { 42 }
         guard case .value(42) = out else { Issue.record("mong .value(42), được \(out)"); return }
         #expect(!r.isPending)
@@ -98,18 +105,19 @@ private final class Latch: @unchecked Sendable {
     }
 
     @Test func lateResultOfExpiredLaunchDoesNotOverwriteNextLaunch() async {
-        let r = MicLaunchRunner<String>(deadline: 1.0)
+        let r = MicLaunchRunner<String>(deadline: 0.2)
         let latch = Latch()
         let stuckQueue = DispatchQueue(label: "t.old")
         let first = await r.run(on: stuckQueue, work: { latch.wait(); return "cũ" })
         guard case .timedOut = first else { Issue.record("lượt 1 phải hết hạn"); return }
+        r.deadline = farDeadline
 
         // Lượt 2 trên hàng đợi khác (engine mới); trong lúc nó chờ, lượt 1 thoát kẹt và trả kết quả trễ.
         let gate = Latch()
         let second = Task { @MainActor in
             await r.run(on: DispatchQueue(label: "t.new"), work: { gate.wait(); return "mới" })
         }
-        while !r.isPending { try? await Task.sleep(for: .milliseconds(5)) } // lượt 2 đã bắt đầu chờ
+        await untilPending(r)
         latch.release() // kết quả trễ "cũ" về trong lúc lượt 2 đang chờ
         try? await Task.sleep(for: .milliseconds(50))
         #expect(r.isPending) // lượt 2 không bị lượt 1 giải quyết hộ
@@ -119,12 +127,12 @@ private final class Latch: @unchecked Sendable {
     }
 
     @Test func cancelResolvesPendingRunAndDropsItsResult() async {
-        let r = MicLaunchRunner<Int>(deadline: 5)
+        let r = MicLaunchRunner<Int>(deadline: farDeadline)
         let latch = Latch()
         let task = Task { @MainActor in
             await r.run(on: DispatchQueue(label: "t.cancel"), work: { latch.wait(); return 7 })
         }
-        try? await Task.sleep(for: .milliseconds(50))
+        await untilPending(r)
         r.cancel()
         let out = await task.value
         guard case .cancelled = out else { Issue.record("mong .cancelled, được \(out)"); return }
@@ -134,12 +142,12 @@ private final class Latch: @unchecked Sendable {
     }
 
     @Test func newRunCancelsPreviousPendingRun() async {
-        let r = MicLaunchRunner<Int>(deadline: 5)
+        let r = MicLaunchRunner<Int>(deadline: farDeadline)
         let latch = Latch()
         let a = Task { @MainActor in
             await r.run(on: DispatchQueue(label: "t.a"), work: { latch.wait(); return 1 })
         }
-        try? await Task.sleep(for: .milliseconds(50))
+        await untilPending(r)
         let b = await r.run(on: DispatchQueue(label: "t.b")) { 2 }
         guard case .value(2) = b else { Issue.record("lượt b phải ra 2"); return }
         guard case .cancelled = await a.value else { Issue.record("lượt a phải bị huỷ"); return }

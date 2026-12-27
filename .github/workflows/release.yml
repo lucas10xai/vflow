@@ -146,6 +146,8 @@ jobs:
         run: npm test
 
       - name: Test client (swift test)
+        # Bình thường 3–5 phút. Test treo thì báo sớm thay vì giữ runner tới hết hạn của cả job.
+        timeout-minutes: 15
         working-directory: client
         run: swift test
 

@@ -134,7 +134,7 @@ enum ScreenRecordMedia {
     }
 
     /// Kiểm tra cả track, thời lượng và khả năng giải mã; không báo đã lưu dựa trên việc tệp tồn tại.
-    static func isPlayableMovie(_ url: URL) async -> Bool {
+    @MediaReading static func isPlayableMovie(_ url: URL) async -> Bool {
         let asset = AVURLAsset(url: url)
         do {
             let duration = try await asset.load(.duration)
@@ -146,7 +146,7 @@ enum ScreenRecordMedia {
         } catch { return false }
     }
 
-    static func writeGIF(movie url: URL, to output: URL) async throws {
+    @MediaReading static func writeGIF(movie url: URL, to output: URL) async throws {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
