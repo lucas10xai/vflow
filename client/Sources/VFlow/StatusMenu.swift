@@ -7,6 +7,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private unowned let controller: AppController
     private let menu = NSMenu()
+    private var shownLabel: String?
     private var model = StatusModel.build(engineState: .stopped, configError: nil, lastError: nil,
                                           permissions: PermissionKind.allCases.map { PermissionItem(kind: $0, granted: false) },
                                           mode: .auto, canRetryLast: false, launchAtLogin: false, conflictWarning: nil,
@@ -39,6 +40,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func refresh(_ model: StatusModel) {
         self.model = model
         let (symbol, badge, label) = iconState()
+        guard label != shownLabel else { return } // mỗi nhãn ứng với đúng một biểu tượng
+        shownLabel = label
         // Có logo thương hiệu đóng gói ⇒ dùng (logo + chấm trạng thái phủ góc, xem `BrandIcon`);
         // không có (vd. chạy `swift build` không qua `build-app.sh`) ⇒ rơi về SF Symbol cũ.
         let img = BrandIcon.statusImage(badge: badge) ?? {

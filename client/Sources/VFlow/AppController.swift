@@ -38,6 +38,7 @@ final class AppController: NSObject {
     private var hotkeyRetryTimer: Timer?
     private var inflight: Task<Void, Never>?
     private var shuttingDown = false
+    private var shownModel: StatusModel?
     private struct RecordingTarget: Sendable {
         let app: String?
         let model: String?
@@ -764,6 +765,12 @@ final class AppController: NSObject {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshUI() }
         }
+        // Người dùng có thể vừa đổi mục đăng nhập trong Cài đặt hệ thống rồi quay lại app.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshLaunchAtLogin() }
+        }
+        refreshLaunchAtLogin()
         meetingModule?.start(passive: OffscreenRender.enabled) { [weak self] in self?.openStatusWindow(tab: .meetings) }
         refreshUI()
         if showWindowOnLaunch { openStatusWindow() }
@@ -893,15 +900,21 @@ final class AppController: NSObject {
     /// (cùng `StatusWindowController` sản phẩm dùng) mà không qua `show()`/`openStatusWindow()`.
     var statusWindowForTesting: StatusWindowController { statusWindow }
 
-    private func refreshUI() {
+    private func refreshUI() { show(statusModel) }
+
+    /// Cho các nhịp định kỳ (quyền mỗi 2 giây, engine mỗi 5 giây): không đổi gì thì không vẽ lại.
+    func refreshUIIfChanged() {
         let model = statusModel
+        // Biểu tượng còn phụ thuộc `phase`, vốn không nằm trong model.
+        if model == shownModel { menu.refresh(model) } else { show(model) }
+    }
+
+    private func show(_ model: StatusModel) {
+        shownModel = model
         menu.refresh(model)
         statusWindow.update(model)
         welcomeWindow.update(model)
     }
-
-    /// Cửa sổ trạng thái gọi mỗi 2 giây khi đang hiện: quyền có thể vừa được cấp trong System Settings.
-    func refreshPermissionsNow() { refreshUI() }
 
     // MARK: model (M4b/Phần 2 — bản kèm model; O1 — bản công khai KHÔNG kèm model)
 
@@ -1063,7 +1076,7 @@ final class AppController: NSObject {
     private func engineStateChanged(_ s: EngineState) {
         engineState = s
         if case .failed(let e) = s { setError(ErrorText.message(e), showOverlay: true) }
-        refreshUI()
+        refreshUIIfChanged()
     }
 
     func restartEngine() {
@@ -2334,14 +2347,31 @@ final class AppController: NSObject {
 
     // MARK: đăng nhập
 
-    var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    /// Bản nhớ của `SMAppService.status`: mỗi lần hỏi thật chặn luồng gọi 0,2–0,4 giây, không được hỏi
+    /// trong `statusModel` (dựng lại ở mỗi lượt đọc chính tả).
+    private(set) var launchAtLogin = false
+
+    private nonisolated static func readLaunchAtLogin() -> Bool { SMAppService.mainApp.status == .enabled }
+
+    private func refreshLaunchAtLogin() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let enabled = Self.readLaunchAtLogin()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.launchAtLogin = enabled
+                    self?.refreshUIIfChanged()
+                }
+            }
+        }
+    }
 
     func toggleLaunchAtLogin() {
         do {
-            if launchAtLogin { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+            if Self.readLaunchAtLogin() { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
         } catch {
             setError("Không đổi được “Bật khi đăng nhập”: \(error.localizedDescription)", showOverlay: true)
         }
+        launchAtLogin = Self.readLaunchAtLogin()
         refreshUI()
     }
 

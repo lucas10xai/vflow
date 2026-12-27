@@ -161,7 +161,10 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     private func startPermissionPolling() {
         permissionTimer?.invalidate()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.controller.refreshPermissionsNow() }
+            MainActor.assumeIsolated {
+                guard let self, self.window.occlusionState.contains(.visible) else { return }
+                self.controller.refreshUIIfChanged()
+            }
         }
     }
 

@@ -24,7 +24,10 @@ enum MenuBarBadge: Equatable {
     case warning
 }
 
+@MainActor
 enum BrandIcon {
+    private static let templateMark = loadMark(baseName: "menubar-mark-18-template")
+
     /// Nạp bộ ảnh 18pt @1x/@2x/@3x đóng gói trong bundle theo tên gốc `baseName`; `nil` nếu chưa
     /// đóng gói (vd. chạy từ `swift build`/`swift test` không qua `build-app.sh`).
     private static func loadMark(baseName: String) -> NSImage? {
@@ -46,9 +49,8 @@ enum BrandIcon {
     /// Ảnh logo-mark TEMPLATE (đơn sắc đen+alpha) 18pt @1x/@2x/@3x — dùng CHO BIỂU TƯỢNG THANH MENU
     /// THẬT; `isTemplate = true` để macOS tự vẽ TRẮNG trên thanh menu tối, ĐEN trên thanh menu sáng.
     static func menuBarTemplateMark() -> NSImage? {
-        guard let img = loadMark(baseName: "menubar-mark-18-template") else { return nil }
-        img.isTemplate = true
-        return img
+        templateMark?.isTemplate = true
+        return templateMark
     }
 
     /// Logo đơn sắc cỡ lớn hơn cho đầu cửa sổ và thanh ghi âm nổi: ảnh template nên tự theo màu chữ.

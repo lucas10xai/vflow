@@ -48,7 +48,7 @@ final class WelcomeWindowController: NSWindowController {
     private func startPolling() {
         permissionTimer?.invalidate()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.controller.refreshPermissionsNow() }
+            MainActor.assumeIsolated { self?.controller.refreshUIIfChanged() }
         }
     }
 
