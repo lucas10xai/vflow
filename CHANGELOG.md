@@ -4,6 +4,11 @@
 
 ## [Chưa phát hành]
 
+## [0.3.1] - 2026-12-27
+
+### Sửa
+- App nhẹ hơn khi cửa sổ đang mở và phản hồi nhanh hơn lúc bắt đầu/kết thúc đọc chính tả: không còn hỏi hệ thống trạng thái "Bật khi đăng nhập" (chặn giao diện 0,2–0,4 giây mỗi lần) ở mỗi lượt cập nhật, và không vẽ lại khi không có gì đổi.
+
 ## [0.3.0] - 2026-12-27
 
 ### Thêm

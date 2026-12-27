@@ -1,6 +1,6 @@
 {
   "name": "vflow",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Đọc chính tả giọng nói tiếng Việt chạy trong máy",
   "type": "module",
