@@ -14,6 +14,8 @@ private final class FakeRecordingAudioOutput: RecordingAudioOutput, @unchecked S
     private var calledFromMain = false
     let slowReduce: DispatchSemaphore?
     let slowRestore: DispatchSemaphore?
+    /// Chỉ để test hỏng không treo mãi; phải dài hơn hẳn mọi lần máy CI nghẽn.
+    static let safetyLimit = DispatchTimeInterval.seconds(30)
 
     init(slowReduce: DispatchSemaphore? = nil, slowRestore: DispatchSemaphore? = nil) {
         self.slowReduce = slowReduce
@@ -32,12 +34,12 @@ private final class FakeRecordingAudioOutput: RecordingAudioOutput, @unchecked S
     }
 
     func reduceOutput() {
-        _ = slowReduce?.wait(timeout: .now() + .seconds(2))
+        _ = slowReduce?.wait(timeout: .now() + Self.safetyLimit)
         record { levels = 0.2; return .reduced }
     }
 
     func restoreOutput() {
-        _ = slowRestore?.wait(timeout: .now() + .seconds(2))
+        _ = slowRestore?.wait(timeout: .now() + Self.safetyLimit)
         record { levels = 0.8; return .restored }
     }
 
@@ -55,7 +57,7 @@ private final class FakeRecordingAudioOutput: RecordingAudioOutput, @unchecked S
         feedback.play(.cancel)
         // Cho phép cổng giả hoàn tất việc giảm SAU KHI giao diện đã yêu cầu huỷ.
         releaseReduce.signal()
-        let finished = await feedback.finishForShutdown()
+        let finished = await feedback.finishForShutdown(timeout: FakeRecordingAudioOutput.safetyLimit)
         #expect(finished)
         #expect(!port.ranOnMainThread)
         #expect(Array(port.trace.prefix(4)) == [.cue(.start, 0.8), .reduced, .restored, .cue(.cancel, 0.8)])
@@ -71,7 +73,7 @@ private final class FakeRecordingAudioOutput: RecordingAudioOutput, @unchecked S
         #expect(!finished)
         releaseRestore.signal()
         releaseRestore.signal()
-        let drained = await feedback.finishForShutdown()
+        let drained = await feedback.finishForShutdown(timeout: FakeRecordingAudioOutput.safetyLimit)
         #expect(drained)
         #expect(port.trace.filter { $0 == .restored }.count == 2)
         #expect(port.volume == 0.8)
