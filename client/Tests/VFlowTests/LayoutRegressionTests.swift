@@ -128,6 +128,14 @@ struct LayoutRegressionTests {
         #expect(list.width > 500 && list.height > 350, "danh sách chỉ còn \(list.size)")
     }
 
+    /// Mục Cài đặt là `Form` tự cuộn: phải lấp phần còn lại của cửa sổ chính ngay ở cỡ nhỏ nhất.
+    @MainActor
+    @Test func settingsFormFillsTheMainWindow() async throws {
+        let m = try await LayoutRegressionHarness.measure(frame: NSRect(x: 100, y: 100, width: 800, height: 560), tab: .settings)
+        let form = try #require(m.detailScrollView, "không thấy khung cuộn của Cài đặt")
+        #expect(form.width > 500 && form.height > 300, "khung Cài đặt chỉ còn \(form.size)")
+    }
+
     /// Bất biến cốt lõi: chiều cao `NSScrollView` của vùng chi tiết phải THEO SÁT chiều cao cửa sổ
     /// thật (không phải một hằng số không đổi bất kể cửa sổ cao bao nhiêu — đúng lỗi đã tìm thấy).
     /// So ĐỘ CHÊNH LỆCH giữa hai cỡ khác nhau: nếu `NSScrollView` đo đúng, chênh lệch chiều cao của

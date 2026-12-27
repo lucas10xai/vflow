@@ -1,10 +1,8 @@
 import Foundation
 
-/// Các mục của cửa sổ chính “vflow”. `flag` khớp `--open-tab`;
-/// `caidat` vẫn được chấp nhận ở `main.swift` nhưng mở cửa sổ Cài đặt thay vì chọn mục thanh bên
-/// (dùng để chụp ảnh từng mục).
+/// Các mục của cửa sổ chính “vflow”. `flag` khớp `--open-tab`.
 enum MainTab: String, CaseIterable, Identifiable {
-    case overview, stats, history, screenshot, dictionary, snippets, files, meetings
+    case overview, stats, history, screenshot, dictionary, snippets, files, meetings, settings
 
     static let openTabUsage = "dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|meetings|caidat\n"
 
@@ -20,6 +18,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .snippets: "Snippets"
         case .files: "Tệp âm thanh"
         case .meetings: "Cuộc họp"
+        case .settings: "Cài đặt"
         }
     }
 
@@ -33,6 +32,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .snippets: "text.badge.plus"
         case .files: "waveform"
         case .meetings: "person.2"
+        case .settings: "gearshape"
         }
     }
 
@@ -44,16 +44,18 @@ enum MainTab: String, CaseIterable, Identifiable {
         var id: String { rawValue }
     }
 
-    var group: Group {
+    /// `nil`: Cài đặt không thuộc nhóm nào, nằm cố định ở chân thanh bên.
+    var group: Group? {
         switch self {
         case .overview, .stats, .history: .usage
         case .screenshot, .files, .meetings: .tools
         case .dictionary, .snippets: .personalization
+        case .settings: nil
         }
     }
 
-    /// Giữ nguyên sáu phím tắt cũ, thêm ⌘7 và ⌘8.
-    var keyboardShortcutDigit: Character {
+    /// Phím đi cùng ⌘ để mở mục.
+    var shortcutKey: Character {
         switch self {
         case .overview: "1"
         case .stats: "2"
@@ -63,13 +65,14 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .snippets: "6"
         case .files: "7"
         case .meetings: "8"
+        case .settings: ","
         }
     }
 
-    /// Mục có `List`/khung chia tự cuộn: không được bọc thêm `ScrollView`, vì trong đó `List` chỉ cao 0 pt và mọi dòng biến mất.
+    /// Mục có `List`/`Form`/khung chia tự cuộn: không được bọc thêm `ScrollView`, vì trong đó `List` chỉ cao 0 pt và mọi dòng biến mất.
     var scrollsItself: Bool {
         switch self {
-        case .history, .dictionary, .snippets, .files, .meetings: true
+        case .history, .dictionary, .snippets, .files, .meetings, .settings: true
         case .overview, .stats, .screenshot: false
         }
     }
@@ -84,6 +87,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case "snippet": self = .snippets
         case "files", "tepamthanh": self = .files
         case "meetings", "cuochop": self = .meetings
+        case "caidat": self = .settings
         default: return nil
         }
     }

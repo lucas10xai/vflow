@@ -84,7 +84,7 @@ struct StatsView: View {
             GreetingHeadline(totalWords: s.totalWords)
             if !s.enabled {
                 StatsDisabledCard(enabling: enabling, onEnable: { Task { await enable() } },
-                                  onOpenSettings: { controller.openSettingsWindow(tab: .data) })
+                                  onOpenSettings: { controller.openSettings(tab: .data) })
             } else if s.totalWords == 0 {
                 ContentUnavailableView("Chưa có câu nào", systemImage: "waveform",
                                        description: Text("Giữ ⌥ trái và nói thử — thống kê sẽ bắt đầu hiện ở đây."))

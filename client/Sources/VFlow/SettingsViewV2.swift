@@ -250,7 +250,7 @@ struct VoiceSettingsTab: View {
             ("Sao chép", HotkeyChord(command: true, keyCode: 8))
         ]
         for tab in MainTab.allCases {
-            if let digit = SettingsHotkeys.keys.first(where: { $0.label == String(tab.keyboardShortcutDigit) }) {
+            if let digit = SettingsHotkeys.keys.first(where: { $0.label == String(tab.shortcutKey) }) {
                 bindings.append(("Mở \(tab.title)", HotkeyChord(command: true, keyCode: digit.code)))
             }
         }

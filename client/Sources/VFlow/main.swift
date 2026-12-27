@@ -59,12 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 FileHandle.standardError.write(Data(MainTab.openTabUsage.utf8))
                 exit(64)
             }
-            let flag = args[i + 1]
-            // "caidat": Cài đặt là CỬA SỔ RIÊNG (không còn mục trong thanh bên chính), mở riêng để
-            // chụp ảnh thay vì chọn mục thanh bên.
-            if flag == "caidat" {
-                c.openSettingsWindow()
-            } else if let tab = MainTab(flag: flag) {
+            if let tab = MainTab(flag: args[i + 1]) {
                 c.openStatusWindow(tab: tab)
             } else {
                 FileHandle.standardError.write(Data(MainTab.openTabUsage.utf8))
@@ -76,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 FileHandle.standardError.write(Data("dùng: --open-settings-tab general|cloud|hotkeys|historyPrivacy|advanced\n".utf8))
                 exit(64)
             }
-            c.openSettingsWindow(tab: cat)
+            c.openSettings(tab: cat)
         }
     }
 
@@ -200,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = main
     }
 
-    @objc private func openSettings() { controller?.openSettingsWindow() }
+    @objc private func openSettings() { controller?.openSettings() }
     @objc private func startScreenshot() { controller?.startScreenshot(afterDelay: 0.3) }
 
     /// Mở lại Chào mừng lần đầu từ menu Trợ giúp bất kể đã xem/đã cấp đủ quyền hay chưa.
@@ -278,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `AppController.start(initialTab:)` để biết lý do (List không hiện hàng sau khi chuyển mục).
         let initialTab: MainTab = (target == "tudien:them-loi") ? .dictionary
             : (target == "tongquan:dich") ? .overview
+            : target.hasPrefix("caidat") || target == "models" || target.hasPrefix("models:") ? .settings
             : (OffscreenRender.moduleItem != nil ? .meetings : MainTab(flag: target) ?? .overview)
         c.start(initialTab: initialTab)
 
@@ -294,12 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if target.hasPrefix("caidat") {
                 let parts = target.split(separator: ":", maxSplits: 1)
                 let cat = parts.count > 1 ? (SettingsCategory(rawValue: String(parts[1])) ?? .general) : .general
-                c.openSettingsWindow(tab: cat)
-                // Các mục đọc `GET /v1/settings` qua `.task(id: model.engineReady)` (Đám mây/Giọng
-                // nói/Ứng dụng/Dữ liệu) chưa kịp xong nếu chụp NGAY — cùng lý do/cách xử lý với
-                // Lịch sử/Từ điển/Snippets (xem `StatusWindowController.captureOffscreen`).
-                try? await Task.sleep(for: .milliseconds(500))
-                c.captureSettingsWindowOffscreen(tab: cat, to: outPath)
+                c.openSettings(tab: cat)
+                await c.captureStatusWindowOffscreen(tab: .settings, to: outPath)
             } else if target == "tudien:them-loi" {
                 c.openStatusWindow(tab: .dictionary)
                 c.captureDictionaryAddInvalidOffscreen(to: outPath)

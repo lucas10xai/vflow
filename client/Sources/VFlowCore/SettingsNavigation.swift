@@ -1,6 +1,6 @@
 import Foundation
 
-/// Các mục cấp một của cửa sổ Cài đặt — CHỈ 5 mục để thanh tab ngang không phải cắt chữ (bản 8 mục cũ
+/// Các nhóm của mục Cài đặt — CHỈ 5 nhóm để hàng chọn ngang không phải cắt chữ (bản 8 mục cũ
 /// cắt 6/8 nhãn). Gộp theo nghĩa: Chung (chế độ mặc định, hành vi, giao diện, micro) · Giọng nói (phím
 /// tắt, dấu câu, nói nhỏ, chữ trực tiếp, tự dừng, giọng điệu, hành động) · Ứng dụng (luật theo app) ·
 /// Dữ liệu & Riêng tư (lịch sử, lưu âm thanh, thống kê, xuất/nhập, chẩn đoán) · Nâng cao (9Router,
@@ -8,7 +8,7 @@ import Foundation
 ///
 /// `rawValue` mới là tên tiếng Anh ngắn; `init?(rawValue:)` còn nhận TÊN CŨ của 8 mục trước khi gộp
 /// (`hotkeys`, `cloud`, `historyPrivacy`) và đưa về đúng mục mới — mọi nơi gọi cũ (cờ
-/// `--open-settings-tab`, `--render-offscreen caidat:<mục>`, `openSettingsWindow(tab:)`) vẫn tới đúng chỗ.
+/// `--open-settings-tab`, `--render-offscreen caidat:<mục>`, `openSettings(tab:)`) vẫn tới đúng chỗ.
 public enum SettingsPane: CaseIterable, Sendable, Hashable, RawRepresentable {
     case general, voice, apps, data, advanced
 

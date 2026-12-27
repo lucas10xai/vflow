@@ -6,7 +6,16 @@ import VFlowCore
 @MainActor
 final class StatusWindowViewModel: ObservableObject {
     @Published var model: StatusModel
-    @Published var selectedTab: MainTab { didSet { attachModule() } }
+    @Published var selectedTab: MainTab {
+        didSet {
+            showsModels = false // chọn lại Cài đặt khi đang ở trang model thì về trang Cài đặt
+            attachModule()
+        }
+    }
+    /// Nhóm đang xem trong mục Cài đặt; giữ lại khi sang mục khác rồi quay về.
+    @Published var settingsPane: SettingsCategory = .general
+    /// Đang xem trang chọn model của mục Cài đặt.
+    @Published var showsModels = false
     /// Cửa sổ chính đang mở (kể cả thu nhỏ); đóng thì `nil` để gỡ nội dung module khỏi bộ nhớ.
     @Published var openWindow: NSWindow? { didSet { attachModule() } }
     unowned let controller: AppController
@@ -94,8 +103,19 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         OffscreenRender.captureRealWindow(window, colorScheme: OffscreenRender.colorScheme, to: path)
     }
 
-    func show(tab: MainTab? = nil) {
+    func show(tab: MainTab? = nil, settingsPane: SettingsCategory? = nil) {
+        if let settingsPane { viewModel.settingsPane = settingsPane }
         if let tab { viewModel.selectedTab = tab }
+        present()
+    }
+
+    func showModels() {
+        viewModel.selectedTab = .settings
+        viewModel.showsModels = true
+        present()
+    }
+
+    private func present() {
         guard !OffscreenRender.enabled else { return }
         viewModel.openWindow = window
         window.makeKeyAndOrderFront(nil)
@@ -112,17 +132,17 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     /// chờ engine khởi động…" (đúng trạng thái, không phải lỗi).
     func captureOffscreen(tab: MainTab, to path: String) async {
         if let size = OffscreenRender.windowSize { window.setContentSize(size) }
-        viewModel.selectedTab = tab
+        if viewModel.selectedTab != tab { viewModel.selectedTab = tab }
         if let item = OffscreenRender.moduleItem, let module = controller.meetingModule {
             module.selectedItem = item
             viewModel.openWindow = window
             try? await Task.sleep(for: .seconds(4))
         }
-        // Lịch sử/Từ điển/Snippets tải dữ liệu qua `.onAppear`/`.task(id:)` SAU khi mục được chọn —
+        // Lịch sử/Từ điển/Snippets/Cài đặt tải dữ liệu qua `.onAppear`/`.task(id:)` SAU khi mục được chọn —
         // chưa kịp chạy nếu chụp NGAY (khác Tổng quan, đồng bộ). Đợi một nhịp cho kịp (đọc file cục
         // bộ/gọi engine thật qua loopback) rồi mới chụp — KHÔNG đụng `--render-wait-ms` (đợi TRƯỚC
         // khi mở cửa sổ, phục vụ việc khác).
-        if tab == .stats || tab == .history || tab == .dictionary || tab == .snippets {
+        if tab == .stats || tab == .history || tab == .dictionary || tab == .snippets || tab == .settings {
             try? await Task.sleep(for: .milliseconds(500))
         }
         OffscreenRender.captureRealWindow(window, colorScheme: OffscreenRender.colorScheme, to: path)
@@ -151,9 +171,8 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Cửa sổ chính: thanh bên có logo+tên ở đầu, 4 mục xếp theo 2 nhóm ("Sử dụng": Tổng quan/Lịch sử;
-/// "Cá nhân hoá": Từ điển/Snippets — Cài đặt KHÔNG còn ở đây, xem `SettingsWindow.swift`) + nội
-/// dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘4 chuyển mục, ⌘, mở Cài đặt.
+/// Cửa sổ chính: thanh bên có logo+tên ở đầu, các mục xếp theo nhóm (`MainTab.Group`), Cài đặt cố định ở
+/// chân + nội dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘8 chuyển mục, ⌘, mở Cài đặt.
 struct MainWindowView: View {
     @ObservedObject var viewModel: StatusWindowViewModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -212,17 +231,22 @@ struct MainWindowView: View {
             }
         }
         .frame(minWidth: viewModel.minSize.width, minHeight: viewModel.minSize.height)
-        // (b) Nút bánh răng Cài đặt ở thanh công cụ, phía phải — cùng cửa sổ Cài đặt duy nhất với
-        // nút ở chân thanh bên/menu (xem mục 5 trong yêu cầu).
         .toolbar {
+            // `.primaryAction` xếp từ mép trái khi thanh công cụ không có mục giữa; mục rỗng này đẩy cả cụm sang phải.
+            if #available(macOS 26, *) {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 // Viên "Hôm nay": chỉ hiện khi có số thật > 0 (xem `VFlowCore.TodayPill`).
                 if let text = TodayPill.text(from: viewModel.todayStats) {
                     TodayPillButton(text: text) { viewModel.selectedTab = .stats }
                 }
                 AppearanceMenu(store: appearance)
-                Button { controller.openSettingsWindow() } label: { Image(systemName: "gearshape") }
-                    .help("Cài đặt… (⌘,)")
+                Button { viewModel.selectedTab = .settings } label: { Image(systemName: "gearshape") }
+                    .help("Cài đặt (⌘,)")
                     .accessibilityLabel("Cài đặt")
             }
         }
@@ -242,15 +266,14 @@ struct MainWindowView: View {
     private var sidebar: some View {
         SidebarContent(selectedTab: viewModel.selectedTab, missingPermissionsCount: model.missingPermissions.count,
                        module: controller.meetingModule,
-                       onSelect: { viewModel.selectedTab = $0 },
-                       onOpenSettings: { controller.openSettingsWindow() })
+                       onSelect: { viewModel.selectedTab = $0 })
     }
 
-    /// ⌘1…⌘8 chuyển mục thanh bên (nút ẩn — `MainTab.keyboardShortcutDigit`).
+    /// ⌘1…⌘8 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
             Button("") { viewModel.selectedTab = tab }
-                .keyboardShortcut(KeyEquivalent(tab.keyboardShortcutDigit), modifiers: .command)
+                .keyboardShortcut(KeyEquivalent(tab.shortcutKey), modifiers: .command)
                 .buttonStyle(.plain)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
@@ -267,6 +290,8 @@ struct MainWindowView: View {
         case .snippets: SnippetsView(model: model, controller: controller)
         case .files: FileTranscribeView(app: controller)
         case .meetings: MeetingsView(app: controller)
+        case .settings:
+            SettingsPage(model: model, controller: controller, pane: $viewModel.settingsPane, showsModels: $viewModel.showsModels)
         }
     }
 }
@@ -277,7 +302,6 @@ private struct SidebarContent: View {
     let missingPermissionsCount: Int
     let module: (any MeetingModule)?
     let onSelect: (MainTab) -> Void
-    let onOpenSettings: () -> Void
     @AppStorage("sidebarCollapsedGroups") private var collapsedRaw = ""
 
     var body: some View {
@@ -297,25 +321,9 @@ private struct SidebarContent: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Divider().padding(.horizontal, Theme.Spacing.sm)
-            // (a) Nút bánh răng Cài đặt cố định ở chân thanh bên (xem mục 5 trong yêu cầu) — cùng
-            // cửa sổ Cài đặt duy nhất với nút thanh công cụ/menu, không nhân bản.
-            Button(action: onOpenSettings) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "gearshape").frame(width: 18).font(.body)
-                    Text("Cài đặt").font(.body)
-                    Spacer()
-                    Text("⌘,").font(.caption).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, Theme.Spacing.sm)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Theme.Spacing.sm)
-            .padding(.top, 2)
-            .accessibilityLabel("Cài đặt")
-            .accessibilityHint("⌘,")
+            SidebarRow(title: MainTab.settings.title, symbol: MainTab.settings.symbol, selected: selectedTab == .settings,
+                       badge: nil, shortcut: "⌘,") { onSelect(.settings) }
+                .padding(.top, 2)
         }
         .padding(.vertical, Theme.Spacing.sm)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -431,6 +439,7 @@ private struct SidebarRow: View {
     let selected: Bool
     /// Số việc, hoặc "!".
     let badge: String?
+    var shortcut: String?
     let action: () -> Void
 
     var body: some View {
@@ -442,6 +451,7 @@ private struct SidebarRow: View {
                 Text(title).font(.body).lineLimit(1)
                 Spacer()
                 if let badge { SidebarBadge(text: badge) }
+                if let shortcut { Text(shortcut).font(.caption).foregroundStyle(.tertiary) }
             }
             .padding(.horizontal, Theme.Spacing.sm)
             .padding(.vertical, 6)
@@ -455,6 +465,7 @@ private struct SidebarRow: View {
         .padding(.horizontal, Theme.Spacing.sm)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(accessibilityTitle)
+        .accessibilityHint(shortcut ?? "")
     }
 
     private var accessibilityTitle: String {

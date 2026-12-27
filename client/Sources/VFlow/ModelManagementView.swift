@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import VFlowCore
 
-/// Màn hình "Chọn model nhận dạng giọng nói" (Cài đặt › Nâng cao): liệt kê `GET /v1/models`, cho tải
+/// Trang "Model nhận dạng giọng nói", mở từ Cài đặt và nằm ngay trong mục đó: liệt kê `GET /v1/models`, cho tải
 /// model chưa có (đồng ý giấy phép trước, dùng ĐÚNG `ModelDownloader` đã có), chọn model đang dùng
 /// (lựa chọn CỤC BỘ, gửi `?model=` ở từng yêu cầu — xem `AppController.selectedModelID`), xoá model đã
 /// tải (có xác nhận, không cho xoá model đang dùng).
@@ -119,25 +119,34 @@ final class ModelManagementViewModel: ObservableObject {
 
 struct ModelManagementView: View {
     @ObservedObject var viewModel: ModelManagementViewModel
+    let onBack: () -> Void
 
     var body: some View {
-        // TOÀN BỘ nội dung (đầu đề, thẻ giấy phép/tiến độ tải, danh sách model) nằm TRONG MỘT `List`
-        // duy nhất — không để `VStack`/`Text` SwiftUI thuần đứng NGOÀI `List` (đã đo thật: khi chụp
-        // qua `OffscreenRender.captureRealWindow`/`cacheDisplay`, phần NGOÀI `List` ra trắng trống ở
-        // chế độ tối, dù đặt `window.appearance`/`.preferredColorScheme`/chờ thêm run loop — riêng
-        // `List`, NSTableView AppKit thuần, luôn ra đúng; mọi màn hình Cài đặt hiện có đều theo đúng
-        // mẫu "mọi thứ trong Form/List" nên chưa ai gặp lỗi này trước đây). THẺ XIN GIẤY PHÉP/TIẾN ĐỘ
-        // TẢI cũng nằm NGAY TRONG `List` (không phải `.sheet`, vốn là một `NSWindow` CON riêng mà
-        // `captureRealWindow` không chụp tới).
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Button(action: onBack) { Label("Cài đặt", systemImage: "chevron.left") }
+                .controlSize(.large)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Quay lại Cài đặt (⌘[)")
+            PageHeader(title: "Model nhận dạng giọng nói",
+                       subtitle: "Mỗi model đánh đổi tốc độ, bộ nhớ và ngôn ngữ khác nhau. Chưa chọn model nào thì vflow dùng model mặc định.")
+            list
+        }
+        .frame(maxWidth: SettingsPage.columnWidth)
+        .frame(maxWidth: .infinity)
+        .task { await viewModel.load() }
+        .alert("Xoá model đã tải?", isPresented: Binding(
+            get: { viewModel.confirmDeleteID != nil },
+            set: { if !$0 { viewModel.cancelDeleteRequest() } })) {
+            Button("Xoá", role: .destructive) { viewModel.confirmDelete() }
+            Button("Huỷ", role: .cancel) { viewModel.cancelDeleteRequest() }
+        } message: {
+            Text("Xoá tệp model khỏi máy để giải phóng đĩa. Tải lại được sau nếu cần.")
+        }
+    }
+
+    /// Thẻ xin giấy phép và tiến độ tải nằm ngay trong danh sách, không phải `.sheet`.
+    private var list: some View {
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Model nhận dạng giọng nói").font(.title2.weight(.semibold))
-                    Text("Mỗi model có đánh đổi tốc độ/bộ nhớ/ngôn ngữ khác nhau — xem \u{201C}đo thử\u{201D} trước khi đổi. Chưa chọn model nào ⇒ dùng mặc định hiện có của engine.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-            }
             if let id = viewModel.pendingAcceptID {
                 Section { LicenseAcceptCard(modelID: id, viewModel: viewModel) }
             } else if let id = viewModel.downloadingID {
@@ -154,17 +163,7 @@ struct ModelManagementView: View {
                 ForEach(viewModel.rows) { row in ModelRow(row: row, viewModel: viewModel) }
             }
         }
-        .listStyle(.inset)
-        .frame(width: 640, height: 560)
-        .task { if !viewModel.loaded { await viewModel.load() } }
-        .alert("Xoá model đã tải?", isPresented: Binding(
-            get: { viewModel.confirmDeleteID != nil },
-            set: { if !$0 { viewModel.cancelDeleteRequest() } })) {
-            Button("Xoá", role: .destructive) { viewModel.confirmDelete() }
-            Button("Huỷ", role: .cancel) { viewModel.cancelDeleteRequest() }
-        } message: {
-            Text("Xoá tệp model khỏi máy để giải phóng đĩa. Tải lại được sau nếu cần.")
-        }
+        .listCard()
     }
 }
 
@@ -332,41 +331,5 @@ private struct DownloadProgressCard: View {
                 Button("Thử lại") { viewModel.retryDownload() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }
-    }
-}
-
-@MainActor
-final class ModelManagementWindowController: NSWindowController, NSWindowDelegate {
-    let viewModel: ModelManagementViewModel
-
-    init(viewModel: ModelManagementViewModel) {
-        self.viewModel = viewModel
-        let hosting = NSHostingView(rootView: ModelManagementView(viewModel: viewModel))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 560),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "Chọn model nhận dạng giọng nói"
-        window.contentView = hosting
-        window.isReleasedWhenClosed = false
-        super.init(window: window)
-        window.delegate = self
-    }
-
-    required init?(coder: NSCoder) { fatalError("không dùng") }
-
-    func show() {
-        guard !OffscreenRender.enabled else { return }
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
-    }
-
-    /// `--render-offscreen models[:dangtai]`: chụp cửa sổ THẬT bằng `cacheDisplay` (xem
-    /// `OffscreenRender.captureRealWindow`) — màn hình này có `List`, mà `ImageRenderer` ra ảnh
-    /// placeholder/kích thước sai cho `List` khi cửa sổ chưa từng lên màn hình (đã đo thật, xem
-    /// doc comment `OffscreenRender`; `ModelDownloadWindowController` dùng `ImageRenderer` được vì
-    /// KHÔNG có `List`).
-    func captureOffscreen(to path: String) {
-        guard let window else { return }
-        OffscreenRender.captureRealWindow(window, colorScheme: OffscreenRender.colorScheme, to: path)
     }
 }

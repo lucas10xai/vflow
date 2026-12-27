@@ -35,6 +35,7 @@
 ### Đổi
 - **Nhẹ máy hơn hẳn lúc rảnh:** mỗi model nhận dạng chạy trong một tiến trình riêng và tắt hẳn sau thời gian rảnh, nên RAM được trả lại thật (trước đây engine vẫn giữ hàng trăm MB dù báo đã nhả). Không còn nạp model lúc mở app; model nạp khi bạn bắt đầu nói.
 - **Giao diện cửa sổ chính gọn và đồng nhất hơn:** mỗi mục có tiêu đề và dòng mô tả ở đầu trang (bỏ tên trang trên thanh công cụ), Tổng quan đưa số liệu hôm nay lên trên và xếp thẳng hàng thẻ chế độ, nhóm trong thanh bên gập lại được.
+- **Cài đặt nằm ngay trong cửa sổ chính:** bấm Cài đặt ở chân thanh bên, bánh răng, ⌘, hay menu đều chuyển sang mục Cài đặt, không mở cửa sổ khác. Trang chọn, tải và xoá model cũng nằm trong đó, có nút quay lại.
 - **Bỏ màu cam:** app dùng màu nhấn bạn chọn trong Cài đặt hệ thống của macOS, chỉ ở nút chính và mục đang chọn; phần còn lại trung tính, cảnh báo màu vàng, logo trong app đơn sắc.
 - Nâng `sherpa-onnx-node` lên 2.0.4.
 - Nhãn "gửi ra ngoài/trong máy" của từng chế độ nay theo nơi chạy LLM đang chọn.

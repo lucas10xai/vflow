@@ -5,9 +5,9 @@ Chuẩn bị: `client/scripts/build-app.sh`; model `zipformer-vi-30m` đã có t
 
 ## A. Khởi động, Dock, cửa sổ "vflow", Chào mừng và cấp quyền
 1. `open client/build/VFlow.app` (lần đầu, chưa cấp quyền nào).
-   **Dự kiến:** **có biểu tượng Dock** (ô cam bo góc, chữ V đen) và app xuất hiện trong ⌘-Tab; biểu tượng TRẮNG trên thanh menu tối (đen trên thanh menu sáng — đổi System Settings › Chung › Giao diện để thử cả hai), phụ, có thể bị ẩn nếu thanh menu chật/notch che (xem bước 1b, tắt được ở Cài đặt › Chung); **tờ "Chào mừng đến với vflow" tự hiện** (chưa đủ quyền) với 3 bước Micro/Theo dõi đầu vào/Trợ năng, mỗi bước có nút "Mở Cài đặt hệ thống" và dấu tích tự cập nhật; **cửa sổ chính "vflow" cũng tự hiện** (mặc định bật) ở mục **Tổng quan**: thẻ trạng thái lớn "Thiếu 3 quyền macOS" + nút "Cấp quyền…", thẻ Phím tắt, thẻ Chế độ (6 chế độ, nhãn "Trong máy"/"Gửi chữ qua 9Router"), thẻ Quyền (0/3), thẻ "Hôm nay"; thanh bên có logo+"vflow" rồi 2 nhóm — **Sử dụng** (Tổng quan có huy hiệu cam "3", Thống kê, Lịch sử) và **Cá nhân hoá** (Từ điển, Snippets) — KHÔNG có mục Cài đặt trong thanh bên; hộp thoại xin quyền Micro (chữ tiếng Việt từ Info.plist); hộp thoại/nhắc "Theo dõi đầu vào"; thẻ lỗi gần nhất "Thiếu quyền Theo dõi đầu vào (Input Monitoring)" (đóng được bằng nút x). Menu ứng dụng ở góc trên trái có tên "vflow" với Giới thiệu/Cài đặt…(⌘,)/Ẩn(⌘H)/Thoát(⌘Q); menu "Trợ giúp" có thêm "Xem hướng dẫn chào mừng…" (mở lại tờ Chào mừng bất cứ lúc nào).
+   **Dự kiến:** **có biểu tượng Dock** (ô cam bo góc, chữ V đen) và app xuất hiện trong ⌘-Tab; biểu tượng TRẮNG trên thanh menu tối (đen trên thanh menu sáng — đổi System Settings › Chung › Giao diện để thử cả hai), phụ, có thể bị ẩn nếu thanh menu chật/notch che (xem bước 1b, tắt được ở Cài đặt › Chung); **tờ "Chào mừng đến với vflow" tự hiện** (chưa đủ quyền) với 3 bước Micro/Theo dõi đầu vào/Trợ năng, mỗi bước có nút "Mở Cài đặt hệ thống" và dấu tích tự cập nhật; **cửa sổ chính "vflow" cũng tự hiện** (mặc định bật) ở mục **Tổng quan**: thẻ trạng thái lớn "Thiếu 3 quyền macOS" + nút "Cấp quyền…", thẻ Phím tắt, thẻ Chế độ (6 chế độ, nhãn "Trong máy"/"Gửi chữ qua 9Router"), thẻ Quyền (0/3), thẻ "Hôm nay"; thanh bên có logo+"vflow" rồi 2 nhóm — **Sử dụng** (Tổng quan có huy hiệu cam "3", Thống kê, Lịch sử) và **Cá nhân hoá** (Từ điển, Snippets), mục Cài đặt cố định ở chân thanh bên; hộp thoại xin quyền Micro (chữ tiếng Việt từ Info.plist); hộp thoại/nhắc "Theo dõi đầu vào"; thẻ lỗi gần nhất "Thiếu quyền Theo dõi đầu vào (Input Monitoring)" (đóng được bằng nút x). Menu ứng dụng ở góc trên trái có tên "vflow" với Giới thiệu/Cài đặt…(⌘,)/Ẩn(⌘H)/Thoát(⌘Q); menu "Trợ giúp" có thêm "Xem hướng dẫn chào mừng…" (mở lại tờ Chào mừng bất cứ lúc nào).
 1a. Bấm menu "vflow" › "Cài đặt…" (hoặc ⌘,).
-   **Dự kiến:** mở một **CỬA SỔ RIÊNG** "Cài đặt vflow" (không phải chuyển mục trong cửa sổ chính) với thanh công cụ 8 mục: Chung/Giọng nói/Ứng dụng/Đám mây/Dữ liệu/Phím tắt/Lịch sử & riêng tư/Nâng cao (V2 thêm Giọng nói/Ứng dụng/Dữ liệu). Bấm lại ⌘, lần nữa (hoặc menu Cài đặt… lần nữa) ⇒ KHÔNG mở cửa sổ Cài đặt thứ hai, chỉ đưa cửa sổ đã có ra trước. Thử phím ⌘1…⌘6 ở cửa sổ CHÍNH (không phải cửa sổ Cài đặt) ⇒ chuyển lần lượt Tổng quan/Thống kê/Lịch sử/Chụp màn hình/Từ điển/Snippets. Ở mục **Chụp màn hình**: bấm "Chụp ngay" ⇒ cửa sổ vflow biến đi rồi lớp phủ chụp hiện (cửa sổ vflow KHÔNG lọt vào ảnh); thử "Hẹn giờ" và "Chụp lại vùng vừa chụp" (xám khi chưa chụp lần nào).
+   **Dự kiến:** cửa sổ chính chuyển sang mục **Cài đặt** (KHÔNG có cửa sổ thứ hai) với hàng chọn 5 nhóm: Chung/Giọng nói/Ứng dụng/Dữ liệu & Riêng tư/Nâng cao. Đóng cửa sổ chính rồi bấm ⌘, ⇒ cửa sổ chính mở lại đúng mục Cài đặt. Thử phím ⌘1…⌘6 ⇒ chuyển lần lượt Tổng quan/Thống kê/Lịch sử/Chụp màn hình/Từ điển/Snippets. Ở mục **Chụp màn hình**: bấm "Chụp ngay" ⇒ cửa sổ vflow biến đi rồi lớp phủ chụp hiện (cửa sổ vflow KHÔNG lọt vào ảnh); thử "Hẹn giờ" và "Chụp lại vùng vừa chụp" (xám khi chưa chụp lần nào).
 1a2. Bấm "Bắt đầu dùng vflow" ở tờ Chào mừng (dù chưa cấp đủ quyền).
    **Dự kiến:** tờ Chào mừng đóng lại ngay (không chặn), cửa sổ chính và menu vẫn hoạt động bình thường. Mở lại qua menu "Trợ giúp › Xem hướng dẫn chào mừng…" ⇒ hiện lại đúng 3 bước với trạng thái quyền hiện tại.
 1b. Thu nhỏ cửa sổ "vflow" lại (đừng thoát app), giả lập biểu tượng thanh menu bị ẩn (thử thu nhỏ cửa sổ trình duyệt/mở nhiều ứng dụng để thanh menu chật). Bấm biểu tượng Dock của vflow (hoặc chạy lại `open client/build/VFlow.app`).
@@ -183,17 +183,17 @@ D6b. Làm engine bỏ cuộc hẳn: `pkill -9 -f "vflow.js serve"` liên tục (
     **Dự kiến:** menu hiện ra CÙNG các mục với menu thanh trạng thái (dòng trạng thái, Chế độ có dấu tích, Chèn lại câu vừa rồi, Mở cửa sổ vflow, Cài đặt…, Thoát vflow…) — không thiếu mục nào, không có mục chỉ-riêng-Dock.
 65. Mở nhiều ứng dụng có biểu tượng thanh menu cho tới khi thanh menu chật (hoặc dùng MacBook có notch, kéo biểu tượng vflow về gần notch bằng ⌘-kéo) để biểu tượng vflow bị che/ẩn.
     **Dự kiến:** tab Tổng quan tự hiện thẻ cam "Biểu tượng thanh menu có thể đang bị che" với đúng câu hướng dẫn, nút "Mở Cài đặt › Chung", và nút đóng (x). Đóng thẻ, khởi động lại app (biểu tượng vẫn bị che) ⇒ thẻ KHÔNG hiện lại trong cùng ngày; đợi qua ngày hôm sau (hoặc đổi giờ hệ thống — chỉ để thử) ⇒ hiện lại nếu vẫn bị che. Bỏ che (kéo biểu tượng ra, hoặc thoát vài app) ⇒ thẻ tự biến mất (không cần đóng tay).
-66. Cài đặt (⌘,): nhìn thanh công cụ.
-    **Dự kiến:** 8 tab (Chung/Giọng nói/Ứng dụng/Đám mây/Dữ liệu/Phím tắt/Lịch sử & riêng tư/Nâng cao) — V2 thêm Giọng nói/Ứng dụng/Dữ liệu.
+66. Cài đặt (⌘,): nhìn hàng chọn dưới tiêu đề.
+    **Dự kiến:** 5 nhóm (Chung/Giọng nói/Ứng dụng/Dữ liệu & Riêng tư/Nâng cao), không nhãn nào bị cắt chữ kể cả khi thu cửa sổ về nhỏ nhất.
 67. Cửa sổ chính "vflow": nhìn chân thanh bên và thanh công cụ.
-    **Dự kiến:** chân thanh bên có nút bánh răng "Cài đặt" kèm chữ "⌘," mờ bên phải; thanh công cụ (góc trên-phải cửa sổ) cũng có nút bánh răng riêng. Bấm MỘT trong hai (hoặc ⌘, hoặc menu/Dock) ⇒ luôn mở đúng MỘT cửa sổ Cài đặt (không có cửa sổ thứ hai).
+    **Dự kiến:** chân thanh bên có nút bánh răng "Cài đặt" kèm chữ "⌘," mờ bên phải; thanh công cụ (góc trên-phải cửa sổ) cũng có nút bánh răng riêng. Bấm MỘT trong hai (hoặc ⌘, hoặc menu/Dock) ⇒ cửa sổ chính chuyển sang mục Cài đặt, mục ở chân thanh bên sáng lên, không có cửa sổ thứ hai.
 68. Cài đặt › Giọng nói: đổi "Phím giữ để nói" thành "⌃ trái", đổi "Phím Command Mode" thành "⌥ trái" (đảo ngược mặc định).
     **Dự kiến:** không có cảnh báo trùng (hai phím khác nhau). Thử giữ ⌃ trái ở Terminal ⇒ ghi âm như trước đây ⌥ trái làm; giữ ⌃ trái rồi bấm thêm ⌥ trái trong 400ms đầu ⇒ vào Command Mode. ⌥ trái một mình giờ KHÔNG còn bắt đầu ghi nữa.
 69. Cài đặt › Giọng nói: đổi cả hai phím về CÙNG một phím (vd. cả hai đều "⌥ trái").
     **Dự kiến:** hiện cảnh báo đỏ tiếng Việt về trùng phím ngay trong Cài đặt.
 70. Cài đặt › Giọng nói: bấm "Đặt lại mặc định".
     **Dự kiến:** cả hai phím về ⌥ trái/⌃ trái, tổ hợp "Chèn lại câu vừa rồi" về ⌥⌘V.
-71. Đang giữ ⌥ trái ghi âm (chưa nhả), MỞ cửa sổ Cài đặt › Giọng nói ở một lúc khác đổi phím giữ sang "⌃ trái" (nếu máy cho tương tác cả hai cùng lúc — thử bằng cách đổi cài đặt rồi NGAY LẬP TỨC nhả ⌥ đang giữ).
+71. Đang giữ ⌥ trái ghi âm (chưa nhả), MỞ Cài đặt › Giọng nói ở một lúc khác đổi phím giữ sang "⌃ trái" (nếu máy cho tương tác cả hai cùng lúc — thử bằng cách đổi cài đặt rồi NGAY LẬP TỨC nhả ⌥ đang giữ).
     **Dự kiến:** lượt ghi ĐANG CHẠY vẫn kết thúc đúng khi nhả ⌥ (không bị "mất nút nhả" vì đổi cấu hình giữa chừng) — cấu hình mới chỉ áp dụng cho LẦN SAU.
 72. Cài đặt › Chung › Micro: mở danh sách.
     **Dự kiến:** thấy "Mặc định hệ thống" + micro trong máy (và micro ngoài nếu có cắm). Chọn micro trong máy (hoặc để mặc định), ghi thử ⇒ vẫn nghe/chèn chữ bình thường (KHÔNG có micro ngoài để thử đổi thật trong môi trường dựng — chủ dự án tự thử nếu có tai nghe/micro USB, xem giới hạn đã biết trong README).
@@ -315,7 +315,7 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
    **KỲ VỌNG:** như từng bước. **DẤU HIỆU SAI:** chữ lộ dưới *Che kín*; ô che lệch chỗ; ảnh ghim lệch vị trí so với vùng chọn hoặc cướp focus; ảnh cuộn bị lặp/thiếu dòng hay đảo thứ tự; chữ nói bị dán vào ứng dụng nền; HUD lọt vào ảnh hẹn giờ; tệp tạm/ảnh lịch sử đọc được bởi người dùng khác; dịch gửi đi khi chưa bấm hoặc khi đám mây tắt.
 
 **L4. Đổi giao diện Sáng/Tối**
-1. Cài đặt › **Chung** › mục **"Giao diện"** chọn **"Tối"**; xem cửa sổ chính (mỗi tab: Tổng quan, Thống kê, Lịch sử, Từ điển, Snippets) và cửa sổ Cài đặt. Chọn **"Sáng"**, xem lại. Chọn **"Hệ thống"**.
+1. Cài đặt › **Chung** › mục **"Giao diện"** chọn **"Tối"**; xem cửa sổ chính (mỗi tab: Tổng quan, Thống kê, Lịch sử, Từ điển, Snippets, Cài đặt). Chọn **"Sáng"**, xem lại. Chọn **"Hệ thống"**.
 2. Dùng nút "Giao diện" ở thanh công cụ cửa sổ chính (cùng chức năng), thoát hẳn app rồi mở lại.
 3. Đổi System Settings › Giao diện của macOS sang Sáng/Tối trong lúc vflow đang ở "Sáng" rồi ở "Hệ thống".
    **KỲ VỌNG:** đổi NGAY cho mọi cửa sổ vflow (kể cả đang mở), không cần mở lại; chữ đọc rõ, thẻ/viền tách khỏi nền ở cả hai kiểu; lựa chọn được nhớ sau khi mở lại; ở "Sáng"/"Tối" cố định thì đổi macOS KHÔNG làm vflow đổi theo, ở "Hệ thống" thì đổi theo macOS; không ứng dụng nào khác bị đổi giao diện.
@@ -340,7 +340,7 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
 
 **L7. Xem độ trễ bắt đầu ghi trong Cài đặt › Nâng cao**
 1. Cài đặt › **Nâng cao** › mục **"Độ trễ bắt đầu ghi"** khi mới mở app, chưa ghi lần nào.
-2. Giữ ⌥ trái ghi vài lượt (5–10 lượt, cả kiểu giữ phím lẫn đúp ⌥), quay lại mục đó (cửa sổ Cài đặt có thể để mở sẵn).
+2. Giữ ⌥ trái ghi vài lượt (5–10 lượt, cả kiểu giữ phím lẫn đúp ⌥), quay lại mục đó (có thể để mở sẵn).
 3. Esc huỷ một lượt ngay khi vừa bấm; rồi thoát/mở lại app, xem lại mục.
    **KỲ VỌNG:** (1) hiện "Chưa có lượt ghi nào trong phiên này" (KHÔNG phải "0 ms"); (2) mỗi lượt thật cập nhật con số "Từ nhấn phím tới khối âm thanh đầu" (trung vị + lượt gần nhất, đơn vị ms; thường vài chục đến vài trăm ms); (3) lượt bị Esc huỷ trước khi có âm thanh KHÔNG tạo mẫu; mở lại app thì về "Chưa có lượt ghi nào…" (chỉ giữ trong bộ nhớ, tối đa 50 lượt gần nhất, không ghi đĩa, không chứa nội dung giọng nói — đúng như dòng chú thích dưới mục đó).
    **DẤU HIỆU SAI:** hiện "0 ms" khi chưa có lượt; con số vô lý (hàng chục giây hoặc âm); số lượt đo nhiều hơn số lượt ghi thật; lượt Esc vẫn làm đổi số; mở lại app vẫn còn số cũ.
@@ -465,7 +465,7 @@ trung vị 0,32 — chậm hơn hẳn zipformer nhưng hiểu được tiếng A
 1. Cài đặt (⌘,) › Nâng cao, xem mục "Model nhận dạng giọng nói" ở đầu trang.
    **KỲ VỌNG:** dòng "Đang dùng: Mặc định của engine" (nếu chưa từng đổi model) + nút "Chọn model…".
 2. Bấm "Chọn model…".
-   **KỲ VỌNG:** cửa sổ "Chọn model nhận dạng giọng nói" hiện danh sách MỌI model engine biết (không chỉ model mặc định): `zipformer-vi-30m` (Sẵn sàng, "Dùng model này"), các model khác (Chưa tải, nút "Tải…") — mỗi model có dòng đánh đổi ngắn (vd "Chỉ tiếng Việt · nhanh nhất · 33 MB · chỉ dùng cá nhân") VÀ một dòng nhỏ nhắc "Đo bằng giọng tổng hợp…" ngay dưới.
+   **KỲ VỌNG:** cửa sổ chính chuyển sang trang "Model nhận dạng giọng nói" (không có cửa sổ thứ hai), có nút "‹ Cài đặt" quay lại đúng nhóm vừa xem, và danh sách MỌI model engine biết (không chỉ model mặc định): `zipformer-vi-30m` (Sẵn sàng, "Dùng model này"), các model khác (Chưa tải, nút "Tải…") — mỗi model có dòng đánh đổi ngắn (vd "Chỉ tiếng Việt · nhanh nhất · 33 MB · chỉ dùng cá nhân") VÀ một dòng nhỏ nhắc "Đo bằng giọng tổng hợp…" ngay dưới.
 
 **P2. Tải `whisper-small-multilingual`**
 1. Ở dòng "Whisper small đa ngôn ngữ", bấm "Tải…".

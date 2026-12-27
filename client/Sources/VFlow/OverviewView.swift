@@ -171,7 +171,7 @@ private struct MenuBarOcclusionCard: View {
                 // hình › Giới hạn đã biết"), KHÔNG PHẢI lỗi màu trong code này; `Color.primary` vẫn
                 // giữ vì đúng ý định hiển thị, chỉ chưa chắc khớp ảnh chụp.
                 Text(text).font(.footnote).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-                Button("Mở Cài đặt › Chung") { controller.openSettingsWindow(tab: .general) }
+                Button("Mở Cài đặt › Chung") { controller.openSettings(tab: .general) }
                     .buttonStyle(.link)
             }
             Spacer()
@@ -292,7 +292,7 @@ private struct ModeCard: View {
                 HStack {
                     Text(reason).font(.footnote).foregroundStyle(Theme.warningText)
                     Spacer()
-                    Button("Mở Cài đặt") { controller.openSettingsWindow(tab: .advanced) }
+                    Button("Mở Cài đặt") { controller.openSettings(tab: .advanced) }
                 }
             }
         }

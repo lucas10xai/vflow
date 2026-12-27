@@ -165,7 +165,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         if ModeAvailability.disabledReason(.translate, provider: settings.llmProvider,
                                            cloudLlm: settings.cloudLlm, localModelInstalled: localInstalled) != nil {
-            menu.addItem(action("Thiết lập dịch ở Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettingsWindow(tab: .advanced) })
+            menu.addItem(action("Thiết lập dịch ở Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettings(tab: .advanced) })
         }
         menu.addItem(.separator())
 
@@ -195,10 +195,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let login = action("Bật khi đăng nhập") { [weak controller] in controller?.toggleLaunchAtLogin() }
         login.state = model.launchAtLogin ? .on : .off
         menu.addItem(login)
-        menu.addItem(action("Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettingsWindow() })
+        menu.addItem(action("Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettings() })
         if let tag = controller.updateChecker.available?.tagName {
             menu.addItem(action("Có bản vflow \(tag)…", symbol: "arrow.down.circle") { [weak controller] in
-                controller?.openSettingsWindow(tab: .advanced)
+                controller?.openSettings(tab: .advanced)
             })
         }
         menu.addItem(action("Mở thư mục dữ liệu (~/.vflow)", symbol: "folder") { [weak controller] in controller?.openDataFolder() })

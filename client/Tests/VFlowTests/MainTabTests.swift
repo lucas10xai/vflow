@@ -2,14 +2,14 @@ import Testing
 @testable import VFlow
 
 @Suite struct MainTabTests {
-    @Test func shortcutDigitsAreUniqueSoNoTabIsShadowed() {
-        let digits = MainTab.allCases.map(\.keyboardShortcutDigit)
-        #expect(Set(digits).count == digits.count)
+    @Test func shortcutKeysAreUniqueSoNoTabIsShadowed() {
+        let keys = MainTab.allCases.map(\.shortcutKey)
+        #expect(Set(keys).count == keys.count)
     }
 
-    @Test func everyTabIsReachableByItsFlagAndHasASidebarGroup() {
-        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "tudien", "snippet", "files", "meetings"]
+    @Test func everyTabIsReachableByItsFlagAndFromTheSidebar() {
+        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "tudien", "snippet", "files", "meetings", "caidat"]
         #expect(Set(flags.compactMap { MainTab(flag: $0) }) == Set(MainTab.allCases))
-        for tab in MainTab.allCases { #expect(MainTab.Group.allCases.contains(tab.group)) }
+        #expect(MainTab.allCases.filter { $0.group == nil } == [.settings], "chỉ Cài đặt nằm ngoài nhóm, ở chân thanh bên")
     }
 }

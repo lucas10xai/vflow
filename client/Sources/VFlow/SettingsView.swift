@@ -5,23 +5,11 @@ extension Notification.Name {
     static let vflowSettingsChanged = Self("vflow.settings.changed")
 }
 
-/// Năm mục của cửa sổ Cài đặt (`SettingsWindow.swift`) — logic chọn mục/tên cũ nằm ở
-/// `VFlowCore.SettingsPane` (có test); ở đây chỉ thêm biểu tượng. Giữ TOÀN BỘ chức năng cũ, chỉ gộp 8
-/// mục thành 5 để nhãn tab không bị cắt chữ.
+/// Năm nhóm của mục Cài đặt (`SettingsPage.swift`) — logic chọn nhóm/tên cũ nằm ở `VFlowCore.SettingsPane` (có test).
 typealias SettingsCategory = SettingsPane
 
 extension SettingsPane: Identifiable {
     public var id: String { rawValue }
-
-    var symbol: String {
-        switch self {
-        case .general: "gearshape"
-        case .voice: "waveform"
-        case .apps: "app.badge"
-        case .data: "lock.shield"
-        case .advanced: "wrench.and.screwdriver"
-        }
-    }
 }
 
 /// Bộ chọn chế độ dạng Picker gọn (dùng ở Cài đặt › Chung; Tổng quan dùng `ModeCard`, dạng thẻ đầy
@@ -93,7 +81,7 @@ struct GeneralSettingsTab: View {
             Section("Chế độ mặc định") {
                 ModeSection(settings: currentSettings ?? controller.cachedSettings, controller: controller,
                             localModelInstalled: localModelInstalled)
-                Button("Sửa chế độ tự tạo…") { controller.openSettingsWindow(tab: .apps) }
+                Button("Sửa chế độ tự tạo…") { controller.openSettings(tab: .apps) }
             }
             Section("Hành vi") {
                 Toggle("Bật khi đăng nhập", isOn: Binding(

@@ -15,7 +15,7 @@ import Testing
         }
     }
 
-    /// MỌI tên mục của bản 8 tab cũ (cờ `--open-settings-tab`, `caidat:<mục>`, `openSettingsWindow(tab:)`)
+    /// MỌI tên mục của bản 8 tab cũ (cờ `--open-settings-tab`, `caidat:<mục>`, `openSettings(tab:)`)
     /// vẫn phải mở đúng mục chứa chức năng đó sau khi gộp.
     @Test(arguments: [
         ("general", SettingsPane.general),

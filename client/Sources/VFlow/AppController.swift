@@ -32,7 +32,6 @@ final class AppController: NSObject {
     private var engineSpec: EngineLaunchSpec?
     private var menu: StatusMenu!
     private var statusWindow: StatusWindowController!
-    private var settingsWindow: SettingsWindowController!
     private var welcomeWindow: WelcomeWindowController!
     private var tickTimer: Timer?
     private var healthTimer: Timer?
@@ -425,10 +424,9 @@ final class AppController: NSObject {
         startScreenshot(afterDelay: afterDelay, repeatLast: true, hidingWindows: hidingWindows)
     }
 
-    /// Cửa sổ chính và Cài đặt của vflow nằm trên màn hình nên sẽ lọt vào ảnh nếu bấm chụp từ chính chúng.
+    /// Cửa sổ chính của vflow nằm trên màn hình nên sẽ lọt vào ảnh nếu bấm chụp từ chính nó.
     private func hideAppWindowsForCapture() {
         statusWindow.window.orderOut(nil)
-        settingsWindow.window?.orderOut(nil)
     }
 
     /// Chụp có hẹn giờ: đếm ngược trên HUD, thu HUD về hẳn rồi mới chụp (để HUD không lọt vào ảnh) — dùng để chụp menu,
@@ -662,7 +660,6 @@ final class AppController: NSObject {
         menu = StatusMenu(controller: self)
         menu.setVisible(showMenuBarIcon)
         statusWindow = StatusWindowController(controller: self, initialTab: initialTab)
-        settingsWindow = SettingsWindowController(controller: self)
         welcomeWindow = WelcomeWindowController(controller: self)
         recorder.onLevel = { [weak self] l in self?.overlay.setLevel(l); self?.processVoiceActivity(level: l) }
         recorder.onEvent = { [weak self] event in self?.micEvent(event) }
@@ -796,11 +793,16 @@ final class AppController: NSObject {
 
     /// Cách điều khiển chính không phụ thuộc biểu tượng thanh menu: bấm biểu tượng Dock/`open
     /// VFlow.app` khi đang chạy, menu ứng dụng/menu thanh trạng thái, hoặc (nếu bật) tự mở khi
-    /// khởi động. `tab`: dùng cho `--open-tab` (chụp ảnh từng tab) và "Cài đặt…" (⌘,).
-    func openStatusWindow(tab: MainTab? = nil) {
+    /// khởi động. `tab`: dùng cho `--open-tab` (chụp ảnh từng tab).
+    func openStatusWindow(tab: MainTab? = nil, settingsPane: SettingsCategory? = nil) {
         refreshUI()
-        statusWindow.show(tab: tab)
+        statusWindow.show(tab: tab, settingsPane: settingsPane)
         if !OffscreenRender.enabled { NSApp.activate() }
+    }
+
+    /// Mở mục Cài đặt trong cửa sổ chính (⌘, và mọi nút/menu "Cài đặt"). `tab` `nil`: giữ nhóm đang xem.
+    func openSettings(tab: SettingsCategory? = nil) {
+        openStatusWindow(tab: .settings, settingsPane: tab)
     }
 
     /// `--render-offscreen`: chụp nội dung cửa sổ chính mà KHÔNG BAO GIỜ hiện lên màn hình.
@@ -813,12 +815,6 @@ final class AppController: NSObject {
     func captureDictionaryAddInvalidOffscreen(to path: String) {
         refreshUI()
         statusWindow.captureDictionaryAddInvalidOffscreen(to: path)
-    }
-
-    /// `--render-offscreen`: chụp nội dung cửa sổ Cài đặt mà KHÔNG BAO GIỜ hiện lên màn hình.
-    func captureSettingsWindowOffscreen(tab: SettingsCategory, to path: String) {
-        refreshUI()
-        settingsWindow.captureOffscreen(tab: tab, to: path)
     }
 
     /// `--render-offscreen dich-sheet`: sheet "Dịch câu này" dựng ĐỘC LẬP — KHÔNG qua `.sheet` thật
@@ -841,13 +837,6 @@ final class AppController: NSObject {
         welcomeWindow.captureOffscreen(to: path)
     }
 
-    /// Cửa sổ Cài đặt CHUẨN macOS, tách khỏi cửa sổ chính (⌘,; menu "vflow › Cài đặt…"); `tab`
-    /// dùng cho `--open-tab caidat` (chụp ảnh) và chọn đúng mục khi mở từ nơi khác.
-    func openSettingsWindow(tab: SettingsCategory? = nil) {
-        refreshUI()
-        settingsWindow.show(tab: tab)
-    }
-
     func openDataFolder() {
         NSWorkspace.shared.open(URL(fileURLWithPath: vflowHome))
     }
@@ -863,7 +852,6 @@ final class AppController: NSObject {
         let model = statusModel
         menu.refresh(model)
         statusWindow.update(model)
-        settingsWindow.update(model)
         welcomeWindow.update(model)
     }
 
@@ -982,42 +970,30 @@ final class AppController: NSObject {
         ModelDownloadWindowController(viewModel: vm).captureOffscreen(to: path)
     }
 
-    // MARK: màn hình chọn model (Cài đặt › Nâng cao) — KHÁC `offerModelDownload` (chỉ model bắt buộc
-    // lúc khởi động): cửa sổ này cho xem/tải/chọn/xoá BẤT KỲ model nào engine biết, mở lại nhiều lần.
+    // MARK: trang chọn model trong mục Cài đặt — KHÁC `offerModelDownload` (chỉ model bắt buộc
+    // lúc khởi động): trang này cho xem/tải/chọn/xoá BẤT KỲ model nào engine biết.
 
-    private var modelManagementWindow: ModelManagementWindowController?
-    private var modelManagementViewModel: ModelManagementViewModel?
+    /// Sống lâu hơn trang: rời trang giữa chừng thì lượt tải vẫn chạy và quay lại vẫn thấy tiến độ.
+    private(set) lazy var modelManagement = ModelManagementViewModel(controller: self)
 
     func openModelManagement() {
-        let vm: ModelManagementViewModel
-        if let existing = modelManagementViewModel {
-            vm = existing
-        } else {
-            vm = ModelManagementViewModel(controller: self)
-            modelManagementViewModel = vm
-            modelManagementWindow = ModelManagementWindowController(viewModel: vm)
-        }
-        modelManagementWindow?.show()
-        Task { await vm.load() } // làm mới mỗi lần mở, không chỉ lần đầu
+        refreshUI()
+        statusWindow.showModels()
+        if !OffscreenRender.enabled { NSApp.activate() }
     }
 
-    /// `--render-offscreen models[:dangtai]`: chụp màn hình chọn model KHÔNG hiện cửa sổ — dữ liệu
+    /// `--render-offscreen models[:dangtai]`: chụp trang chọn model KHÔNG hiện cửa sổ — dữ liệu
     /// THẬT từ engine đang chạy (`fetchModels()`), biến thể `dangtai` giả một lượt tải đang chạy trên
     /// dòng đầu tiên CHƯA tải (không tải thật gì để chụp ảnh).
     func captureModelManagementOffscreen(variant: String, to path: String) async {
-        let vm = ModelManagementViewModel(controller: self)
+        let vm = modelManagement
         await vm.load()
         if variant == "dangtai", let first = vm.rows.first(where: { !$0.availability.isDownloaded }) {
             vm.downloadingID = first.id
             vm.downloadState = .downloading(ModelPullOutput.Progress(doneMB: 11.3, totalMB: 25.2))
         }
-        let window = ModelManagementWindowController(viewModel: vm)
-        // Cửa sổ vừa tạo, chưa từng vẽ lần nào — khác `StatusWindow`/`SettingsWindow` (singleton đã
-        // vẽ nhiều lần suốt vòng đời app trước khi bị chụp). Chờ một nhịp run loop cho chắc trước
-        // khi `cacheDisplay` (phòng hờ, không phải nguyên nhân chính của lỗi "trắng trống ở chế độ
-        // tối" đã gặp — nguyên nhân chính và cách sửa thật nằm ở `ModelManagementView`, xem đó).
-        try? await Task.sleep(for: .milliseconds(300))
-        window.captureOffscreen(to: path)
+        openModelManagement()
+        await captureStatusWindowOffscreen(tab: .settings, to: path)
     }
 
     // MARK: engine
