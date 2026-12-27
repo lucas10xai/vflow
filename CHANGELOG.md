@@ -68,8 +68,6 @@
 - Micro mở chậm hơn 3 giây (dù bình thường) sẽ bị báo lỗi; nhả phím rất nhanh trước khi micro lên gửi âm thanh rỗng như một cú chạm nhanh; engine âm thanh bị kẹt thật sẽ giữ một luồng nền cho tới khi hệ thống nhả.
 - Chụp cuộn: footer dính (thanh cố định ở đáy) bị lặp ở mỗi mối nối; nội dung lặp tuần hoàn hoàn toàn (bảng kẻ đều) có thể bị ghép lệch; cuộn có hoạt ảnh quá lâu hoặc trang tải thêm khi cuộn làm dừng sớm. Chiều cuộn thật (cuộn tự nhiên) chưa kiểm trên máy thật — bộ điều phối tự thử chiều ngược nếu thấy ngược.
 - Gợi ý che dựa trên chữ Vision đọc được và luật mẫu: có thể sót (chữ mờ/nhỏ, ảnh chụp có nhiễu) và che thừa. Không thay thế việc tự kiểm tra.
-
-### Đã biết
 - Hiệu chỉnh theo giọng, sửa câu bằng lời, ghi nhanh và giao việc cho agent mới được thử bằng giọng tổng hợp của macOS, chưa thử bằng giọng người qua micro.
 - Từ điển khớp gần âm có thể sửa nhầm lời nói thường (ví dụ "một giờ" thành "merge") nên mặc định tắt. Số đo: `eval/reports/2026-12-27-dictionary-fuzzy.md`.
 - Khi thêm app vào *Giao việc cho agent*, câu từ 20 từ trở lên nói trong app đó được gửi dạng chữ tới máy chủ LLM bạn đã cấu hình.
