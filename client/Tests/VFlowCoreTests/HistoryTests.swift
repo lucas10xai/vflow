@@ -3,11 +3,8 @@ import Testing
 @testable import VFlowCore
 
 @Suite struct HistoryStoreTests {
-    func tempPath() -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vflow-history-test-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("history.jsonl").path
-    }
+    private let temporary = TemporaryDirectory("vflow-history-test")
+    func tempPath() -> String { temporary.newPath("history.jsonl") }
 
     func entry(_ text: String, at date: Date = Date()) -> HistoryEntry {
         HistoryEntry(at: date, appBundleId: "com.apple.Terminal", mode: "normal", model: "zipformer-vi-30m",
@@ -89,7 +86,6 @@ import Testing
 
     @Test func replacePreservesOtherRowsAndRecordingMetadata() throws {
         let path = tempPath()
-        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let store = HistoryStore(path: path, clock: { date })
         let twin = entry("câu thử", at: date.addingTimeInterval(-2))
@@ -125,7 +121,6 @@ import Testing
 
     @Test func staleComparisonCannotOverwriteAnEditedOrDeletedRow() throws {
         let path = tempPath()
-        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let store = HistoryStore(path: path, clock: { date })
         let original = entry("ban đầu", at: date)

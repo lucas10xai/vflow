@@ -6,11 +6,8 @@ import Testing
 /// `DELETE /v1/audio/<id>` (best-effort, lỗi mạng không chặn xoá mục). Lớp lưu trữ phải luôn xoá mục
 /// thành công và trao đủ id — kể cả khi không có engine.
 @Suite struct AudioHistoryEvictionTests {
-    private func tempPath() -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vflow-evict-test-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("history.jsonl").path
-    }
+    private let temporary = TemporaryDirectory("vflow-evict-test")
+    private func tempPath() -> String { temporary.newPath("history.jsonl") }
 
     private func entry(_ text: String, at date: Date, audioId: String? = nil) -> HistoryEntry {
         HistoryEntry(at: date, appBundleId: "com.apple.Terminal", mode: "normal", model: "m", textRaw: text, text: text,
