@@ -23,9 +23,10 @@ find "$CLIENT_DIR/Sources/VFlow" -type f -name '*.swift' | LC_ALL=C sort > "$TMP
 sources=()
 while IFS= read -r source; do sources+=("$source"); done < "$TMP/sources"
 # SwiftPM cũ đặt .swiftmodule trong Modules/, bản đi kèm Xcode 27 đặt ngay cạnh nhị phân.
+# swiftc 6.3 chưa có -const-gather-protocols-list; cờ -file của frontend có ở cả 6.3 lẫn 6.4.
 xcrun swiftc -typecheck -whole-module-optimization -swift-version 6 -D SWIFT_PACKAGE -module-name VFlow \
   -sdk "$sdk" -target "$triple" -I "$BIN_DIR" -I "$BIN_DIR/Modules" \
-  -const-gather-protocols-list "$TMP/protocols.json" \
+  -Xfrontend -const-gather-protocols-file -Xfrontend "$TMP/protocols.json" \
   -emit-const-values-path "$TMP/VFlow.swiftconstvalues" "${sources[@]}"
 printf '%s\n' "$TMP/VFlow.swiftconstvalues" > "$TMP/constvals"
 
