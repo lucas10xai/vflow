@@ -223,7 +223,7 @@ Tuỳ chọn riêng tư, mặc định TẮT. Bật bằng `PUT /v1/settings {"a
 Tối đa 50 dòng `recent_errors` gần nhất (chỉ `{at,route,status,code}` — KHÔNG văn bản dictation, KHÔNG token/khoá, `route` của `/v1/audio/<id>` luôn là `/v1/audio/:id`); đường dẫn dưới `$VFLOW_HOME`/thư mục home rút gọn thành `~`. Không có số đếm/dung lượng/tên tệp âm thanh (lấy qua `GET /v1/audio`).
 
 ## Ghi chú LLM (endpoint OpenAI-compatible, ví dụ 9Router)
-Luôn gửi `"stream": false`. Máy chủ đã thấy trả luồng SSE (`data: {...}` từng dòng) dù không yêu cầu stream: client LLM của engine phải đọc được CẢ phản hồi JSON thường LẪN SSE (ghép `delta.content`), nếu không đọc được ⇒ `bad_response`. Khoá lấy từ `rewrite.key_file` (mặc định `~/.vflow/rewrite.key`), không bao giờ vào log/phản hồi/lỗi. `llm_model` trong `/v1/settings` ưu tiên hơn `rewrite.model` trong cấu hình.
+Luôn gửi `"stream": false`. Model Claude (`claude-*`, có hoặc không có tiền tố nhà cung cấp) nhận thêm `"reasoning_effort": "none"`, vì suy luận ngầm tính vào `max_tokens`. Máy chủ đã thấy trả luồng SSE (`data: {...}` từng dòng) dù không yêu cầu stream: client LLM của engine phải đọc được CẢ phản hồi JSON thường LẪN SSE (ghép `delta.content`), nếu không đọc được ⇒ `bad_response`. Khoá lấy từ `rewrite.key_file` (mặc định `~/.vflow/rewrite.key`), không bao giờ vào log/phản hồi/lỗi. `llm_model` trong `/v1/settings` ưu tiên hơn `rewrite.model` trong cấu hình.
 
 ## Mở rộng 2026-12-26
 

@@ -5,6 +5,12 @@ import { readFileSync } from 'node:fs';
 import { fetchLoopback } from '../llm/loopback.js';
 import { expandHome } from './config.js';
 
+/**
+ * Claude tự suy luận ngầm và phần đó tính vào `max_tokens`: câu ngắn thì hết trần trước khi ra chữ nào, việc dài thì
+ * JSON bị cắt giữa chừng. Chỉ gửi cho Claude vì máy chủ khác có thể từ chối trường này.
+ */
+const CLAUDE_MODEL = /(^|\/)claude-/i;
+
 /** Mã lỗi có thể trả (ngoài `http_<status>`). */
 export const LLM_ERROR_CODES = ['timeout', 'network', 'empty', 'bad_response', 'no_key', 'no_model', 'cloud_disabled', 'local_llm_missing', 'local_llm_unsuitable'];
 
@@ -94,7 +100,11 @@ export async function callLlm({ messages, rewrite, settings, localLlm, fetchImpl
       res = await request(`${url.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model, temperature, stream: false, messages, ...(maxTokens ? { max_tokens: maxTokens } : {}) }),
+        body: JSON.stringify({
+          model, temperature, stream: false, messages,
+          ...(maxTokens ? { max_tokens: maxTokens } : {}),
+          ...(!isLocal && CLAUDE_MODEL.test(model) ? { reasoning_effort: 'none' } : {}),
+        }),
         signal: combined,
         redirect: 'error',
       });

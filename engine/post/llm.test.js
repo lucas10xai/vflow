@@ -160,6 +160,17 @@ test('cloud_llm=false ⇒ cloud_disabled, KHÔNG gọi mạng', async (t) => {
   assert.equal(srv.requests.length, 0);
 });
 
+test('model Claude: tắt suy luận ngầm để nó không ăn hết max_tokens; model khác không nhận trường lạ', async (t) => {
+  const srv = await startServer(t);
+  const keyFile = join(mkdtempSync(join(tmpdir(), 'vflow-llm-claude-')), 'key');
+  t.after(() => rmSync(join(keyFile, '..'), { recursive: true, force: true }));
+  writeFileSync(keyFile, CANARY);
+  for (const model of ['cc/claude-sonnet-5-5', 'claude-haiku-4-5', 'json_ok', 'gh/gpt-4.1']) {
+    await callLlm({ messages: [{ role: 'user', content: 'x' }], rewrite: { url: srv.url, model, timeout_ms: 3000, key_file: keyFile } });
+  }
+  assert.deepEqual(srv.requests.map((r) => r.json.reasoning_effort), ['none', 'none', undefined, undefined]);
+});
+
 test('maxTokens: chỉ gửi max_tokens khi được truyền, không có mặc định ép buộc', async (t) => {
   const srv = await startServer(t);
   const keyFile = setup(t);
