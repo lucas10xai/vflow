@@ -59,6 +59,7 @@
 - Model đã tải nhưng đang nhả không còn bị coi là "chưa có model sẵn sàng" (biểu tượng thanh menu, Tổng quan, danh sách ngôn ngữ).
 - Dịch thất bại giờ báo đúng lý do và giữ bản ghi để thử lại, thay vì báo "Không nghe thấy gì" rồi xoá mất câu nói.
 - Model streaming không còn mất chữ cuối câu (đệm im lặng ngắn hơn một khúc xử lý).
+- Đọc chữ (OCR) và mã QR trong ảnh chụp không còn có thể kẹt vĩnh viễn, kéo theo cả app, trên máy ít nhân hoặc đang bận.
 
 ### Đã biết
 - Chưa kiểm trên máy thật: chụp/quay màn hình, phím tắt mới, micro và tiếng máy trong cuộc họp, gõ trực tiếp, giảm âm lượng (xem `docs/manual-test-checklist.md`).

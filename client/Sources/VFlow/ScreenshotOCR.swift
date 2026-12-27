@@ -32,11 +32,19 @@ enum ScreenshotOCR {
         ["vi-VT", "en-US"].filter(supported.contains)
     }
 
+    private static let queue = DispatchQueue(label: "org.aios.vflow.screenshot.vision", qos: .userInitiated)
+
+    /// `perform` của Vision chặn luồng gọi trong khi chính nó cần bể luồng async để chạy tiếp. Gọi từ một
+    /// `Task` thì máy ít nhân có thể kẹt vĩnh viễn, nên luôn chạy trên hàng đợi riêng.
+    private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { continuation.resume(with: Swift.Result(catching: work)) }
+        }
+    }
+
     /// Nhận dạng chữ; `detectSensitive` thì tìm thêm thông tin nhạy cảm và trả khung từng chỗ. Chạy ở luồng nền.
     static func analyze(_ image: CGImage, detectSensitive: Bool, forTable: Bool = false) async throws -> Result {
-        try await Task.detached(priority: .userInitiated) {
-            try analyzeSync(image, detectSensitive: detectSensitive, forTable: forTable)
-        }.value
+        try await onQueue { try analyzeSync(image, detectSensitive: detectSensitive, forTable: forTable) }
     }
 
     struct CodeResult: Sendable {
@@ -45,7 +53,7 @@ enum ScreenshotOCR {
     }
 
     static func codes(_ image: CGImage) async throws -> CodeResult {
-        try await Task.detached(priority: .userInitiated) {
+        try await onQueue {
             let request = VNDetectBarcodesRequest()
             try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
             var result = CodeResult(payloads: [], unreadable: 0)
@@ -58,7 +66,7 @@ enum ScreenshotOCR {
                 }
             }
             return result
-        }.value
+        }
     }
 
     private static func analyzeSync(_ image: CGImage, detectSensitive: Bool, forTable: Bool) throws -> Result {
