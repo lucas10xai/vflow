@@ -97,6 +97,18 @@ enum CopyKeystroke {
     static func send() -> Bool { PostedKeystroke.send(HotkeyChord(command: true, keyCode: 8)) }
 }
 
+enum BackspaceKeystroke {
+    /// Gửi theo đợt để ứng dụng đích kịp xử lý, rồi chờ một nhịp trước khi chèn phần mới.
+    static func send(count: Int) async -> Bool {
+        for index in 0..<count {
+            guard PostedKeystroke.send(HotkeyChord(keyCode: 51)) else { return false }
+            if index % 40 == 39 { try? await Task.sleep(for: .milliseconds(12)) }
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        return true
+    }
+}
+
 enum ReturnKeystroke {
     static func send() -> Bool { PostedKeystroke.send(HotkeyChord(keyCode: 36)) }
 }

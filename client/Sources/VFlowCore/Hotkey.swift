@@ -486,6 +486,7 @@ public struct HotkeyChord: Equatable, Sendable, Codable {
     public static let talkDrawDefault = HotkeyChord(command: true, control: true, keyCode: 7)
     public static let screenRecordDefault = HotkeyChord(command: true, control: true, keyCode: 14)
     public static let readAloudDefault = HotkeyChord(command: true, control: true, keyCode: 1)
+    public static let quickNoteDefault = HotkeyChord(command: true, control: true, keyCode: 45)
 
     /// Có khớp một sự kiện keyDown (mã phím ảo + cờ CGEventFlags thô) không — so khớp CHÍNH XÁC
     /// bộ phím bổ trợ (không khớp nếu có thêm phím bổ trợ khác đang giữ, tránh bắt nhầm).

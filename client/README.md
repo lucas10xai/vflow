@@ -248,7 +248,7 @@ Một cửa sổ (`.titled`, đổi cỡ được, mặc định ≈960×680, t�
 **Tổng quan** — bảng điều khiển (U1), lấy từ CÙNG MỘT mô hình thuần `StatusModel` (VFlowCore) với menu thanh trạng thái nên hai nơi không bao giờ nói khác nhau; nội dung và chữ hiển thị quyết định bởi các hàm thuần có test trong `VFlowCore/DesignSystem.swift` (`HeroStatusDecision`, `ModelReasonText`, `PermissionsProgress`, `TodayStats`, `ModeCloudLabel`):
 - **Thẻ trạng thái lớn** đầu trang: "Sẵn sàng. Giữ ⌥ trái để nói", hoặc trạng thái vấn đề (thiếu quyền/đang khởi động engine/lỗi) kèm nút hành động phù hợp ("Cấp quyền…"/"Khởi động lại engine"/"Thử lại lần cuối"); từ U2 có biểu tượng + nền nhấn nhẹ THEO TRẠNG THÁI (trung tính với dấu tích xanh khi sẵn sàng, vàng khi thiếu quyền, đỏ khi lỗi); **cảnh báo xung đột phím** riêng nếu phát hiện ứng dụng đọc chính tả khác đang chạy (danh sách mặc định trong `VFlowCore.ConflictConfig`, đầu tiên là `com.sonpiaz.haynoi`/Haynoi); thẻ lỗi gần nhất có thể đóng.
 - **Thẻ phím tắt** dạng keycap, xếp lưới: Giữ ⌥ để nói · Bấm đúp ⌥ ghi rảnh tay · Esc để huỷ · Giữ ⌥+⌃ để ra lệnh sửa chữ · nói "nhấn enter" ở cuối câu để gửi phím Return.
-- **Thẻ chế độ**: 7 chế độ dạng LƯỚI 2 cột (từ U2, gọn hơn danh sách dọc của U1; thêm **Dịch** ở V4), icon + mô tả ngắn + nhãn "Trong máy"/"Gửi chữ qua máy chủ của bạn" (`ModeCloudLabel`, lấy từ `DictationMode.sendsTextToCloud` — nguồn duy nhất, không viết lại tay), viền màu nhấn khi đang chọn. Chọn Dịch hiện thêm ô chọn **ngôn ngữ đích** (8 ngôn ngữ cố định + "Khác…" nhập mã ISO 2–3 chữ tự do, kiểm bằng `VFlowCore.TranslationValidation.isValidISOCode` — ĐÚNG mẫu engine chấp nhận, không lỏng hơn) và **mức trang trọng** (`translate_formality`, riêng với `tone` của Gọn/Thư). `cloud_llm` tắt ⇒ Dịch bị **vô hiệu hoá hẳn** (không chọn được, kể cả im lặng — khác Gọn/Thư vẫn chọn được nhưng rơi về bản cục bộ) kèm banner lý do + nút mở thẳng Cài đặt › Nâng cao; lý do dùng chung một nguồn (`VFlowCore.ModeAvailability`) với menu thanh trạng thái/Dock để không lệch nhau.
+- **Thẻ chế độ**: 8 chế độ dạng LƯỚI 2 cột (từ U2, gọn hơn danh sách dọc của U1; thêm **Dịch** ở V4), icon + mô tả ngắn + nhãn "Trong máy"/"Gửi chữ qua máy chủ của bạn" (`ModeCloudLabel`, lấy từ `DictationMode.sendsTextToCloud` — nguồn duy nhất, không viết lại tay), viền màu nhấn khi đang chọn. Chọn Dịch hiện thêm ô chọn **ngôn ngữ đích** (8 ngôn ngữ cố định + "Khác…" nhập mã ISO 2–3 chữ tự do, kiểm bằng `VFlowCore.TranslationValidation.isValidISOCode` — ĐÚNG mẫu engine chấp nhận, không lỏng hơn) và **mức trang trọng** (`translate_formality`, riêng với `tone` của Gọn/Thư). `cloud_llm` tắt ⇒ Dịch bị **vô hiệu hoá hẳn** (không chọn được, kể cả im lặng — khác Gọn/Thư vẫn chọn được nhưng rơi về bản cục bộ) kèm banner lý do + nút mở thẳng Cài đặt › Nâng cao; lý do dùng chung một nguồn (`VFlowCore.ModeAvailability`) với menu thanh trạng thái/Dock để không lệch nhau.
 - **Thẻ quyền**: chỉ hiện khi thiếu, từng dòng có nút "Cấp quyền…"; đủ quyền thì là dòng phụ "đã cấp 3/3" ở thẻ trạng thái.
 - **Thẻ "Hôm nay"**: số câu, số từ, thời gian nói — tính THUẦN từ lịch sử trong ngày (`TodayStats.summarize`, có test); lịch sử tắt ⇒ "Lịch sử đang tắt" (không hiện số 0 giả).
 - **Thẻ nhắc biểu tượng thanh menu bị che** (U4, chỉ hiện khi bị che và chưa đóng HÔM NAY — xem mục Dock) — đóng được, nhớ theo ngày, có nút mở thẳng Cài đặt › Chung.
@@ -282,7 +282,7 @@ Trang model (`ModelManagementView.swift`, `openModelManagement()`) thay chỗ n�
 
 **Số đo "đánh đổi" ở màn hình này lấy TOÀN BỘ từ `eval/reports/2026-10-30-multilingual.md` (đo bằng giọng TỔNG HỢP macOS `say`, CHƯA phải giọng người dùng thật)** — mỗi dòng catalog có `measuredCaveat` nhắc lại điều này ngay dưới chữ đánh đổi, không trình bày như số chắc chắn. `whisper-small-multilingual`/`whisper-base-multilingual` MỚI thêm vào `engine/stt/registry.js` ngày 2026-10-31 (sau báo cáo đo, vốn gọi tắt "whisper-small"/"whisper-base") — catalog khớp đúng id thật này.
 
-### Chế độ đọc chính tả (7)
+### Chế độ đọc chính tả (8)
 | Chế độ | Trong máy/Đám mây | Mô tả |
 |---|---|---|
 | Tự động | trong máy | Chọn theo `auto.apps` (mặc định CHỈ chọn chế độ trong máy — bất biến 10: terminal/IDE→dev, thư/nhắn tin→clean, còn lại→normal); tự ánh xạ sang tidy/email được nhưng không phải mặc định; KHÔNG BAO GIỜ tự chọn Dịch |
@@ -290,10 +290,11 @@ Trang model (`ModelManagementView.swift`, `openModelManagement()`) thay chỗ n�
 | Làm sạch | trong máy | + bỏ từ đệm, sửa dấu câu cơ bản (quy tắc, không LLM) |
 | **Gọn** | **đám mây (máy chủ của bạn)** | + snippets, quy tắc lập trình, LLM làm gọn (thêm dấu câu, bỏ từ đệm, tự sửa giữa câu); guard chặn LLM thêm nội dung lạ |
 | **Lập trình** | trong máy | + đọc kiểu lập trình thuần quy tắc ("gạch dưới"→`_`, snake_case, camelCase…), không gửi gì ra ngoài |
+| **Giao việc cho agent** | **đám mây (máy chủ của bạn)** | + LLM viết câu từ 20 từ trở lên thành yêu cầu gọn cho coding agent; tự bật trong app ở Cài đặt › Ứng dụng; bị guard chặn thì dùng bản Làm sạch |
 | Thư | **đám mây (máy chủ của bạn)** | STT + từ điển + viết lại thành thư chuyên nghiệp qua máy chủ LLM đã cấu hình (mặc định 9Router) |
 | **Dịch** (V4) | **đám mây (máy chủ của bạn)** | STT trong máy rồi gửi CHỮ (không âm thanh) ra LLM để dịch sang ngôn ngữ đích đã chọn, theo mức trang trọng riêng (`translate_formality`); `cloud_llm` tắt ⇒ VÔ HIỆU HOÁ hẳn (không chọn được), không có bản cục bộ thay thế |
 
-"Đám mây" ở bảng trên là khi `llm_provider="remote"` (mặc định). Chọn LLM trong máy ở Cài đặt › Nâng cao thì chữ không rời máy và vẫn chạy khi `cloud_llm` tắt. Ngoài 7 chế độ này còn có chế độ tự tạo (`custom:<id>`), chọn được theo app và theo website.
+"Đám mây" ở bảng trên là khi `llm_provider="remote"` (mặc định). Chọn LLM trong máy ở Cài đặt › Nâng cao thì chữ không rời máy và vẫn chạy khi `cloud_llm` tắt. Ngoài 8 chế độ này còn có chế độ tự tạo (`custom:<id>`), chọn được theo app và theo website.
 
 Lỗi/quá giờ/tắt đám mây ở Gọn/Thư ⇒ vẫn dán bản đã qua từ điển (+ `clean` bằng quy tắc ở Gọn), báo lỗi rõ kèm mã (`guard_rejected`, `cloud_disabled`…) — không bao giờ báo thành công giả. Ở Dịch, lỗi/quá giờ/guard (`degraded_reason: "llm_timeout"|"llm_error"|"translate_guard"`) ⇒ KHÔNG chèn gì cả (không có "bản cục bộ" cho một yêu cầu dịch) — báo lỗi rõ rồi dừng, người dùng tự quyết định thử lại.
 
@@ -345,6 +346,12 @@ codesign -d --entitlements - client/build/VFlow.app   # (vflow không khai entit
 - Chuyển ứng dụng trong lúc “Đang dịch” ⇒ nếu người dùng chuyển sang MỘT ỨNG DỤNG KHÁC, chữ dán vào ứng dụng đang focus lúc có kết quả (bundle id gửi engine là ứng dụng lúc bắt đầu ghi); nếu chính vflow đang ở phía trước thì vflow đưa app đích lên trước rồi mới dán (`PasteTargetPolicy`).
 - **Command Mode**: `kAXSelectedTextAttribute` không phải app nào cũng hỗ trợ (đa số terminal, một số editor tuỳ biến) ⇒ tự rơi về ⌘C tổng hợp, mất thêm tới ~250 ms; app hoàn toàn không hỗ trợ cả hai (không đáp ứng ⌘C) ⇒ coi là không có đoạn chọn (`draft`, soạn mới) thay vì lỗi. ⌘C dùng mã phím ảo 8 (vị trí phím C trên ANSI) — bố cục khác ANSI có thể không ra ⌘C đúng.
 - **Đúp ⌥ (ghi khoá)**: nếu bấm ⌥ quá chậm giữa hai lần chạm (> 350 ms) thì KHÔNG tính là đúp — mỗi lần chạm coi như độc lập (bị bỏ qua); phải chạm lại từ đầu.
+
+## Sửa bằng lời, ghi nhanh, hiệu chỉnh
+
+- **Sửa câu vừa nói:** `LastInsertion` giữ câu vừa chèn trong RAM. Chỉ gửi kèm (`X-VFlow-Context.previous`) khi cùng tiến trình đích, chưa quá 30 giây, chưa bấm phím/chuột, câu một dòng ≤ 600 ký tự và không kèm Enter. `EditPlan` xoá lùi phần khác nhau rồi chèn phần mới; ô đọc được mà con trỏ đã dời thì không xoá gì.
+- **Ghi nhanh:** ⌃⌘N để bắt đầu, bấm lại (hoặc phím nói) để xong, Esc để huỷ. Chữ không dán vào app đang mở. Hẹn giờ ⇒ `EKReminder`, xin quyền Lời nhắc ở lần đầu; bị từ chối thì ghi chú vẫn được lưu và thanh trạng thái báo rõ.
+- **Hiệu chỉnh:** trang con của Cài đặt (`CalibrationView`); đọc chính tả hoặc ghi cuộc họp giành micro thì lượt đọc mẫu dừng, câu đó không lưu. Chụp giao diện: `--render-offscreen hieuchinh`.
 
 ## V2 — Thống kê, Cài đặt mở rộng, Xem chữ chạy trực tiếp, Gợi ý từ điển
 

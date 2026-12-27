@@ -43,8 +43,20 @@ final class AppController: NSObject {
         let model: String?
         let site: Task<String?, Never>?
         let screenshotAnnotation: Bool
+        /// Chữ quanh con trỏ lúc bắt đầu nói (chỉ đọc khi đã bật).
+        let cursor: Task<CursorContext?, Never>?
+        /// Câu vừa chèn còn sửa được bằng lời lúc bắt đầu nói.
+        let previous: LastInsertion?
+
+        var context: CursorContext? {
+            get async {
+                let around = await cursor?.value
+                guard around != nil || previous != nil else { return nil }
+                return CursorContext(before: around?.before, after: around?.after, previous: previous?.text)
+            }
+        }
     }
-    private enum RecordingKind: Sendable { case dictation, command, drawing }
+    private enum RecordingKind: Sendable { case dictation, command, drawing, note }
     private struct CancelledTake: Sendable {
         let target: RecordingTarget
         let mode: String
@@ -54,6 +66,10 @@ final class AppController: NSObject {
     }
     private var recordingTarget: RecordingTarget?
     private var recordingKind: RecordingKind?
+    /// Lượt ghi sắp bắt đầu là ghi nhanh (đặt quanh `startLocked`, đọc trong `beginRecording`).
+    private var startingNote = false
+    private var lastInsertion: LastInsertion?
+    lazy var calibrationSession = CalibrationSession(controller: self)
     private var recordingMode = DictationMode.auto.rawValue
     private var drawingAudioStartedAt: TimeInterval?
     /// Lấy đoạn đang chọn (AX/⌘C) chạy song song với ghi âm lệnh Command Mode (xem `SelectionCapture`).
@@ -183,9 +199,11 @@ final class AppController: NSObject {
         talkDrawChord = .talkDrawDefault
         screenRecordChord = .screenRecordDefault
         readAloudChord = .readAloudDefault
+        quickNoteChord = .quickNoteDefault
         talkDrawEnabled = true
         screenRecordEnabled = true
         readAloudEnabled = true
+        quickNoteEnabled = true
     }
 
     var talkDrawEnabled: Bool {
@@ -218,6 +236,16 @@ final class AppController: NSObject {
         set { storeChord(newValue, key: "hotkeyReadAloudChord"); if readAloudEnabled { hotkeys.readAloudChord = newValue } }
     }
 
+    var quickNoteEnabled: Bool {
+        get { enabled(byDefault: "quickNoteEnabled") }
+        set { defaults.set(newValue, forKey: "quickNoteEnabled"); hotkeys.quickNoteChord = newValue ? quickNoteChord : nil }
+    }
+
+    var quickNoteChord: HotkeyChord {
+        get { storedChord("hotkeyQuickNoteChord") ?? .quickNoteDefault }
+        set { storeChord(newValue, key: "hotkeyQuickNoteChord"); if quickNoteEnabled { hotkeys.quickNoteChord = newValue } }
+    }
+
     private func enabled(byDefault key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
 
     private var screenshotAvailable: Bool { !screenshot.isActive && screenshotCountdown == nil && !screenshotScheduled }
@@ -239,6 +267,7 @@ final class AppController: NSObject {
     var isRecordingMeeting: Bool { meetingModule?.isRecording ?? meeting.isActive }
 
     func toggleMeeting() {
+        if !isRecordingMeeting { calibrationSession.interruptRecording() }
         if let meetingModule { meetingModule.toggle(); return }
         guard !screenRecord.reservesMicrophone else {
             setError("Đang quay màn hình có micro. Dừng quay trước khi ghi cuộc họp.", showOverlay: true)
@@ -250,6 +279,20 @@ final class AppController: NSObject {
     func toggleReadAloud() {
         guard !machine.isRecording else { return }
         readAloud.toggle()
+    }
+
+    /// Ghi nhanh vào nhật ký Obsidian: một lượt ghi khoá, xong bằng phím nói hoặc bằng chính lệnh này.
+    func toggleQuickNote() {
+        if recordingKind == .note { stopDictation(); return }
+        guard machine.phase == .idle, screenshotAvailable, !talkDraw.isActive else { return }
+        guard !hasLoadedSettings || cachedSettings.noteVault != nil else {
+            setError("Chưa chọn vault Obsidian để ghi nhanh", showOverlay: true)
+            openSettings(tab: .apps)
+            return
+        }
+        startingNote = true
+        startDictation()
+        startingNote = false
     }
 
     func handleOpenURL(_ url: URL) {
@@ -388,7 +431,7 @@ final class AppController: NSObject {
         overlay.onStateChange = { [weak self] state in
             guard let self, self.screenshot.acceptsDictation else { return }
             switch state {
-            case .listening?, .listeningLocked?, .listeningCommand?, .listeningTranslate?: self.screenshot.setDictationBadge(.listening)
+            case .listening?, .listeningLocked?, .listeningCommand?, .listeningNote?, .listeningTranslate?: self.screenshot.setDictationBadge(.listening)
             case .transcribing?: self.screenshot.setDictationBadge(.processing)
             default: self.screenshot.setDictationBadge(nil)
             }
@@ -682,6 +725,8 @@ final class AppController: NSObject {
         hotkeys.onTalkDrawChord = { [weak self] in self?.toggleTalkDraw() }
         hotkeys.onScreenRecordChord = { [weak self] in self?.toggleScreenRecord() }
         hotkeys.onReadAloudChord = { [weak self] in self?.toggleReadAloud() }
+        hotkeys.quickNoteChord = quickNoteEnabled ? quickNoteChord : nil
+        hotkeys.onQuickNoteChord = { [weak self] in self?.toggleQuickNote() }
         hotkeys.quickTranslateEnabled = { [weak self] in self?.enabled(byDefault: "quickTranslateEnabled") ?? false }
         configureScreenshot()
         if !OffscreenRender.enabled {
@@ -978,7 +1023,13 @@ final class AppController: NSObject {
 
     func openModelManagement() {
         refreshUI()
-        statusWindow.showModels()
+        statusWindow.show(.models)
+        if !OffscreenRender.enabled { NSApp.activate() }
+    }
+
+    func openCalibration() {
+        refreshUI()
+        statusWindow.show(.calibration)
         if !OffscreenRender.enabled { NSApp.activate() }
     }
 
@@ -1094,11 +1145,14 @@ final class AppController: NSObject {
 
     private func handle(_ input: KeyInput) {
         let now = Self.now // systemUptime: đơn điệu, lấy NGAY khi nhận sự kiện phím, trước mọi việc khác
+        if [.keyDown, .mouseDown, .escape].contains(input) { lastInsertion = nil } // con trỏ có thể đã đổi chỗ
         if input == .escape {
             if talkDraw.isActive { return } // TalkDrawPanel nhận cùng sự kiện Esc từ AppKit.
             if readAloud.isActive { readAloud.stop(); return }
         }
         if input == .mouseDown, talkDraw.acceptsDictation { return } // Vẽ trong lúc nói không huỷ ghi.
+        // Bấm lại tổ hợp ghi nhanh để kết thúc: các phím bổ trợ của nó xuống trước, không được huỷ lượt.
+        if recordingKind == .note, [.leftControlDown, .leftShiftDown, .otherModifierDown].contains(input) { return }
         if !enabled(byDefault: "undoCancelEnabled"), machine.offersCancelUndo { clearCancelledTake() }
         machine.quickTranslateEnabled = enabled(byDefault: "quickTranslateEnabled") && !talkDraw.isActive
         let previous = machine.phase
@@ -1146,6 +1200,7 @@ final class AppController: NSObject {
     }
 
     private func currentListeningOverlay() -> OverlayState {
+        if recordingKind == .note { return .listeningNote(level: 0) }
         switch machine.phase {
         case .recordingLocked: return .listeningLocked(level: 0)
         case .recordingCommand: return .listeningCommand(level: 0)
@@ -1208,6 +1263,9 @@ final class AppController: NSObject {
         if !reuseTarget {
             let frontmost = NSWorkspace.shared.frontmostApplication
             let site: Task<String?, Never>?
+            let inserts = kind == .dictation && !screenshot.acceptsDictation
+            let previous = inserts && cachedSettings.voiceEdit
+                ? lastInsertion.flatMap { $0.isEditable(pid: frontmost?.processIdentifier, at: Self.now) ? $0 : nil } : nil
             if kind != .drawing, let app = frontmost, BrowserSite.supports(app.bundleIdentifier) {
                 let pid = app.processIdentifier
                 site = Task.detached { BrowserSite.host(pid: pid) }
@@ -1215,7 +1273,9 @@ final class AppController: NSObject {
                 site = nil
             }
             recordingTarget = RecordingTarget(app: frontmost?.bundleIdentifier, model: selectedModelID,
-                                              site: site, screenshotAnnotation: screenshot.acceptsDictation)
+                                              site: site, screenshotAnnotation: screenshot.acceptsDictation,
+                                              cursor: inserts && cachedSettings.cursorContext ? Task.detached { AXCursor.read() } : nil,
+                                              previous: previous)
             warmTask?.cancel()
             let model = recordingTarget?.model
             warmTask = Task { [weak self] in _ = await self?.warmModel(model) }
@@ -1236,6 +1296,7 @@ final class AppController: NSObject {
     }
 
     private func startMicrophone(replacing: Bool = false) {
+        calibrationSession.interruptRecording()
         let uid = resolvedMicDeviceUIDForRecording()
         let started = Self.now
         RecordingLatencyStore.shared.recorderStartCalled(at: started)
@@ -1314,6 +1375,8 @@ final class AppController: NSObject {
             submitDictation(take.pcm, mode: take.context.mode, target: take.context.target)
         case .command:
             sendCommand(pcm: take.pcm, target: take.context.target, selectionTask: take.context.selection)
+        case .note:
+            sendNote(pcm: take.pcm, target: take.context.target)
         case .drawing:
             if talkDraw.acceptsDictation {
                 talkDraw.beginDictation(at: take.context.audioStartedAt ?? now)
@@ -1350,7 +1413,7 @@ final class AppController: NSObject {
             if case .failed(let e) = engineState { return abortRecording(e) }
             return abortRecording(.engineNotRunning)
         }
-        let kind: RecordingKind = talkDraw.acceptsDictation ? .drawing : .dictation
+        let kind: RecordingKind = startingNote ? .note : talkDraw.acceptsDictation ? .drawing : .dictation
         prepareRecording(kind: kind)
         startMicrophone()
         warnedApproachingLimit = false
@@ -1556,6 +1619,8 @@ final class AppController: NSObject {
             overlay.hide()
             playCue(.done)
             finishExternalJob()
+        } else if kind == .note {
+            sendNote(pcm: pcm, target: target)
         } else {
             submitDictation(pcm, mode: effectiveRecordingMode, target: target)
         }
@@ -1634,6 +1699,39 @@ final class AppController: NSObject {
         }
     }
 
+    /// Ghi nhanh: chép lời ở chế độ Làm sạch rồi ghi vào nhật ký; câu có hẹn giờ thì tạo thêm Lời nhắc.
+    /// Ghi hỏng thì câu vẫn còn trong Lịch sử và lệnh "Chèn lại câu vừa rồi".
+    private func sendNote(pcm: Data, target: RecordingTarget) {
+        overlay.show(.transcribing)
+        refreshUI()
+        inflight = Task { [session] in
+            let state: OverlayState
+            switch (resolvedPort(), readToken()) {
+            case (.failure(let e), _), (_, .failure(let e)):
+                state = .error(ErrorText.message(e))
+            case (.success(let port), .success(let token)):
+                let result = await Self.transcribe(session: session, port: port, token: token, pcm: pcm,
+                                                   mode: DictationMode.clean.rawValue, app: nil, model: target.model)
+                switch result {
+                case .failure(let e):
+                    state = .error(ErrorText.message(e))
+                case .success(let r) where r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                    state = .notice(OverlayText.heardNothing)
+                case .success(let r):
+                    lastSpokenTextMemory = r.text
+                    recordHistoryIfNeeded(result: result, insertedText: r.text, app: nil)
+                    NotificationCenter.default.post(name: .vflowStatsMayHaveChanged, object: nil)
+                    state = await QuickNote.save(r.text, session: session, port: port, token: token)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            lastError = LastErrorPolicy.after(overlay: state)
+            overlay.show(state, autoHideAfter: lastError == nil ? 3 : nil)
+            playCue(lastError == nil ? .done : .error)
+            finishExternalJob()
+        }
+    }
+
     func retryLast() {
         guard !talkDraw.isActive, let e = retry.current(at: Self.now), let target = retryTarget,
               machine.beginExternalJob(at: Self.now) else { return }
@@ -1684,6 +1782,7 @@ final class AppController: NSObject {
         let portResult = resolvedPort()
         inflight = Task { [session] in
             let site = await target.site?.value
+            let cursor = await target.context
             guard !Task.isCancelled else { return }
             let result: Result<TranscribeResult, ClientError>
             switch portResult {
@@ -1693,7 +1792,7 @@ final class AppController: NSObject {
                 switch readToken() {
                 case .success(let token):
                     result = await Self.transcribe(session: session, port: port, token: token, pcm: pcm,
-                                                   mode: mode, app: target.app, model: target.model, site: site)
+                                                   mode: mode, app: target.app, model: target.model, site: site, cursor: cursor)
                 case .failure(let e):
                     result = .failure(e)
                 }
@@ -1727,8 +1826,9 @@ final class AppController: NSObject {
     }
 
     nonisolated static func transcribe(session: URLSession, port: Int, token: String, pcm: Data,
-                                       mode: String, app: String?, model: String? = nil, site: String? = nil) async -> Result<TranscribeResult, ClientError> {
-        let req = EngineAPI.transcribeRequest(port: port, token: token, pcm: pcm, mode: mode, app: app, model: model, site: site)
+                                       mode: String, app: String?, model: String? = nil, site: String? = nil,
+                                       cursor: CursorContext? = nil) async -> Result<TranscribeResult, ClientError> {
+        let req = EngineAPI.transcribeRequest(port: port, token: token, pcm: pcm, mode: mode, app: app, model: model, site: site, cursor: cursor)
         do {
             let (data, resp) = try await session.data(for: req)
             return EngineAPI.parseTranscribe(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data)
@@ -1820,7 +1920,45 @@ final class AppController: NSObject {
         refreshUI()
     }
 
+    /// Câu vừa nói là lệnh sửa câu trước: xoá lùi phần khác nhau rồi chèn phần mới.
+    private func deliverEdit(_ text: String, previous: LastInsertion) async -> OverlayState {
+        let around = await Task.detached { AXCursor.read() }.value
+        guard lastInsertion == previous, previous.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              !previous.cursorMoved(before: around?.before, after: around?.after) else {
+            return .notice("Không sửa được vì con trỏ đã rời câu vừa nói")
+        }
+        lastInsertion = nil
+        let edit = EditPlan(from: previous.text, to: text)
+        guard !PostedKeystroke.secureInput, await BackspaceKeystroke.send(count: edit.deletions) else {
+            return .error("Không sửa được câu vừa nói (kiểm tra quyền Trợ năng)")
+        }
+        let (outcome, pid) = await insertText(edit.insertion, targetApp: nil)
+        let state = DictationDecision.overlay(after: outcome, planned: .notice(text.isEmpty ? "Đã xoá câu vừa nói" : "Đã sửa câu vừa nói"))
+        guard case .notice = state else { return state }
+        lastInsertion = LastInsertion(text: text, pid: pid ?? previous.pid, actions: [], at: Self.now)
+        if let top = try? historyStore.list().entries.first, top.text == previous.text {
+            if text.isEmpty { try? deleteHistory(id: top.id) } else {
+                var edited = top
+                edited.text = text
+                _ = try? historyStore.replace(top, with: edited)
+            }
+        }
+        lastSpokenTextMemory = text.isEmpty ? nil : text
+        return state
+    }
+
     private func deliver(_ result: Result<TranscribeResult, ClientError>, target: RecordingTarget) async {
+        if case .success(let r) = result, r.isEdit, let previous = target.previous {
+            retry.clear()
+            retryTarget = nil
+            let state = await deliverEdit(r.text, previous: previous)
+            guard !Task.isCancelled else { return }
+            lastError = LastErrorPolicy.after(overlay: state)
+            overlay.show(state)
+            playCue(lastError == nil ? .done : .error)
+            finishExternalJob()
+            return
+        }
         let plan = DictationDecision.plan(for: result)
         if plan.clearRetry { retry.clear(); retryTarget = nil }
         var overlayState = plan.overlay
@@ -1839,6 +1977,7 @@ final class AppController: NSObject {
                 let (outcome, pid) = await insertText(text, targetApp: target.app, learn: true)
                 overlayState = DictationDecision.overlay(after: outcome, planned: plan.overlay)
                 if outcome.inserted, case .success(let r) = result {
+                    lastInsertion = pid.flatMap { LastInsertion(text: text, pid: $0, actions: r.actions, at: Self.now) }
                     if let message = await voiceActionError(r.actions, pastedTo: pid) {
                         overlayState = .error(message)
                     } else if r.hookError != nil {

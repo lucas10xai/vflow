@@ -1,7 +1,7 @@
 import Foundation
 
 public enum DictationMode: String, CaseIterable, Sendable {
-    case auto, normal, clean, email, tidy, dev, translate
+    case auto, normal, clean, email, tidy, dev, agent, translate
 
     public var title: String {
         switch self {
@@ -11,6 +11,7 @@ public enum DictationMode: String, CaseIterable, Sendable {
         case .email: "Thư (viết lại)"
         case .tidy: "Gọn"
         case .dev: "Lập trình"
+        case .agent: "Giao việc cho agent"
         case .translate: "Dịch"
         }
     }
@@ -18,7 +19,7 @@ public enum DictationMode: String, CaseIterable, Sendable {
     /// `true` ⇒ chế độ này gửi CHỮ (không phải âm thanh) ra 9Router; hiện ở tab Tổng quan/Cài đặt.
     public var sendsTextToCloud: Bool {
         switch self {
-        case .tidy, .email, .translate: true
+        case .tidy, .email, .agent, .translate: true
         case .auto, .normal, .clean, .dev: false
         }
     }
@@ -32,6 +33,7 @@ public enum DictationMode: String, CaseIterable, Sendable {
         case .email: "Viết lại thành thư chuyên nghiệp"
         case .tidy: "Thêm dấu câu, bỏ từ đệm và tự sửa giữa câu"
         case .dev: "Trong máy — đọc kiểu lập trình (gạch dưới, snake_case…)"
+        case .agent: "Viết lời nói lan man thành yêu cầu gọn cho coding agent; câu ngắn giữ nguyên"
         case .translate: "Dịch sang ngôn ngữ đã chọn"
         }
     }
@@ -77,6 +79,7 @@ public enum ErrorText {
             case "timeout": return "Engine xử lý quá thời gian"
             case "payload_too_large": return "Đoạn ghi quá dài (tối đa 120 giây)"
             case "internal": return "Lỗi nội bộ engine"
+            case "note_vault_missing", "note_write_failed": return message
             case "rewrite_unavailable": return message.isEmpty ? "Dịch vụ viết lại không khả dụng" : message
             case "cloud_disabled": return message.isEmpty ? "Chế độ đám mây đang tắt" : message
             default: return "Lỗi engine (\(code)): \(message)"
@@ -130,6 +133,8 @@ public struct TranscribeResult: Equatable, Sendable {
     /// `audio_id` (V3): có mặt CHỈ khi "Lưu âm thanh để nghe lại" đang bật ở engine lúc xử lý yêu
     /// cầu này và việc ghi thành công — dùng để `GET/DELETE /v1/audio/<id>` (xem `HistoryEntry.audioId`).
     public var audioId: String?
+    /// `post.edit`: câu này là lệnh sửa câu vừa chèn; `text` là toàn bộ câu đó sau khi sửa (rỗng = xoá hết).
+    public var isEdit: Bool = false
 }
 
 public struct ModelStatus: Equatable, Sendable {
@@ -182,7 +187,7 @@ public enum EngineAPI {
 
     public static func transcribeRequest(port: Int, token: String, pcm: Data, mode: String,
                                          app: String?, model: String? = nil, timeout: TimeInterval = 150,
-                                         site: String? = nil, lang: SpeechLanguage? = nil) -> URLRequest {
+                                         site: String? = nil, lang: SpeechLanguage? = nil, cursor: CursorContext? = nil) -> URLRequest {
         var c = URLComponents()
         c.scheme = "http"
         c.host = host
@@ -200,6 +205,7 @@ public enum EngineAPI {
         r.httpMethod = "POST"
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         r.setValue("audio/L16; rate=16000; channels=1", forHTTPHeaderField: "Content-Type")
+        r.setValue(cursor?.headerValue, forHTTPHeaderField: CursorContext.headerName)
         r.httpBody = pcm
         return r
     }
@@ -243,7 +249,8 @@ public enum EngineAPI {
             actions: (post?["actions"] as? [String]) ?? [],
             degraded: post?["degraded"] as? Bool ?? false,
             degradedReason: post?["degraded_reason"] as? String,
-            audioId: obj["audio_id"] as? String))
+            audioId: obj["audio_id"] as? String,
+            isEdit: post?["edit"] is [String: Any]))
     }
 
     // MARK: từ điển + gợi ý sửa
@@ -397,7 +404,13 @@ public enum EngineAPI {
                            voiceCommands: records("voice_commands", as: VoiceCommand.self),
                            fileTags: obj["file_tags"] as? Bool ?? true, fileTagRoots: obj["file_tag_roots"] as? [String] ?? [],
                            hookEnabled: obj["hook_enabled"] as? Bool ?? false,
-                           modelIdleMinutes: obj["model_idle_minutes"] as? Int ?? 15)
+                           modelIdleMinutes: obj["model_idle_minutes"] as? Int ?? 15,
+                           dictionaryFuzzy: obj["dictionary_fuzzy"] as? Bool ?? false,
+                           voiceEdit: obj["voice_edit"] as? Bool ?? true,
+                           cursorContext: obj["cursor_context"] as? Bool ?? false,
+                           agentApps: obj["agent_apps"] as? [String] ?? [],
+                           noteVault: obj["note_vault"] as? String, noteFolder: obj["note_folder"] as? String,
+                           noteHeading: obj["note_heading"] as? String ?? "Ghi nhanh")
     }
 
     // MARK: Command Mode

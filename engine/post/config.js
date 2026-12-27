@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const MODES = ['normal', 'clean', 'email', 'tidy', 'translate', 'dev', 'auto'];
+export const MODES = ['normal', 'clean', 'email', 'tidy', 'agent', 'translate', 'dev', 'auto'];
 export const CUSTOM_MODE_ID_RE = /^[a-z0-9-]{1,40}$/;
 
 /** @param {unknown} mode @returns {string|null} */

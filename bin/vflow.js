@@ -31,7 +31,7 @@ const USAGE = `Cách dùng: vflow <lệnh> [tuỳ chọn]
   models pull diarization                      tải model tách người nói (MIT, Apache-2.0)
   serve [--port N]                             chạy HTTP cục bộ 127.0.0.1 (mặc định ${DEFAULT_PORT} hoặc VFLOW_PORT)
   mcp                                          máy chủ MCP stdio (kết nối engine đang chạy)
-  app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read>   điều khiển app macOS
+  app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read|note>   điều khiển app macOS
   snippets list                                liệt kê snippets (~/.vflow/snippets.json)
   snippets add <trigger> <text...>             thêm/thay snippet (text là các từ còn lại, nối bằng dấu cách)
   snippets remove <trigger>                    xoá snippet theo trigger
@@ -201,8 +201,8 @@ async function cmdMcp(args) {
 }
 
 async function cmdApp(args) {
-  if (args.length !== 1 || !['start', 'stop', 'toggle', 'cancel', 'screenshot', 'draw', 'record', 'meeting', 'read'].includes(args[0])) {
-    throw new UsageError('app cần một lệnh: start, stop, toggle, cancel, screenshot, draw, record, meeting hoặc read.');
+  if (args.length !== 1 || !['start', 'stop', 'toggle', 'cancel', 'screenshot', 'draw', 'record', 'meeting', 'read', 'note'].includes(args[0])) {
+    throw new UsageError('app cần một lệnh: start, stop, toggle, cancel, screenshot, draw, record, meeting, read hoặc note.');
   }
   if (process.platform !== 'darwin') throw new Error('Lệnh app chỉ hỗ trợ macOS.');
   await promisify(execFile)('/usr/bin/open', [`vflow://${args[0]}`]);

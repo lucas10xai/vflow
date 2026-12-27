@@ -99,7 +99,7 @@ import Testing
 }
 
 @Suite struct UrlAndUpdateTests {
-    @Test(arguments: ["start", "stop", "toggle", "cancel", "screenshot", "draw", "record", "meeting", "read"])
+    @Test(arguments: ["start", "stop", "toggle", "cancel", "screenshot", "draw", "record", "meeting", "read", "note"])
     func canonicalCommandResolves(_ command: String) throws {
         let url = try #require(URL(string: "vflow://\(command)"))
         #expect(UrlCommand(url: url)?.rawValue == command)

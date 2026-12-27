@@ -402,7 +402,7 @@ final class OverlayController {
     private func announce(_ state: OverlayState, label: String) {
         // Không phát lời VoiceOver lúc micro mở, kể cả HUD hiện dịch/ghi khoá/Command Mode.
         switch state {
-        case .listening, .listeningLocked, .listeningCommand, .listeningTranslate: return
+        case .listening, .listeningLocked, .listeningCommand, .listeningNote, .listeningTranslate: return
         default: break
         }
         NSAccessibility.post(element: panel, notification: .announcementRequested,

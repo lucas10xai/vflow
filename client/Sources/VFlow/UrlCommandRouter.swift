@@ -23,6 +23,7 @@ final class UrlCommandRouter {
         case .record: app.toggleScreenRecord()
         case .meeting: app.toggleMeeting()
         case .read: app.toggleReadAloud()
+        case .note: app.toggleQuickNote()
         }
     }
 }

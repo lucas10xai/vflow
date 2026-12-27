@@ -84,6 +84,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(action("Mở cửa sổ vflow", symbol: "macwindow") { [weak controller] in controller?.openStatusWindow() })
         menu.addItem(action("Chèn lại câu vừa rồi", symbol: "arrow.uturn.backward") { [weak controller] in controller?.reinsertLastSentence() })
+        menu.addItem(action("Ghi nhanh vào Obsidian", symbol: "square.and.pencil") { [weak controller] in controller?.toggleQuickNote() })
         let undo = action("Hoàn tác huỷ lượt nói", symbol: "arrow.uturn.backward.circle") { [weak controller] in controller?.undoCancelledDictation() }
         undo.isEnabled = model.canUndoCancelledDictation
         menu.addItem(undo)

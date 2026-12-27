@@ -65,6 +65,12 @@ struct MeetingIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult { try AppShortcutRouter.run(.meeting); return .result() }
 }
 
+struct QuickNoteIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ghi nhanh vào Obsidian"
+    static let openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult { try AppShortcutRouter.run(.note); return .result() }
+}
+
 struct ReadAloudIntent: AppIntent {
     static let title: LocalizedStringResource = "Đọc to"
     static let openAppWhenRun = true

@@ -40,6 +40,8 @@ struct VoiceSettingsTab: View {
     @State private var drawChord = HotkeyChord.talkDrawDefault
     @State private var recordChord = HotkeyChord.screenRecordDefault
     @State private var readChord = HotkeyChord.readAloudDefault
+    @State private var noteEnabled = true
+    @State private var noteChord = HotkeyChord.quickNoteDefault
     @AppStorage("quickTranslateEnabled") private var quickTranslate = true
     @AppStorage("screenshotThumbnailEnabled") private var screenshotThumbnail = true
 
@@ -134,6 +136,7 @@ struct VoiceSettingsTab: View {
             SilenceStopSection(model: model, controller: controller)
         }
         if let settings {
+            SettingsSmartTextSection(settings: settings) { patch in await save(patch) }
             Section("Định dạng số") {
                 Toggle("Đổi số nói thành chữ số", isOn: Binding(get: { settings.numberFormat }, set: { value in
                     Task { await save(.init(numberFormat: value)) }
@@ -235,6 +238,8 @@ struct VoiceSettingsTab: View {
         drawChord = controller.talkDrawChord
         recordChord = controller.screenRecordChord
         readChord = controller.readAloudChord
+        noteEnabled = controller.quickNoteEnabled
+        noteChord = controller.quickNoteChord
     }
 
     private var hotkeyConflicts: [[String]] {
@@ -245,6 +250,7 @@ struct VoiceSettingsTab: View {
             ("Vẽ và nói", drawEnabled ? drawChord : nil),
             ("Quay màn hình", recordEnabled ? recordChord : nil),
             ("Đọc to", readEnabled ? readChord : nil),
+            ("Ghi nhanh", noteEnabled ? noteChord : nil),
             ("Thoát ứng dụng", HotkeyChord(command: true, keyCode: 12)),
             ("Đóng cửa sổ", HotkeyChord(command: true, keyCode: 13)),
             ("Sao chép", HotkeyChord(command: true, keyCode: 8))
@@ -323,6 +329,9 @@ struct VoiceSettingsTab: View {
             SettingsHotkeyChordRow(title: "Bật phím tắt Đọc to", enabled: Binding(get: { readEnabled }, set: {
                 readEnabled = $0; controller.readAloudEnabled = $0
             }), chord: Binding(get: { readChord }, set: { readChord = $0; controller.readAloudChord = $0 }))
+            SettingsHotkeyChordRow(title: "Bật phím tắt Ghi nhanh vào Obsidian", enabled: Binding(get: { noteEnabled }, set: {
+                noteEnabled = $0; controller.quickNoteEnabled = $0
+            }), chord: Binding(get: { noteChord }, set: { noteChord = $0; controller.quickNoteChord = $0 }))
             let conflicts = hotkeyConflicts
             ForEach(conflicts.indices, id: \.self) { index in
                 Text("Trùng tổ hợp: \(conflicts[index].joined(separator: " · ")). Hãy chọn phím khác.")
@@ -427,6 +436,8 @@ struct AppsSettingsTab: View {
             if let addError { Text(addError).font(.footnote).foregroundStyle(Color.red) }
         }
         if let settings {
+            SettingsAgentAppsSection(settings: settings) { patch in await save(patch) }
+            SettingsNoteSection(settings: settings, controller: controller) { patch in await save(patch) }
             ModeRulesSections(settings: settings, controller: controller) { patch in await save(patch) }
             SettingsFileTagSection(settings: settings) { patch in await save(patch) }
         }

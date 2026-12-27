@@ -30,6 +30,12 @@
 - **Tệp âm thanh/video ra chữ, SRT, VTT**; **ghi chú cuộc họp** có tách người nói và tóm tắt; **đọc to** đoạn đang chọn (⌃⌘S).
 - **Điều khiển từ ngoài:** `vflow://`, Phím tắt macOS, `vflow app …`, và máy chủ MCP `vflow mcp`.
 - **Nhập từ điển/snippets** từ Wispr Flow, Superwhisper, CSV/JSON; **kiểm tra bản mới** (mặc định tắt, không tự thay app).
+- **Hiệu chỉnh theo giọng** (Cài đặt › Giọng nói): đọc 25–30 câu mẫu, vflow chấm từng model đã tải trên giọng bạn (độ đúng, thuật ngữ bắt được, thời gian mỗi câu), đề xuất model và cách nói nên thêm vào từ điển. Bản ghi chỉ nằm trên máy, xoá được.
+- **Sửa câu vừa nói bằng lời:** trong 30 giây sau khi chèn, nói "đổi A thành B", "xoá câu cuối", "viết hoa A". Chỉ chạy khi bạn chưa bấm phím hay chuột; không cần LLM.
+- **Chế độ Giao việc cho agent:** viết câu dài thành yêu cầu gọn cho coding agent, tự bật trong các app bạn chọn. Đầu ra thêm tên tệp, số hoặc đổi phủ định thì bị bỏ, dùng lại lời nói.
+- **Ghi nhanh (⌃⌘N):** ghi vào nhật ký ngày trong vault Obsidian; câu có ý nhắc và giờ rõ ràng thì thêm vào Lời nhắc của macOS. Có cả `vflow://note` và Phím tắt macOS.
+- **Từ điển khớp gần âm** (mặc định tắt): nhận cả cụm nghe gần giống cách nói đã lưu.
+- **Hiểu chữ quanh con trỏ** (mặc định tắt): viết hoa, dấu cách và tên riêng theo chữ có sẵn; chỉ trong máy.
 - **Phát hành:** ký Developer ID và công chứng khi có bí mật; tự sinh Homebrew cask.
 
 ### Đổi
@@ -37,6 +43,8 @@
 - **Giao diện cửa sổ chính gọn và đồng nhất hơn:** mỗi mục có tiêu đề và dòng mô tả ở đầu trang (bỏ tên trang trên thanh công cụ), Tổng quan đưa số liệu hôm nay lên trên và xếp thẳng hàng thẻ chế độ, nhóm trong thanh bên gập lại được.
 - **Cài đặt nằm ngay trong cửa sổ chính:** bấm Cài đặt ở chân thanh bên, bánh răng, ⌘, hay menu đều chuyển sang mục Cài đặt, không mở cửa sổ khác. Trang chọn, tải và xoá model cũng nằm trong đó, có nút quay lại.
 - **Bỏ màu cam:** app dùng màu nhấn bạn chọn trong Cài đặt hệ thống của macOS, chỉ ở nút chính và mục đang chọn; phần còn lại trung tính, cảnh báo màu vàng, logo trong app đơn sắc.
+- Ký hiệu theo ngữ cảnh ("gạch dưới" ⇒ `_`) chạy cả trong Orca.
+- Từ điển tự nạp lại khi tệp bị chương trình khác sửa, không ghi đè lên thay đổi đó.
 - Nâng `sherpa-onnx-node` lên 2.0.4.
 - Nhãn "gửi ra ngoài/trong máy" của từng chế độ nay theo nơi chạy LLM đang chọn.
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.

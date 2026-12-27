@@ -19,11 +19,18 @@ import { matchVoiceCommand, validateVoiceCommands } from './voicecommands.js';
 import { applyNumberFormat } from './itn.js';
 import { createFileTagger } from './filetags.js';
 import { runHook } from './hook.js';
+import { AGENT_MIN_WORDS, agentText } from './agentmode.js';
+import { voiceEdit } from './voiceedit.js';
+import { applyCursorContext } from './cursorcontext.js';
+import { tokenize } from './text.js';
 
 export { loadConfig, DEFAULT_CONFIG } from './config.js';
 export { CommandError } from './command.js';
 
 export const DEFAULT_SEED_PATH = fileURLToPath(new URL('../../config/dictionary.seed.json', import.meta.url));
+
+/** Viết lại lời giao việc dài hơn làm gọn một câu, nên thời gian chờ tối thiểu cao hơn `llm_timeout_ms` mặc định. */
+const AGENT_TIMEOUT_MS = 15_000;
 
 export class PostError extends Error {
   /** @param {string} message */
@@ -81,9 +88,12 @@ export function createPostProcessor({
   hook = runHook,
 }) {
   const cfg = validateConfig(config);
-  const dict = createDictionary({ path: typeof dictionaryPath === 'string' ? expandHome(dictionaryPath) : dictionaryPath, seedPath, now, log });
-  const fillerRules = loadFillerRules();
   const readSettings = () => settings?.get() ?? {};
+  const dict = createDictionary({
+    path: typeof dictionaryPath === 'string' ? expandHome(dictionaryPath) : dictionaryPath, seedPath, now, log,
+    fuzzy: () => readSettings().dictionary_fuzzy ?? DEFAULT_SETTINGS.dictionary_fuzzy,
+  });
+  const fillerRules = loadFillerRules();
   /** @type {readonly string[]} */
   let fileTagRoots = DEFAULT_SETTINGS.file_tag_roots;
   /** @type {boolean} */
@@ -91,10 +101,17 @@ export function createPostProcessor({
   const tagger = makeFileTagger({ roots: () => fileTagRoots, enabled: () => fileTagsEnabled });
 
   /**
-   * Chỉ `auto` tra luật: site cụ thể nhất > app_rules > auto.apps.
-   * @param {string} mode @param {unknown} app @param {unknown} site @param {ReturnType<typeof currentSettings>} s
+   * App trong `agent_apps` dùng `agent` cho câu đủ dài, trừ khi người dùng đang chọn Dịch, Thư hoặc chế độ tự tạo.
+   * @param {string} mode @param {unknown} app @param {unknown} site @param {ReturnType<typeof currentSettings>} s @param {string} text
    */
-  function resolveMode(mode, app, site, s) {
+  function resolveMode(mode, app, site, s, text) {
+    const delegates = ['auto', 'normal', 'clean', 'dev', 'tidy'].includes(mode) && s.agent_apps.includes(app)
+      && (s.cloud_llm || s.llm_provider === 'local') && tokenize(text).length >= AGENT_MIN_WORDS;
+    return delegates ? { mode: 'agent', degradedReason: null, custom: null } : lookupMode(mode, app, site, s);
+  }
+
+  /** Chỉ `auto` tra luật: site cụ thể nhất > app_rules > auto.apps. */
+  function lookupMode(mode, app, site, s) {
     let target = mode;
     if (mode === 'auto') {
       const bySite = matchSiteRule(site, s.site_rules);
@@ -105,7 +122,7 @@ export function createPostProcessor({
     const id = customModeId(target);
     const custom = id === null ? null : s.custom_modes.find((entry) => entry.id === id);
     if (id !== null && !custom) return { mode: 'normal', degradedReason: 'custom_mode_missing', custom: null };
-    if (mode === 'auto' && (target === 'tidy' || target === 'email' || custom) && !s.cloud_llm && s.llm_provider !== 'local') {
+    if (mode === 'auto' && (target === 'tidy' || target === 'email' || target === 'agent' || custom) && !s.cloud_llm && s.llm_provider !== 'local') {
       return { mode: 'clean', degradedReason: 'cloud_disabled', custom: null };
     }
     return { mode: target, degradedReason: null, custom };
@@ -139,20 +156,23 @@ export function createPostProcessor({
 
   return {
     /**
-     * @param {{ textRaw: string, mode?: string, app?: string, site?: string }} args
+     * @param {{ textRaw: string, mode?: string, app?: string, site?: string,
+     *           cursor?: { before?: string, after?: string, previous?: string } }} args
+     *   cursor: chữ quanh con trỏ và câu vflow vừa chèn; chỉ dùng trong máy, không vào LLM, log hay hook.
      * @returns {Promise<{ text: string, mode: string, applied: {type:string,from:string,to:string}[],
      *                     rewrite: { used: boolean, error: string|null }, actions: string[],
-     *                     degraded: boolean, degraded_reason: string|null, hook?: {error: string|null} }>}
+     *                     degraded: boolean, degraded_reason: string|null, hook?: {error: string|null}, edit?: {op: string} }>}
+     *   edit: câu này là lệnh sửa; `text` là TOÀN BỘ câu trước sau khi sửa, thay cho `cursor.previous`.
      *   mode: chế độ thực sự đã áp (auto đã được phân giải).
      *   degraded/degraded_reason (item 7, contract/engine-api.md mục "Thời hạn LLM"): true khi kết
      *   quả là bản dự phòng cục bộ thay cho đám mây đã định (quá giờ/lỗi/guard từ chối, hoặc luật
      *   app_rules chọn đám mây nhưng cloud_llm đang tắt).
      */
-    async process({ textRaw, mode = 'normal', app, site }) {
+    async process({ textRaw, mode = 'normal', app, site, cursor }) {
       if (typeof textRaw !== 'string') throw new PostError('textRaw phải là chuỗi');
       if (!isPostMode(mode)) throw new PostError(`chế độ không hợp lệ: ${String(mode).slice(0, 20)}`);
       const s = currentSettings();
-      const { mode: effective, custom, degradedReason } = resolveMode(mode, app, site, s);
+      const { mode: effective, custom, degradedReason } = resolveMode(mode, app, site, s, textRaw);
       const out = {
         text: '', mode: effective, applied: [], rewrite: { used: false, error: null }, actions: [],
         degraded: degradedReason !== null, degraded_reason: degradedReason,
@@ -165,6 +185,13 @@ export function createPostProcessor({
       if (sn?.matched) {
         return { ...out, text: sn.text, applied: sn.applied ?? [], degraded: degradedReason === 'custom_mode_missing',
           degraded_reason: degradedReason === 'custom_mode_missing' ? degradedReason : null };
+      }
+
+      if (s.voice_edit && cursor?.previous) {
+        // Câu trước đã qua từ điển và định dạng số, nên lệnh sửa cũng phải qua để tìm đúng chỗ.
+        const spoken = dict.applyPreview(raw).text;
+        const edit = voiceEdit(s.number_format ? numberFormatter(spoken).text : spoken, cursor.previous);
+        if (edit) return { ...out, text: edit.text, edit: { op: edit.op }, degraded: false, degraded_reason: null };
       }
 
       const voiceCommand = s.actions_enabled ? matchVoiceCommand(raw, s.voice_commands) : null;
@@ -188,15 +215,17 @@ export function createPostProcessor({
       if (s.number_format) updateText(numberFormatter(out.text));
       if (s.context_symbols) updateText(applyContextSymbols(out.text, { app }));
 
-      // `tidy` giữ thứ tự devspeech trước dấu câu; `dev` chạy devspeech sau làm sạch.
-      if (effective === 'tidy') updateText(applyDevspeech(out.text));
+      // `tidy`/`agent` giữ thứ tự devspeech trước dấu câu; `dev` chạy devspeech sau làm sạch.
+      if (effective === 'tidy' || effective === 'agent') updateText(applyDevspeech(out.text));
       if (effective !== 'dev' && s.voice_punctuation) updateText(applyVoicePunctuation(out.text));
       if (effective !== 'normal' && effective !== 'email') updateText(cleanRules(out.text));
       if (effective === 'dev') updateText(applyDevspeech(out.text));
 
-      if (out.text && (custom || effective === 'tidy' || effective === 'email' || effective === 'translate')) {
+      const delegates = effective === 'agent' && tokenize(out.text).length >= AGENT_MIN_WORDS;
+      if (out.text && (custom || delegates || effective === 'tidy' || effective === 'email' || effective === 'translate')) {
         const args = { text: out.text, rewrite: cfg.rewrite, settings: s, localLlm, fetchImpl };
         const r = custom ? await applyCustomMode({ ...args, prompt: custom.prompt })
+          : delegates ? await agentText({ ...args, settings: { ...s, llm_timeout_ms: Math.max(s.llm_timeout_ms, AGENT_TIMEOUT_MS) } })
           : effective === 'tidy' ? await tidyText({ ...args, guard: cfg.tidy.guard })
           : effective === 'email' ? await rewriteEmail(args)
           : await translateText({ ...args, target: s.translate_target, formality: s.translate_formality });
@@ -212,6 +241,11 @@ export function createPostProcessor({
         }
       }
 
+      // Ô không đọc được (terminal) hoặc chế độ Lập trình thì không đoán hoa/thường đầu câu.
+      if (s.cursor_context && (cursor?.before || cursor?.after) && effective !== 'dev' && out.text) {
+        updateText(applyCursorContext(out.text, { before: cursor.before ?? '', after: cursor.after ?? '' }));
+      }
+
       // Văn bản của lệnh được chèn nguyên dạng sau LLM, không bị gửi như lời nói.
       if (voiceCommand?.action.type === 'text') {
         const insertion = voiceCommand.action.text;
@@ -223,6 +257,12 @@ export function createPostProcessor({
         return { ...out, hook: { error: result.error } };
       }
       return out;
+    },
+
+    /** Chữ sau từ điển, số và làm sạch, không ghi `uses`; dùng để chấm model trên bản ghi mẫu. @param {string} textRaw */
+    preview(textRaw) {
+      const { text } = dict.applyPreview(textRaw.normalize('NFC'));
+      return cleanRules(currentSettings().number_format ? numberFormatter(text).text : text).text;
     },
 
     /**

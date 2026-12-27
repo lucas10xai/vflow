@@ -32,3 +32,11 @@ Dùng Mac Apple Silicon thật (ưu tiên thử macOS 14 và bản hiện hành)
 - [ ] Thử chế độ **Gõ trực tiếp** với tiếng Việt có dấu và xuống dòng trong TextEdit, Terminal và trình duyệt. Chữ vào đúng vị trí, không gửi Enter ngoài ý muốn trong Terminal, không làm đổi clipboard. Thử ứng dụng không hỗ trợ gõ trực tiếp và ô mật khẩu; chú ý lỗi/trạng thái và không ghi hoặc học nội dung ô mật khẩu.
 - [ ] Thử **Dán/Tự động** với clipboard đã có văn bản định dạng hoặc ảnh. Sau khi đọc chính tả, clipboard được khôi phục. Huỷ giữa chừng hoặc thiếu Trợ năng không được báo đã gõ/dán thành công.
 - [ ] Phát một tệp âm thanh thử do bạn tạo. Bật tuỳ chọn giảm nhạc khi thu âm; kiểm âm lượng giảm khi ghi và khôi phục mức trước đó khi dừng, khi Esc/huỷ hoặc khi rút thiết bị đầu vào. Khi tuỳ chọn tắt, không đổi âm lượng; khi đã tắt tiếng từ trước, vflow không được bật tiếng. Thử riêng công tắc âm báo vflow.
+
+## Hiệu chỉnh, sửa bằng lời, ghi nhanh, giao việc
+
+- [ ] Cài đặt › Giọng nói › **Hiệu chỉnh theo giọng…**: đọc ít nhất 10 câu, chấm, xem đề xuất. Giữa lúc đọc mẫu, giữ phím nói: lượt đọc mẫu phải dừng và nhường micro.
+- [ ] Nói một câu vào TextEdit, rồi nói "đổi <từ có trong câu> thành <từ khác>": chỉ từ đó đổi. Lặp lại trong terminal. Bấm một phím bất kỳ sau khi chèn rồi nói lệnh đó: phải được chèn như lời nói thường, không xoá gì.
+- [ ] Thêm một app vào **Giao việc cho agent**, nói một câu trên 20 từ có "đừng…": kết quả gọn, còn nguyên phủ định. Câu ngắn giữ nguyên lời.
+- [ ] Chọn vault thử, bấm ⌃⌘N, nói "nhắc tôi 3 giờ chiều mai gọi khách": có dòng trong nhật ký và một mục trong Lời nhắc. Từ chối quyền Lời nhắc: ghi chú vẫn được lưu và có báo.
+- [ ] Bật **Hiểu chữ quanh con trỏ**, nói tiếp giữa câu trong Notes: chữ đầu viết thường, tên riêng khớp với tên đã viết phía trước.

@@ -29,6 +29,32 @@ enum AXRead {
     }
 }
 
+/// Chữ ngay trước và sau con trỏ của ô đang gõ. `nil` ⇒ không đọc được hoặc là ô mật khẩu.
+enum AXCursor {
+    static func read() -> CursorContext? {
+        guard let element = AXRead.focusedElement(),
+              (AXRead.attribute(element, kAXSubroleAttribute) as? String) != kAXSecureTextFieldSubrole,
+              let value = AXRead.attribute(element, kAXSelectedTextRangeAttribute),
+              CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var selection = CFRange()
+        guard AXValueGetValue(value as! AXValue, .cfRange, &selection), selection.location >= 0, selection.length >= 0,
+              let count = AXRead.attribute(element, kAXNumberOfCharactersAttribute) as? Int else { return nil }
+        let start = min(selection.location, count)
+        let end = min(selection.location + selection.length, count)
+        let from = max(0, start - 1000)
+        return CursorContext(before: string(element, from, start - from), after: string(element, end, min(300, count - end)))
+    }
+
+    private static func string(_ element: AXUIElement, _ location: Int, _ length: Int) -> String? {
+        guard length > 0 else { return "" }
+        var range = CFRange(location: location, length: length)
+        guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
+        var result: AnyObject?
+        guard AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &result) == .success else { return nil }
+        return result as? String
+    }
+}
+
 enum BrowserSite {
     static func supports(_ bundleID: String?) -> Bool {
         guard let id = bundleID?.lowercased() else { return false }

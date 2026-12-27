@@ -317,6 +317,7 @@ private struct ModeCard: View {
         case .email: "envelope"
         case .tidy: "text.badge.checkmark"
         case .dev: "chevron.left.forwardslash.chevron.right"
+        case .agent: "list.bullet.clipboard"
         case .translate: "translate"
         }
     }

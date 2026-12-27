@@ -46,11 +46,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
   file_tag_roots: Object.freeze([]),
   hook_enabled: false,
   model_idle_minutes: 15,
+  dictionary_fuzzy: false,
+  voice_edit: true,
+  cursor_context: false,
+  agent_apps: Object.freeze([]),
+  note_vault: null,
+  note_folder: null,
+  note_heading: 'Ghi nhanh',
 });
 
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
 const MAX_MODEL_LEN = 200;
 const MAX_APP_RULES = 100;
+const MAX_AGENT_APPS = 20;
 /** Bundle id dạng reverse-DNS (ví dụ "com.apple.Terminal", "com.todesktop.230313mzl4w4u92"). */
 export const BUNDLE_ID_RE = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)+$/;
 export const TONES = ['neutral', 'formal', 'casual'];
@@ -114,7 +122,22 @@ function validateValues(v) {
   if (typeof v.translate_target !== 'string' || !/^[a-z]{2,3}$/i.test(v.translate_target)) throw new SettingsError('translate_target phải là mã ISO 2–3 chữ cái');
   if (!TONES.includes(v.translate_formality)) throw new SettingsError(`translate_formality phải là một trong: ${TONES.join(', ')}`);
 
-  for (const k of ['number_format', 'file_tags', 'hook_enabled']) {
+  if (!Array.isArray(v.agent_apps) || v.agent_apps.length > MAX_AGENT_APPS || v.agent_apps.some((id) => typeof id !== 'string' || !BUNDLE_ID_RE.test(id))) {
+    throw new SettingsError(`agent_apps phải là mảng tối đa ${MAX_AGENT_APPS} bundle id`);
+  }
+  v.agent_apps = Object.freeze([...new Set(v.agent_apps)]);
+  if (v.note_vault !== null && (typeof v.note_vault !== 'string' || v.note_vault.includes('\0') || !isAbsolute(v.note_vault))) {
+    throw new SettingsError('note_vault phải là đường dẫn tuyệt đối hoặc null');
+  }
+  if (v.note_folder !== null && (typeof v.note_folder !== 'string' || v.note_folder.length > 500 || v.note_folder.includes('\0')
+    || isAbsolute(v.note_folder) || v.note_folder.split('/').includes('..'))) {
+    throw new SettingsError('note_folder phải là đường dẫn tương đối trong vault hoặc null');
+  }
+  if (typeof v.note_heading !== 'string' || !v.note_heading.trim() || v.note_heading.length > 80 || /\p{Cc}/u.test(v.note_heading)) {
+    throw new SettingsError('note_heading phải là một dòng 1–80 ký tự');
+  }
+
+  for (const k of ['number_format', 'file_tags', 'hook_enabled', 'dictionary_fuzzy', 'voice_edit', 'cursor_context']) {
     if (typeof v[k] !== 'boolean') throw new SettingsError(`${k} phải là boolean`);
   }
   if (v.llm_provider !== 'remote' && v.llm_provider !== 'local') throw new SettingsError('llm_provider phải là remote hoặc local');

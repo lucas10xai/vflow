@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPostProcessor, DEFAULT_SEED_PATH } from './index.js';
-import { validateEntries, MAX_ENTRIES } from './dictionary.js';
+import { createDictionary, validateEntries, MAX_ENTRIES } from './dictionary.js';
 import { fold, tokenize } from './text.js';
 
 const quiet = () => {};
@@ -19,6 +19,11 @@ function setup(t, entries, extra = {}) {
   return { p, dir, dictionaryPath };
 }
 
+/** Từ điển thô để kiểm cả API xem trước và việc nạp lại tệp của một engine khác. */
+function openDictionary(path, options = {}) {
+  return createDictionary({ path, seedPath: DEFAULT_SEED_PATH, now: () => new Date('2026-12-27T00:00:00Z'), log: quiet, ...options });
+}
+
 const ENTRIES = [
   { term: 'deploy', spoken: ['đi plôi', 'đì ploi'] },
   { term: 'API', spoken: ['ây pi ai'] },
@@ -26,6 +31,88 @@ const ENTRIES = [
   { term: 'push', spoken: ['pút'] },
   { term: 'npm', spoken: ['en pi em'], case: 'exact' },
 ];
+
+test('khớp gần khi một âm bị rụng phụ âm hoặc thêm âm đệm, còn khớp đúng có trước', (t) => {
+  const { dictionaryPath } = setup(t, ENTRIES);
+  const dict = openDictionary(dictionaryPath, { fuzzy: () => true });
+  assert.deepEqual(dict.applyPreview('Đi lôi rồi đi plôi.'), {
+    text: 'Deploy rồi deploy.',
+    applied: [
+      { type: 'dictionary_fuzzy', from: 'Đi lôi', to: 'Deploy' },
+      { type: 'dictionary', from: 'đi plôi', to: 'deploy' },
+    ],
+  });
+  assert.equal(dict.applyPreview('đi bờ lôi').text, 'deploy');
+  assert.equal(dict.applyPreview('nhớ đi lôi nhé').text, 'nhớ deploy nhé');
+  assert.equal(dict.list().entries[0].uses, 0);
+  assert.equal(dict.apply('đi lôi').text, 'deploy');
+  assert.equal(dict.list().entries[0].uses, 1);
+});
+
+test('giữ câu thường, ranh giới định danh, dấu câu và kiểu chữ của từ điển', (t) => {
+  const { dictionaryPath } = setup(t, [...ENTRIES, { term: 'pen', spoken: ['bút'], kind: 'replace' }]);
+  const dict = openDictionary(dictionaryPath, { fuzzy: () => true });
+  const text = 'Tôi đi làm rồi về nhà. Tối nay đổi món, đọc vài trang sách. Đi, lôi. Đi\nlôi. /đi lôi. đi lôi.js';
+  assert.deepEqual(dict.applyPreview(text), { text, applied: [] });
+  assert.equal(dict.applyPreview('En-pi-êm').text, 'npm');
+  assert.equal(dict.applyPreview('búc').text, 'búc');
+  assert.equal(dict.applyPreview('púc').text, 'push');
+});
+
+test('cụm gần âm không lấn một kết quả khớp đúng bắt đầu ở từ sau', (t) => {
+  const { dictionaryPath } = setup(t, [...ENTRIES, { term: 'kéo', spoken: ['lôi thùng'] }]);
+  const dict = openDictionary(dictionaryPath, { fuzzy: () => true });
+  assert.deepEqual(dict.applyPreview('đi lôi thùng'), {
+    text: 'đi kéo', applied: [{ type: 'dictionary', from: 'lôi thùng', to: 'kéo' }],
+  });
+});
+
+test('hai thuật ngữ gần ngang nhau thì không thay; nhiều biến thể cùng thuật ngữ không tính là hoà', (t) => {
+  const { dictionaryPath } = setup(t, [
+    { term: 'alpha', spoken: ['sờ péc'] },
+    { term: 'beta', spoken: ['sờ pét'] },
+  ]);
+  const dict = openDictionary(dictionaryPath, { fuzzy: () => true });
+  assert.deepEqual(dict.applyPreview('sờ pếch'), { text: 'sờ pếch', applied: [] });
+  dict.replaceAll([{ term: 'alpha', spoken: ['sờ péc', 'sờ pét'] }]);
+  assert.equal(dict.applyPreview('sờ pếch').text, 'alpha');
+});
+
+test('tắt khớp gần theo cài đặt không đổi kết quả khớp đúng', (t) => {
+  const { dictionaryPath } = setup(t, ENTRIES);
+  let enabled = true;
+  const dict = openDictionary(dictionaryPath, { fuzzy: () => enabled });
+  assert.equal(dict.applyPreview('đi lôi').text, 'deploy');
+  enabled = false;
+  assert.deepEqual(dict.applyPreview('đi lôi, đi-plôi'), openDictionary(dictionaryPath).applyPreview('đi lôi, đi-plôi'));
+  assert.equal(dict.applyPreview('đi lôi, đi-plôi').text, 'đi lôi, deploy');
+});
+
+test('hai engine đọc lại tệp chia sẻ kể cả khi mục đổi ngay trước lúc lưu lượt dùng', (t) => {
+  const { dictionaryPath } = setup(t, ENTRIES);
+  const other = openDictionary(dictionaryPath);
+  const dict = openDictionary(dictionaryPath, { now: () => {
+    other.replaceAll([...other.list().entries, { term: 'GitLab', spoken: ['gít láp'], case: 'exact' }]);
+    return new Date('2026-12-27T00:00:00Z');
+  } });
+  other.replaceAll([...ENTRIES, { term: 'shell', spoken: ['seo'] }]);
+  assert.equal(dict.applyPreview('seo').text, 'shell');
+  assert.equal(dict.apply('đi plôi').text, 'deploy');
+  const updated = other.list().entries;
+  assert.equal(updated.find((e) => e.term === 'deploy').uses, 1);
+  assert.ok(updated.some((e) => e.term === 'shell'));
+  assert.ok(updated.some((e) => e.term === 'GitLab'));
+  assert.ok(dict.exactTerms().includes('GitLab'));
+});
+
+test('không áp dụng bản cũ khi tệp chia sẻ bị ghi hỏng', (t) => {
+  const { dictionaryPath } = setup(t, ENTRIES);
+  const dict = openDictionary(dictionaryPath);
+  writeFileSync(dictionaryPath, '{');
+  assert.throws(() => dict.applyPreview('đi plôi'), /tệp từ điển hỏng/);
+  writeFileSync(dictionaryPath, JSON.stringify({ entries: [{ term: 'shell', spoken: ['seo'] }] }));
+  assert.equal(dict.applyPreview('seo').text, 'shell');
+});
 
 test('chỉ thay theo ranh giới từ, không thay chuỗi con trong từ khác', async (t) => {
   const { p } = setup(t, ENTRIES);
@@ -49,8 +136,8 @@ test('ưu tiên cụm dài nhất', async (t) => {
   assert.deepEqual(r.applied.map((a) => a.to), ['API key', 'API']);
 });
 
-test('không phân biệt hoa/thường và dấu thanh khi khớp, nhưng giữ dấu mũ/móc', async (t) => {
-  const { p } = setup(t, ENTRIES);
+test('khi tắt khớp gần, khớp đúng bỏ qua hoa/thường và dấu thanh nhưng giữ dấu mũ/móc', async (t) => {
+  const { p } = setup(t, ENTRIES, { settings: { get: () => ({ dictionary_fuzzy: false }) } });
   assert.equal((await p.process({ textRaw: 'ĐI PLỐI ngay' })).text, 'Deploy ngay');
   assert.equal((await p.process({ textRaw: 'nhớ đi plối nhé' })).text, 'nhớ deploy nhé');
   assert.equal((await p.process({ textRaw: 'nhớ đi ploi nhé' })).text, 'nhớ deploy nhé'); // biến thể "đì ploi"

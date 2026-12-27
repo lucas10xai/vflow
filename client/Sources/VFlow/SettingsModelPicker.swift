@@ -52,8 +52,12 @@ struct ModelPickerSection: View {
                 Text(error).font(.footnote).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
                 Button("Thử lại") { Task { await reload() } }
             }
-            Button("Quản lý model… (tải thêm, xoá, giấy phép)") { controller.openModelManagement() }
-                .font(.footnote)
+            HStack {
+                Button("Hiệu chỉnh theo giọng…") { controller.openCalibration() }
+                Button("Quản lý model…") { controller.openModelManagement() }
+            }
+            Text("Hiệu chỉnh: đọc khoảng 30 câu để vflow chấm model nào hợp giọng bạn nhất.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .task { await reload() }
     }

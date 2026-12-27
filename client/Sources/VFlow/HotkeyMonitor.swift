@@ -19,6 +19,7 @@ final class HotkeyMonitor {
     var onTalkDrawChord: (() -> Void)?
     var onScreenRecordChord: (() -> Void)?
     var onReadAloudChord: (() -> Void)?
+    var onQuickNoteChord: (() -> Void)?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     /// Đổi cài đặt giữa lúc đang ghi KHÔNG được làm hỏng cử chỉ đang chạy — chỉ áp dụng ngay khi máy
@@ -32,6 +33,7 @@ final class HotkeyMonitor {
     var talkDrawChord: HotkeyChord?
     var screenRecordChord: HotkeyChord?
     var readAloudChord: HotkeyChord?
+    var quickNoteChord: HotkeyChord?
     var quickTranslateEnabled: () -> Bool = { true }
 
     var keyConfig: HotkeyKeyConfig {
@@ -72,6 +74,14 @@ final class HotkeyMonitor {
         }
         // Cơ hội áp dụng cấu hình phím mới (chỉ khi đang rảnh — xem `ActiveHotkeyConfig`).
         keyConfigState.refresh(isIdle: isIdle())
+        // Tổ hợp này bắt đầu một lượt ghi khoá: phím của chính nó (kể cả lặp phím) không được coi là phím khác và huỷ lượt.
+        if type == .keyDown, quickNoteChord?.matches(keyCode: keyCode, flags: flags) == true {
+            if !isRepeat {
+                onStandaloneChord?()
+                onQuickNoteChord?()
+            }
+            return
+        }
         if type == .keyDown, !isRepeat {
             let action: (() -> Void)?
             if reinsertChord.matches(keyCode: keyCode, flags: flags) { action = onReinsertChord }

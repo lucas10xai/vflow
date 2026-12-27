@@ -24,7 +24,7 @@ Engine là tiến trình Node chạy cục bộ. Client (Swift, CLI, test) chỉ
 
 ## POST /v1/transcribe
 Body: PCM thô `Content-Type: audio/L16; rate=16000; channels=1` (int16 little-endian) **hoặc** `audio/wav` (PCM 16-bit, mọi tần số; engine tự đổi về 16 kHz mono).
-Query: `model` (mặc định lấy từ cấu hình), `mode=normal|clean|email|tidy|translate|dev|auto` (mặc định `normal`), `lang=vi|en|auto` (mặc định `stt_language`), `app` (gợi ý ứng dụng đang focus, dùng cho `auto`, ví dụ `com.apple.mail`). Model đơn ngữ chỉ nhận `vi`; chọn ngôn ngữ khác trả lỗi rõ ràng, không tự đổi model. `translate` luôn gửi văn bản (không gửi âm thanh) ra endpoint LLM và không bao giờ là đích tự động của `auto`.
+Query: `model` (mặc định lấy từ cấu hình), `mode=normal|clean|email|tidy|agent|translate|dev|auto` (mặc định `normal`), `lang=vi|en|auto` (mặc định `stt_language`), `app` (gợi ý ứng dụng đang focus, dùng cho `auto`, ví dụ `com.apple.mail`). Model đơn ngữ chỉ nhận `vi`; chọn ngôn ngữ khác trả lỗi rõ ràng, không tự đổi model. `translate` luôn gửi văn bản (không gửi âm thanh) ra endpoint LLM và không bao giờ là đích tự động của `auto`.
 
 Phản hồi 200:
 ```json
@@ -50,9 +50,11 @@ Quy tắc: `text_raw` luôn là chữ gốc do STT trả về, không đổi. `t
   "audio_id": "tr_mvpyanl1ae825c5bc1d2" }
 ```
 
+Header tuỳ chọn `X-VFlow-Context`: base64url của JSON `{ "before"?, "after"?, "previous"? }` (chuỗi, tối đa 1.000/300/600 đơn vị UTF-16). `before`/`after` là chữ quanh con trỏ, chỉ được dùng khi `cursor_context` bật; `previous` là câu vflow vừa chèn, chỉ được dùng khi `voice_edit` bật. Sai dạng hoặc quá dài ⇒ 400 trước khi nhận dạng. Nội dung header không vào log, lịch sử, tệp hay yêu cầu LLM. Xem "Mở rộng 2026-12-27".
+
 ## Từ điển cá nhân
 `GET /v1/dictionary` → `{ "entries": [ { "term": "deploy", "spoken": ["đi plôi","đì ploi"], "kind": "term", "uses": 12, "last_used": "2026-10-26T01:00:00Z" } ] }`
-`PUT /v1/dictionary` thay toàn bộ (kiểm schema, tối đa 5.000 mục). `POST /v1/corrections` với `{ "before": "…", "after": "…" }` → `{ "suggestions": [ { "term": "…", "spoken": ["…"] } ] }` (phản hồi ngay chỉ là gợi ý, KHÔNG tự thêm vào từ điển — người dùng xác nhận mới ghi qua `PUT /v1/dictionary`; đồng thời, nếu `learn_from_edits` bật, engine LƯU LẠI cặp này để tổng hợp `GET /v1/dictionary/suggestions` khi đủ ≥ 2 lần — xem mục "Gợi ý từ điển"). Tệp lưu `~/.vflow/dictionary.json` (0600), không nằm trong repo. Hạt giống `config/dictionary.seed.json` chỉ chứa thuật ngữ chung, không có tên riêng/khoá.
+`PUT /v1/dictionary` thay toàn bộ (kiểm schema, tối đa 5.000 mục). `POST /v1/corrections` với `{ "before": "…", "after": "…" }` → `{ "suggestions": [ { "term": "…", "spoken": ["…"] } ] }` (phản hồi ngay chỉ là gợi ý, KHÔNG tự thêm vào từ điển — người dùng xác nhận mới ghi qua `PUT /v1/dictionary`; đồng thời, nếu `learn_from_edits` bật, engine LƯU LẠI cặp này để tổng hợp `GET /v1/dictionary/suggestions` khi đủ ≥ 2 lần — xem mục "Gợi ý từ điển"). Tệp lưu `~/.vflow/dictionary.json` (0600), không nằm trong repo. Hạt giống `config/dictionary.seed.json` chỉ chứa thuật ngữ chung, không có tên riêng/khoá. Tệp bị tiến trình khác sửa thì engine tự nạp lại ở lần dùng kế tiếp, không ghi đè.
 
 ## Cấu hình (`~/.vflow/config.json`, tất cả có mặc định)
 `default_model`, `rewrite.url` (mặc định `http://127.0.0.1:20128/v1` — cổng mặc định của 9Router, một máy chủ tương thích OpenAI chạy cục bộ và hoàn toàn tuỳ chọn; trỏ sang endpoint OpenAI-compatible khác bằng cách đổi giá trị này), `rewrite.model`, `rewrite.timeout_ms` (mặc định 8000), `rewrite.key_file` (đường dẫn tệp chứa khoá; **không** chứa khoá trực tiếp trong cấu hình), `auto.apps` (bảng ánh xạ `{ "<bundleId>": "normal|clean|email" }` cho chế độ `auto`; có mặc định, sửa được). `remote.phowhisper.url`.
@@ -74,6 +76,7 @@ Nhận JSON `{ "text": "…", "target": "en", "formality": "neutral" }`; cần t
 - `translate`: STT (ngôn ngữ nguồn theo `lang`/`stt_language`) + từ điển + dấu câu bằng giọng + dịch sang `translate_target` qua endpoint OpenAI-compatible (theo `translate_formality`, cùng guard dịch với `POST /v1/translate`). Chỉ gửi **văn bản** (không âm thanh). Lỗi/quá giờ/bị guard chặn ⇒ `text:""` (KHÔNG trả lại nguyên văn ngôn ngữ nguồn — tránh chèn nhầm ngôn ngữ), `rewrite={used:false,error:"<mã>"}`, `degraded:true`, `degraded_reason` (`llm_timeout|llm_error|translate_guard|cloud_disabled`). KHÔNG BAO GIỜ là đích tự động của `auto` (`app_rules`/`auto.apps` không nhận giá trị `translate`, kiểm ở cấu hình/cài đặt).
 - `auto`: tra `app_rules` (cài đặt, item 4) TRƯỚC, rồi `auto.apps` (cấu hình cứng) theo `app`. **Mặc định CHỈ chọn chế độ chạy trong máy, không bao giờ gọi LLM**: terminal/IDE (Terminal, iTerm2, Warp, VS Code, Cursor, Ghostty) → `dev`; ứng dụng thư và nhắn tin (Mail, Outlook, Slack, Telegram, Discord, Tin nhắn, WhatsApp…) → `clean`; còn lại → `normal`. `tidy` và `email` chỉ dùng khi người dùng CHỦ ĐỘNG chọn chúng (hoặc tự ánh xạ trong `app_rules`/`auto.apps`); khi đó văn bản của app đó sẽ được gửi qua LLM — TRỪ khi `cloud_llm` đang tắt, lúc đó `auto` rơi về `clean` NGAY (không thử gọi LLM) và báo `degraded_reason:"cloud_disabled"`.
 - `tidy` ("Gọn"): STT + từ điển + snippets + quy tắc đọc kiểu lập trình + dấu câu bằng giọng + **LLM làm gọn** qua endpoint OpenAI-compatible (theo `tone`): tự thêm dấu câu và viết hoa, bỏ từ đệm, hiểu tự sửa giữa câu (backtrack: "…thứ Sáu, à nhầm, thứ Năm" chỉ giữ "thứ Năm"), định dạng danh sách khi người nói liệt kê. Chỉ gửi **văn bản**. KHÔNG được thêm ý, số, tên hay thuật ngữ không có trong lời nói — guard độc lập với `tone`. Lỗi/quá giờ/bị chặn bởi guard ⇒ `text` = văn bản đã qua từ điển, quy tắc lập trình và `clean` (không LLM), `rewrite = {used:false, error:"<mã>"}` (mã thêm: `guard_rejected`, `cloud_disabled`), `degraded:true`.
+- `agent` ("Giao việc cho agent"): như `clean`, rồi LLM viết lời nói thành yêu cầu gọn cho coding agent (một ý ⇒ 1–2 câu; nhiều ý ⇒ câu mục tiêu + gạch đầu dòng, thêm "Ràng buộc:"/"Tệp liên quan:" khi có). Chỉ gửi **văn bản**. Câu dưới 20 từ không gọi LLM. Hạn riêng 15 s. Guard từ chối khi thêm/mất phủ định, thêm số, tên tệp, thuật ngữ hoặc quá nhiều từ lạ ⇒ dùng bản `clean`, `degraded_reason:"guard"`. Tự bật theo `agent_apps`.
 - `dev` ("Lập trình"): như `clean` + quy tắc đọc kiểu lập trình (thuần quy tắc, không LLM, không gửi gì ra ngoài, **KHÔNG** chạy dấu câu bằng giọng): "gạch dưới" → `_`, "gạch ngang" → `-`, "gạch chéo" → `/`, "hai chấm" → `:`, "chấm" giữa hai định danh (hoặc trước đuôi tệp đã biết) → `.`, "viết thường nối gạch dưới a b c" → `a_b_c` (snake_case), "camel case a b c" → `aBC` đúng quy ước, v.v. Chỉ áp dụng ở dạng cụm không nhập nhằng; không đổi từ tiếng Việt thường.
 - Ký hiệu theo ngữ cảnh (`context_symbols`, mục riêng dưới) chạy ở MỌI chế độ KỂ CẢ `dev` và `tidy`, TRƯỚC quy tắc đọc kiểu lập trình của `dev`/`tidy` (vì terminal/IDE ở `auto` đều ra `dev`): "https hai chấm hai gạch chéo example" ở Terminal ⇒ `https://example` (nếu để quy tắc `dev` chạy trước thì thành `https:hai/example`).
 
@@ -148,8 +151,8 @@ Quy tắc: CHỈ chữ thô của STT (đổi về chữ thường) — KHÔNG q
 ## Ký hiệu theo ngữ cảnh (`context_symbols`)
 Lời đọc ký hiệu CHỈ được đổi thành ký tự khi tham số `app` (bundle id, so khớp CHÍNH XÁC, phân biệt hoa/thường) thuộc danh sách dưới; ngoài danh sách (Notes, Mail…, hoặc không gửi `app`) lời nói thường GIỮ NGUYÊN ("gạch dưới" vẫn là chữ). Cài đặt `context_symbols=false` tắt hẳn.
 - Terminal: `com.apple.Terminal`, `com.googlecode.iterm2`, `dev.warp.Warp-Stable`, `com.mitchellh.ghostty`, `org.alacritty`, `io.alacritty`, `net.kovidgoyal.kitty`, `com.github.wez.wezterm`.
-- IDE/trình soạn thảo: `com.microsoft.VSCode`, `com.microsoft.VSCodeInsiders`, `com.vscodium`, `com.todesktop.230313mzl4w4u92` (Cursor), `com.apple.dt.Xcode`, `dev.zed.Zed`, `com.sublimetext.3`, `com.sublimetext.4`, `com.panic.Nova`, và MỌI id bắt đầu bằng `com.jetbrains.`.
-- Công cụ AI: `com.anthropic.claudefordesktop`, `com.openai.chat`. Chat nhóm: `com.tinyspeck.slackmacgap` (Slack), `com.hnc.Discord`, `com.microsoft.teams2`, `com.microsoft.teams`. Cố ý KHÔNG có (chưa xác nhận được bundle id, không đoán): Codex app, Orca, Windsurf.
+- IDE/trình soạn thảo: `com.microsoft.VSCode`, `com.microsoft.VSCodeInsiders`, `com.vscodium`, `com.todesktop.230313mzl4w4u92` (Cursor), `com.apple.dt.Xcode`, `dev.zed.Zed`, `com.sublimetext.3`, `com.sublimetext.4`, `com.panic.Nova`, `com.stablyai.orca` (Orca), và MỌI id bắt đầu bằng `com.jetbrains.`.
+- Công cụ AI: `com.anthropic.claudefordesktop`, `com.openai.chat`. Chat nhóm: `com.tinyspeck.slackmacgap` (Slack), `com.hnc.Discord`, `com.microsoft.teams2`, `com.microsoft.teams`. Cố ý KHÔNG có (chưa xác nhận được bundle id, không đoán): Codex app, Windsurf.
 
 Từ khoá (không phân biệt hoa/thường và dấu thanh sắc/huyền/hỏi/ngã/nặng; GIỮ phân biệt ă/â/ê/ô/ơ/ư/đ; giữa các từ của một cụm chỉ cho khoảng trắng hoặc gạch nối):
 | Nói | Ra | Ghi chú |
@@ -265,10 +268,42 @@ Client ghi `mic.wav`/`system.wav` vào `<home>/meetings/<id>/`; chỉ engine ghi
 - `GET /v1/meetings/diarization`, `POST /v1/meetings/diarization/pull`. Thiếu model vẫn chép lời với một nhãn "Người khác".
 
 ### MCP và CLI
-`vflow mcp` (stdio): `search_history`, `get_recent_dictations`, `add_dictionary_term`, `list_dictionary`, `list_meetings`, `get_meeting`. Hỗ trợ spec 2026-07-28 (`server/discover`) và handshake cũ từ 2024-11-05. `vflow app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read>` mở `vflow://<lệnh>`; URL chỉ khởi động hành động người dùng nhìn thấy, không nhận chữ để dán và không đổi cài đặt. `vflow transcribe --srt|--vtt`.
+`vflow mcp` (stdio): `search_history`, `get_recent_dictations`, `add_dictionary_term`, `list_dictionary`, `list_meetings`, `get_meeting`. Hỗ trợ spec 2026-07-28 (`server/discover`) và handshake cũ từ 2024-11-05. `vflow app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read|note>` mở `vflow://<lệnh>`; URL chỉ khởi động hành động người dùng nhìn thấy, không nhận chữ để dán và không đổi cài đặt. `vflow transcribe --srt|--vtt`.
+
+## Mở rộng 2026-12-27
+
+### Cài đặt thêm (`GET/PUT /v1/settings`)
+| Khoá | Kiểu | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `dictionary_fuzzy` | bool | `false` | từ điển khớp cả cụm nghe gần giống "cách nói" đã lưu (so theo âm đầu, vần, thanh), chạy trong máy |
+| `voice_edit` | bool | `true` | cho sửa câu vừa chèn bằng lời |
+| `cursor_context` | bool | `false` | cho dùng chữ quanh con trỏ; `POST /v1/import` không bao giờ bật được |
+| `agent_apps` | `[bundle id]` ≤20 | `[]` | trong các app này, câu từ 20 từ trở lên ở `auto`/`normal`/`clean`/`dev`/`tidy` chuyển sang `agent`; LLM bị tắt thì giữ chế độ cũ, không báo suy giảm |
+| `note_vault` | đường dẫn tuyệt đối\|null | `null` | vault Obsidian nhận ghi nhanh |
+| `note_folder` | đường dẫn tương đối\|null | `null` | thư mục nhật ký trong vault; null = theo cấu hình Daily notes/Periodic Notes của vault |
+| `note_heading` | chuỗi 1–80 | `Ghi nhanh` | tiêu đề cấp 2 chứa các dòng ghi nhanh |
+
+### Khớp gần âm (`dictionary_fuzzy`)
+Chạy sau khớp đúng, chỉ trên phần chưa khớp. Mục đã đổi có `type:"dictionary_fuzzy"` trong `post.applied`. Số đo và ngưỡng: `eval/reports/2026-12-27-dictionary-fuzzy.md`.
+
+### Sửa câu vừa nói (`voice_edit`)
+Khi header có `previous` và **cả câu** là một lệnh tìm được đích trong đó — `đổi|sửa|thay A thành|bằng B`, `xoá|bỏ A`, `xoá|bỏ câu vừa nói|câu cuối|từ cuối`, `viết hoa A` — phản hồi có `post.edit:{op:"replace"|"remove"|"capitalize"}` và `text` là **toàn bộ câu mới** (rỗng khi xoá hết). Client thay câu cũ bằng `text`. Không khớp ⇒ câu được chèn như lời nói thường. Lượt sửa không cộng thống kê, không lưu âm thanh, không gọi LLM.
+
+### Chữ quanh con trỏ (`cursor_context`)
+Chỉ sửa cách viết: hoa/thường chữ đầu câu, dấu cách hai đầu, và chép lại đúng cách viết của tên riêng nhiều từ hoặc định danh đã có quanh con trỏ. Không thêm từ. Không chạy ở `dev`. `post.applied` có `type:"cursor_context"`.
+
+### Ghi nhanh
+- `GET /v1/notes/vaults` ⇒ `{vaults:[{name,path,open}]}` đọc từ danh sách vault của Obsidian.
+- `POST /v1/notes {"text"}` ⇒ `{path,relative_path,line,reminder:{title,due}|null}`. Thêm dòng `- HH:MM …` dưới `## <note_heading>`; tệp chưa có thì tạo theo mẫu của vault. `due` dạng `YYYY-MM-DDTHH:MM` giờ máy, chỉ có khi câu vừa có ý nhắc vừa có hạn rõ ràng; client tạo Lời nhắc. Lỗi: 409 `note_vault_missing`, 500 `note_write_failed`.
+
+### Hiệu chỉnh theo giọng
+- `GET /v1/calibration` ⇒ `{sentences:[{id,text,kind,recorded}],bytes,models:[{id,installed}],run:{state,model,done,total,error},result}`; `state`: `idle|running|done|failed|cancelled`. `result`: `{at,clips,recommended,reason,models:[{id,wer,wer_no_tone,terms_hit,terms_expected,stt_ms_median,rtf,error}],suggestions:[{term,spoken,count,risky}]}` hoặc `null`.
+- `PUT|GET|DELETE /v1/calibration/clips/<id>` (âm thanh như `/v1/transcribe`, ≤ 20 s); `PUT` ⇒ `{ok,id,audio_ms,too_quiet}`.
+- `POST /v1/calibration/run {"models"?}` ⇒ 202 (cần ≥ 10 câu; 409 `busy`), `POST …/cancel`, `POST …/apply {"suggestions":[{term,spoken}]}` ⇒ `{added}`, `DELETE /v1/calibration` xoá bản ghi và kết quả.
+- Chấm lần lượt từng model tiếng Việt đã tải trên chữ sau hậu xử lý `clean`, nhả model không dùng trước khi nạp model kế.
 
 ## Bất biến cần test
-1. Ngoài bản ghi cuộc họp do người dùng bấm bắt đầu (`$VFLOW_HOME/meetings`, 0700/0600, chỉ xoá khi người dùng yêu cầu), âm thanh chỉ được ghi xuống đĩa khi NGƯỜI DÙNG bật `audio_history` (mặc định tắt; không tệp/lệnh import nào bật được), nằm DUY NHẤT trong `$VFLOW_HOME/audio` (thư mục 0700, tệp 0600), có ngân sách MB và hạn ngày, và KHÔNG BAO GIỜ có trong `GET /v1/export` hay `GET /v1/diagnostics`. Mọi đường khác (`/v1/teach`, `/v1/partial`, dictation khi tắt) không ghi âm thanh. Log không chứa văn bản giọng nói hay đường dẫn kho.
+1. Ngoài bản ghi cuộc họp (`$VFLOW_HOME/meetings`) và câu đọc hiệu chỉnh (`$VFLOW_HOME/calibration`) do người dùng tự bấm ghi (cả hai 0700/0600, chỉ xoá khi người dùng yêu cầu), âm thanh chỉ được ghi xuống đĩa khi NGƯỜI DÙNG bật `audio_history` (mặc định tắt; không tệp/lệnh import nào bật được), nằm DUY NHẤT trong `$VFLOW_HOME/audio` (thư mục 0700, tệp 0600), có ngân sách MB và hạn ngày, và KHÔNG BAO GIỜ có trong `GET /v1/export` hay `GET /v1/diagnostics`. Mọi đường khác (`/v1/teach`, `/v1/partial`, dictation khi tắt) không ghi âm thanh. Log không chứa văn bản giọng nói hay đường dẫn kho.
 2. Viết lại/làm gọn lỗi ⇒ `text` là văn bản đã qua từ điển và quy tắc (chưa qua LLM), `text_raw` giữ nguyên chữ STT gốc, và `rewrite.error` có giá trị.
 3. Thiếu/sai token ⇒ 401 `unauthorized`; `Host` lạ ⇒ từ chối.
 4. Model thiếu/hỏng ⇒ `model_unavailable` kèm lý do, không rơi về model khác một cách âm thầm.
@@ -294,3 +329,6 @@ Client ghi `mic.wav`/`system.wav` vào `<home>/meetings/<id>/`; chỉ engine ghi
 24. Mục lục `audio/index.json` hỏng/rỗng/sai hình dạng/thiếu mục KHÔNG BAO GIỜ làm mất WAV hợp lệ: engine dựng lại mục lục từ các tệp trên đĩa; chỉ tệp `.wav` không phân tích được header mới bị chuyển vào `audio/quarantine/` (không xoá, không tính ngân sách); chỉ `DELETE /v1/audio` (người dùng) mới xoá quarantine.
 25. `@tên` và `/lệnh` chỉ kèm 1 dấu cách phía sau khi CÒN chữ/số tiếp theo; câu kết thúc hoặc dấu câu theo sau thì KHÔNG dư khoảng trắng.
 26. Dịch luôn gửi văn bản ra ngoài, không bao giờ là đích của `auto`; `cloud_llm=false` không được tạo request LLM. Guard dịch từ chối thì không trả/chèn nguyên văn.
+27. Chữ trong `X-VFlow-Context` không bao giờ vào log, tệp, phản hồi lỗi hay yêu cầu LLM; `cursor_context=false` ⇒ `before`/`after` bị bỏ qua. `POST /v1/import` không bật được `cursor_context`.
+28. `agent_apps` rỗng (mặc định) hoặc LLM bị tắt ⇒ không lượt nào tự chuyển sang `agent`.
+29. Ghi nhanh không ghi ra ngoài vault (kể cả qua symlink) và không ghi đè thay đổi Obsidian vừa lưu.

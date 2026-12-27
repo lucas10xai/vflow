@@ -1,8 +1,9 @@
 // Từ điển cá nhân: kiểm schema, lưu bền (0600), khớp biến thể nói và thay bằng thuật ngữ.
-import { readFileSync, writeFileSync, renameSync, mkdirSync, chmodSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, chmodSync, rmSync, statSync, openSync, fstatSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { fold, tokenize, capitalize, startsUpper, startsLower } from './text.js';
+import { tokenize, capitalize, startsUpper, startsLower } from './text.js';
+import { soundOf, soundDistance, windowDistance } from './phonetic.js';
 
 export const MAX_ENTRIES = 5000;
 const MAX_SPOKEN = 20;
@@ -10,6 +11,13 @@ const MAX_LEN = 100;
 const ENTRY_KEYS = new Set(['term', 'spoken', 'kind', 'case', 'uses', 'last_used']);
 /** Khoảng cách được phép giữa các từ của một biến thể nói: chỉ khoảng trắng/gạch nối. */
 const JOINER_RE = /^[\s\-‐‑–]+$/u;
+const FUZZY_LIMIT = 0.085;
+const FUZZY_MARGIN = 0.025;
+const FUZZY_BUDGET = FUZZY_LIMIT + FUZZY_MARGIN;
+/** Gạch nối trong cụm vẫn là dấu nối từ, nhưng khớp gần không vượt xuống dòng. */
+const FUZZY_JOINER_RE = /^(?:[^\S\r\n\u2028\u2029]|[\-‐‑–])+$/u;
+/** Những từ mượn thông dụng mà kiểm tra cấu trúc âm tiết bản ngữ không chặn được. */
+const COMMON_SINGLE = new Set('app blog chat clip fan fax file font game gas golf pa pan pê pi pin pô pub web wifi'.split(' '));
 
 /**
  * @typedef {{ term: string, spoken: string[], kind: 'term'|'replace', case?: 'exact',
@@ -84,55 +92,102 @@ export function validateEntries(entries) {
  * @returns {'0600'|'not_applied_windows'}
  */
 export function writePrivateJson(path, data) {
+  return writeJson(path, data).permissions;
+}
+
+/** @param {import('node:fs').Stats} stat */
+function signature(stat) {
+  return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+}
+
+/** @param {string} path */
+function fileSignature(path) {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat ? signature(stat) : null;
+}
+
+/** @param {string} path @param {unknown} data @param {{ expected?: string|null }} [version] */
+function writeJson(path, data, version) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  const windows = process.platform === 'win32';
+  const checkVersion = version?.expected !== undefined;
   try {
-    writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
+    // Cập nhật lượt dùng nằm trên đường đọc chính tả: JSON gọn giảm thời gian ghi từ điển lớn.
+    writeFileSync(tmp, JSON.stringify(data, null, checkVersion ? undefined : 2) + '\n', { mode: 0o600 });
+    if (!windows) chmodSync(tmp, 0o600);
+    const saved = version ? signature(statSync(tmp)) : null;
+    // Không ghi đè bản đã đổi trong khi dựng JSON. Mục uses có thể cập nhật ở lần sau.
+    if (checkVersion && version.expected !== fileSignature(path)) {
+      throw Object.assign(new Error('tệp từ điển vừa thay đổi'), { code: 'dictionary_changed' });
+    }
     renameSync(tmp, path);
+    return { permissions: windows ? 'not_applied_windows' : '0600', saved };
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
   }
-  if (process.platform === 'win32') return 'not_applied_windows';
-  chmodSync(path, 0o600);
-  return '0600';
 }
 
 /**
- * @param {{ path: string, seedPath: string, now: () => Date, log: (e: object) => void }} opts
+ * @param {{ path: string, seedPath: string, now: () => Date, log: (e: object) => void, fuzzy?: () => boolean }} opts
  */
-export function createDictionary({ path, seedPath, now, log }) {
+export function createDictionary({ path, seedPath, now, log, fuzzy }) {
   if (typeof path !== 'string' || path === '') throw new TypeError('cần dictionaryPath');
 
   /** @type {Entry[]} */
   let entries;
-  let fromSeed = false;
-  try {
-    entries = validateEntries(JSON.parse(readFileSync(path, 'utf8')).entries);
-  } catch (err) {
-    if (/** @type {any} */ (err).code !== 'ENOENT') {
-      // Không nhắc nội dung tệp trong lỗi; chỉ nói tệp hỏng.
-      const reason = err instanceof DictionaryError ? err.message : 'JSON không hợp lệ';
-      throw new DictionaryError(`tệp từ điển hỏng (${reason})`);
-    }
-    entries = validateEntries(JSON.parse(readFileSync(seedPath, 'utf8')).entries);
-    fromSeed = true;
+  let patterns;
+  let fuzzyPatterns;
+  /** @type {string|null|undefined} */
+  let version;
+
+  /** @param {Entry[]} next @param {string|null} nextVersion */
+  function use(next, nextVersion) {
+    entries = next;
+    patterns = compile(next);
+    fuzzyPatterns = fuzzy?.() ? compileFuzzy(next) : undefined;
+    version = nextVersion;
   }
 
-  /** @type {Map<string, {tokens: string[], index: number}[]>} */
-  let patterns = compile(entries);
+  function refresh() {
+    if (version === fileSignature(path)) return;
+    let fd;
+    try {
+      fd = openSync(path, 'r');
+    } catch (err) {
+      if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+      use(validateEntries(JSON.parse(readFileSync(seedPath, 'utf8')).entries), null);
+      return;
+    }
+    try {
+      // Lấy chữ ký của đúng inode được đọc, kể cả khi đường dẫn vừa bị rename.
+      const opened = signature(fstatSync(fd));
+      use(validateEntries(JSON.parse(readFileSync(fd, 'utf8')).entries), opened);
+    } catch {
+      throw new DictionaryError('tệp từ điển hỏng (JSON hoặc mục từ không hợp lệ)');
+    } finally {
+      closeSync(fd);
+    }
+  }
+  refresh();
 
-  function save() {
-    return writePrivateJson(path, { entries });
+  /** @param {string} text */
+  function match(text) {
+    refresh();
+    const near = fuzzy?.() ? (fuzzyPatterns ??= compileFuzzy(entries)) : undefined;
+    return matchAndReplace(text, patterns, entries, near);
   }
 
   return {
     /** Từ điển đang dùng hạt giống (chưa có tệp riêng). */
     get fromSeed() {
-      return fromSeed;
+      refresh();
+      return version === null;
     },
 
     list() {
+      refresh();
       return { entries: entries.map((e) => ({ ...e, spoken: [...e.spoken] })) };
     },
 
@@ -142,17 +197,9 @@ export function createDictionary({ path, seedPath, now, log }) {
      */
     replaceAll(next) {
       const valid = validateEntries(next);
-      const prev = entries;
-      entries = valid;
-      try {
-        const permissions = save();
-        patterns = compile(entries);
-        fromSeed = false;
-        return { count: entries.length, permissions };
-      } catch (err) {
-        entries = prev;
-        throw err;
-      }
+      const { permissions, saved } = writeJson(path, { entries: valid }, {});
+      use(valid, saved);
+      return { count: entries.length, permissions };
     },
 
     /**
@@ -161,12 +208,22 @@ export function createDictionary({ path, seedPath, now, log }) {
      * @returns {{ text: string, applied: Applied[] }}
      */
     apply(text) {
-      const { text: out, applied } = matchAndReplace(text, patterns, entries);
+      const { text: out, applied } = match(text);
       if (applied.length > 0) {
-        for (const a of applied) a.entry.uses += 1, (a.entry.last_used = now().toISOString());
         try {
-          save();
-          fromSeed = false;
+          const matchedEntries = entries;
+          const at = now().toISOString();
+          refresh();
+          const current = entries === matchedEntries ? null : new Map(entries.map((e) => [e.term, e]));
+          let changed = false;
+          for (const a of applied) {
+            const entry = current ? current.get(a.entry.term) : a.entry;
+            if (!entry) continue;
+            entry.uses++;
+            entry.last_used = at;
+            changed = true;
+          }
+          if (changed) version = writeJson(path, { entries }, { expected: version }).saved;
         } catch (err) {
           // Văn bản vẫn dùng được; chỉ thống kê dùng không lưu được. Log mã lỗi, không log nội dung.
           log({ event: 'dictionary_save_failed', code: /** @type {any} */ (err).code ?? 'unknown' });
@@ -181,57 +238,180 @@ export function createDictionary({ path, seedPath, now, log }) {
      * @param {string} text NFC
      */
     applyPreview(text) {
-      const { text: out, applied } = matchAndReplace(text, patterns, entries);
+      const { text: out, applied } = match(text);
       return { text: out, applied: applied.map(({ entry, ...a }) => a) };
     },
 
     /** Các thuật ngữ cần giữ nguyên hoa/thường (không viết hoa đầu câu). */
     exactTerms() {
+      refresh();
       return entries.filter((e) => e.case === 'exact').map((e) => e.term);
     },
   };
 }
 
-/**
- * Lập chỉ mục: từ đầu (đã gấp) -> các mẫu, mẫu dài trước, cùng độ dài giữ thứ tự mục.
+/** @typedef {{ next?: Map<string, ExactNode>, index?: number }} ExactNode */
+
+/** Cây tiền tố giữ mục xuất hiện đầu tiên ở mỗi đích; khi khớp ưu tiên cụm dài nhất.
  * @param {Entry[]} entries
  */
 function compile(entries) {
-  /** @type {Map<string, {tokens: string[], index: number}[]>} */
-  const map = new Map();
+  /** @type {ExactNode} */
+  const root = {};
   entries.forEach((e, index) => {
     for (const s of e.spoken) {
-      const tokens = tokenize(s.normalize('NFC')).map((t) => t.folded);
-      if (tokens.length === 0) continue;
-      const list = map.get(tokens[0]) ?? [];
-      list.push({ tokens, index });
-      map.set(tokens[0], list);
+      let node = root;
+      for (const { folded } of tokenize(s)) {
+        const next = node.next ??= new Map();
+        let child = next.get(folded);
+        if (!child) next.set(folded, child = {});
+        node = child;
+      }
+      node.index ??= index;
     }
   });
-  for (const list of map.values()) list.sort((a, b) => b.tokens.length - a.tokens.length);
-  return map;
+  return root;
 }
 
-/**
- * @param {import('./text.js').Token[]} toks
- * @param {number} i
- * @param {string} text
- * Thay các biến thể nói khớp bằng thuật ngữ; THUẦN (không tăng uses/last_used, không ghi tệp) —
- * caller (apply/applyPreview) tự quyết định có áp hiệu ứng phụ không.
- * @param {string} text NFC @param {Map<string, {tokens: string[], index: number}[]>} patterns @param {Entry[]} entries
+/** @typedef {ReturnType<typeof soundOf>} Sound */
+/** @typedef {{ index: number, sounds: Sound[], ambiguous: boolean }} FuzzyPattern */
+/** @typedef {Map<Sound, Map<number, Map<Sound, FuzzyPattern[]>>>} FuzzyBucket */
+/** @typedef {{ index: number, length: number }} Hit */
+/** @typedef {import('./text.js').Token} Token */
+
+function cacheSounds() {
+  /** @type {Map<string, Sound>} */
+  const words = new Map();
+  /** @param {Token} token */
+  return ({ lower }) => {
+    let sound = words.get(lower);
+    if (!sound) words.set(lower, sound = soundOf(lower.normalize('NFC')));
+    return sound;
+  };
+}
+
+/** @param {Entry[]} entries */
+function compileFuzzy(entries) {
+  const sound = cacheSounds();
+  const forms = new Map();
+  const counts = new Map();
+  entries.forEach((entry, index) => {
+    for (const phrase of entry.spoken) {
+      const toks = tokenize(phrase);
+      // Cụm có dấu câu vẫn giữ nguyên luật khớp đúng cũ, không dùng cho khớp gần.
+      if (toks.some((token, i) => i && !FUZZY_JOINER_RE.test(phrase.slice(toks[i - 1].end, token.start)))) continue;
+      const sounds = toks.map(sound);
+      if (sounds.length === 1 && !uncommon(sounds[0])) continue;
+      const form = sounds.map((sound) => `${sound.plain}${sound.tone}`).join(' ');
+      const seen = forms.get(form);
+      if (seen) {
+        if (seen.index !== index) seen.ambiguous = true;
+        continue;
+      }
+      forms.set(form, { index, sounds, ambiguous: false });
+      for (const { key } of sounds) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  });
+
+  /** @type {Map<string, FuzzyBucket>} */
+  const buckets = new Map();
+  let maxLength = 0;
+  for (const pattern of forms.values()) {
+    // Chọn âm neo ít gặp nhất. Khoá nhóm cả âm đầu, vần và âm cuối để bỏ sớm phần lớn mẫu.
+    const anchor = pattern.sounds.reduce((best, s) => counts.get(s.key) < counts.get(best.key) ? s : best);
+    // Cụm có cùng hai âm biên và cùng độ dài chỉ tính điểm hai biên một lần.
+    const byFirst = bucketFor(buckets, anchor.key);
+    const byLength = bucketFor(byFirst, pattern.sounds[0]);
+    const byLast = bucketFor(byLength, pattern.sounds.length);
+    const last = pattern.sounds.at(-1);
+    const bin = byLast.get(last);
+    if (bin) bin.push(pattern);
+    else byLast.set(last, [pattern]);
+    maxLength = Math.max(maxLength, pattern.sounds.length);
+  }
+  return { buckets, maxLength };
+}
+
+/** @template K, V @param {Map<K, Map<any, V>>} map @param {K} key */
+function bucketFor(map, key) {
+  let bucket = map.get(key);
+  if (!bucket) map.set(key, bucket = new Map());
+  return bucket;
+}
+
+/** @param {ReturnType<typeof soundOf>} sound */
+function uncommon(sound) {
+  return !sound.native && /^[a-zăâêôơưđ]+$/u.test(sound.plain) && !COMMON_SINGLE.has(sound.plain);
+}
+
+/** @param {Token[]} toks @param {number} i @param {number} end @param {string} text
+ * @param {ReturnType<typeof soundOf>[]} sounds @param {ReturnType<typeof compileFuzzy>} near
+ * @returns {Hit|null}
  */
-function matchAndReplace(text, patterns, entries) {
+function fuzzyAt(toks, i, end, text, sounds, near) {
+  let size = 1;
+  while (size <= near.maxLength && i + size < end &&
+    FUZZY_JOINER_RE.test(text.slice(toks[i + size - 1].end, toks[i + size].start))) size++;
+  let best;
+  let other = Infinity;
+  const seen = new Set();
+  const allowed = [];
+  for (let length = 1; length <= size; length++) {
+    if (length === 1 && !uncommon(sounds[i])) continue;
+    if (boundaryOk(text, toks[i].start, toks[i + length - 1].end)) allowed.push(length);
+  }
+  for (let pos = 0; pos < size; pos++) {
+    const key = sounds[i + pos].key;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const bucket = near.buckets.get(key);
+    if (!bucket) continue;
+    for (const [first, byLength] of bucket) {
+      const firstScore = soundDistance(sounds[i], first);
+      if (firstScore > (size + 1) * FUZZY_BUDGET) continue;
+      for (const length of allowed) {
+        if (length <= pos) continue;
+        for (let n = Math.max(1, length - 1); n <= length + 1; n++) {
+          if (n !== length && Math.min(length, n) < 2) continue;
+          const budget = Math.max(length, n) * FUZZY_BUDGET;
+          if (firstScore > budget) continue;
+          const byLast = byLength.get(n);
+          if (!byLast) continue;
+          for (const [last, candidates] of byLast) {
+            const lastScore = length === 1 ? 0 : soundDistance(sounds[i + length - 1], last);
+            if (firstScore + lastScore > budget) continue;
+            for (const pattern of candidates) {
+              const score = windowDistance(pattern.sounds, sounds, i, length, FUZZY_BUDGET, firstScore, lastScore);
+              if (score > FUZZY_BUDGET) continue;
+              if (best && (score > best.score || score === best.score && length <= best.length)) {
+                if (pattern.index !== best.index || pattern.ambiguous) other = Math.min(other, score);
+                continue;
+              }
+              if (best && best.index !== pattern.index) other = Math.min(other, best.score);
+              if (pattern.ambiguous) other = Math.min(other, score);
+              best = { index: pattern.index, length, score };
+              if (score <= FUZZY_MARGIN && other <= FUZZY_MARGIN) return null;
+            }
+          }
+        }
+      }
+    }
+  }
+  return best && best.score <= FUZZY_LIMIT && other - best.score > FUZZY_MARGIN ? best : null;
+}
+
+/** Khớp đúng toàn câu trước; khớp gần chỉ được dùng khoảng trống giữa các kết quả đúng.
+ * @param {string} text NFC @param {ReturnType<typeof compile>} patterns @param {Entry[]} entries
+ * @param {ReturnType<typeof compileFuzzy>} [near]
+ */
+function matchAndReplace(text, patterns, entries, near) {
   const toks = tokenize(text);
   /** @type {(Applied & { entry: Entry })[]} */
   const applied = [];
   let out = '';
   let cursor = 0;
-  for (let i = 0; i < toks.length; ) {
-    const hit = matchAt(toks, i, text, patterns);
-    if (!hit) {
-      i++;
-      continue;
-    }
+  /** @param {number} i @param {Hit} hit @param {string} type */
+  function replace(i, hit, type) {
     const entry = entries[hit.index];
     const start = toks[i].start;
     const end = toks[i + hit.length - 1].end;
@@ -240,29 +420,52 @@ function matchAndReplace(text, patterns, entries) {
     if (entry.case !== 'exact' && startsUpper(from) && startsLower(to)) to = capitalize(to);
     out += text.slice(cursor, start) + to;
     cursor = end;
-    applied.push({ type: 'dictionary', from, to, entry });
-    i += hit.length;
+    applied.push({ type, from, to, entry });
   }
+
+  let pending = 0;
+  let sounds;
+  /** @param {number} end */
+  function fill(end) {
+    if (!near?.maxLength || pending >= end) return;
+    sounds ??= toks.map(cacheSounds());
+    for (let i = pending; i < end; ) {
+      const hit = fuzzyAt(toks, i, end, text, sounds, near);
+      if (hit) replace(i, hit, 'dictionary_fuzzy');
+      i += hit?.length ?? 1;
+    }
+  }
+  for (let i = 0; i < toks.length; ) {
+    const hit = matchAt(toks, i, text, patterns);
+    if (!hit) {
+      i++;
+      continue;
+    }
+    fill(i);
+    replace(i, hit, 'dictionary');
+    i += hit.length;
+    pending = i;
+  }
+  fill(toks.length);
   out += text.slice(cursor);
   return { text: out, applied };
 }
 
 /**
- * @param {Map<string, {tokens: string[], index: number}[]>} patterns
+ * @param {Token[]} toks @param {number} i @param {string} text @param {ExactNode} patterns
  */
 function matchAt(toks, i, text, patterns) {
-  const candidates = patterns.get(toks[i].folded);
-  if (!candidates) return null;
-  outer: for (const c of candidates) {
-    if (i + c.tokens.length > toks.length) continue;
-    for (let k = 1; k < c.tokens.length; k++) {
-      if (toks[i + k].folded !== c.tokens[k]) continue outer;
-      if (!JOINER_RE.test(text.slice(toks[i + k - 1].end, toks[i + k].start))) continue outer;
+  let node = patterns.next?.get(toks[i].folded);
+  let best = null;
+  for (let j = i; node; j++) {
+    if (node.index !== undefined && boundaryOk(text, toks[i].start, toks[j].end)) {
+      best = { index: node.index, length: j - i + 1 };
     }
-    if (!boundaryOk(text, toks[i].start, toks[i + c.tokens.length - 1].end)) continue;
-    return { index: c.index, length: c.tokens.length };
+    if (j + 1 === toks.length) break;
+    node = node.next?.get(toks[j + 1].folded);
+    if (!node || !JOINER_RE.test(text.slice(toks[j].end, toks[j + 1].start))) break;
   }
-  return null;
+  return best;
 }
 
 /** Gạch nối ở biên ngoài cụm khớp: coi như dính vào định danh ghép, giống "kubernetes-cli". */

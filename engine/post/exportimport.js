@@ -120,9 +120,9 @@ export function validateImportPackage(pkg) {
         ignoredSettingsKeys.push(secret);
       }
     }
-    // Chỉ người dùng mới được bật ghi âm lịch sử hoặc thực thi hook qua PUT /v1/settings.
-    // Tắt cả hai qua gói nhập vẫn được chấp nhận.
-    for (const key of ['audio_history', 'hook_enabled']) {
+    // Chỉ người dùng mới được bật ghi âm lịch sử, thực thi hook hoặc đọc chữ quanh con trỏ qua PUT /v1/settings.
+    // Tắt qua gói nhập vẫn được chấp nhận.
+    for (const key of ['audio_history', 'hook_enabled', 'cursor_context']) {
       if (settings[key] === true) {
         delete settings[key];
         ignoredSettingsKeys.push(key);

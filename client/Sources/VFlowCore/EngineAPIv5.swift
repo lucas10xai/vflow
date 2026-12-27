@@ -127,7 +127,7 @@ public extension EngineAPI {
         decodeRoute(status: status, data: data)
     }
 
-    private static func routeRequest(port: Int, token: String, path: [String], method: String = "GET",
+    internal static func routeRequest(port: Int, token: String, path: [String], method: String = "GET",
                                      query: [(String, String?)] = [], body: [String: Any]? = nil,
                                      timeout: TimeInterval = 10) -> URLRequest {
         var url = baseURL(port: port).appending(component: "v1")
@@ -147,7 +147,7 @@ public extension EngineAPI {
         return request
     }
 
-    private static func decodeRoute<T: Decodable>(status: Int, data: Data) -> Result<T, ClientError> {
+    internal static func decodeRoute<T: Decodable>(status: Int, data: Data) -> Result<T, ClientError> {
         guard status == 200 else { return .failure(errorFrom(status: status, data: data)) }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

@@ -143,6 +143,16 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
       return whileActive(id, () => ensureLoaded(id, opts));
     },
 
+    /** Nhả model ngay, không chờ hết thời gian rảnh. Đang có lượt chạy thì để nguyên. @param {string} id */
+    release(id) {
+      const state = activity.get(id);
+      if (state && state.active > 0) return;
+      if (state?.timer) clock.clearTimeout(state.timer);
+      activity.delete(id);
+      providers.get(id)?.unload?.();
+      providers.delete(id);
+    },
+
     // Gọi khi cài đặt đổi; không đặt lại mốc rảnh nếu chỉ chỉnh ngưỡng.
     refreshIdleTimers() {
       for (const [id, state] of activity) scheduleIdle(id, state);
@@ -173,8 +183,8 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
       });
     },
 
-    /** Trạng thái từng model; `loaded:false` luôn kèm `reason`. */
-    async status() {
+    /** Trạng thái từng model; `loaded:false` luôn kèm `reason`. `localOnly` bỏ qua lượt dò model từ xa. */
+    async status({ localOnly = false } = {}) {
       const out = [];
       for (const spec of LOCAL_MODELS) {
         const capabilities = { languages: spec.languages ?? ['vi'], auto_detect: spec.autoDetect === true };
@@ -194,7 +204,7 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
           out.push({ id: spec.id, kind: 'local', loaded: false, reason, ...capabilities });
         }
       }
-      for (const spec of REMOTE_MODELS) {
+      for (const spec of localOnly ? [] : REMOTE_MODELS) {
         if (!env.VFLOW_REMOTE_TOKEN && !providerFactory) {
           out.push({ id: spec.id, kind: 'remote', loaded: false, reason: 'missing_token' });
           continue;

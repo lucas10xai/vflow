@@ -71,7 +71,8 @@ public struct AppRuleMode: RawRepresentable, CaseIterable, Hashable, Sendable {
     public static let dev = Self(builtin: "dev")
     public static let tidy = Self(builtin: "tidy")
     public static let email = Self(builtin: "email")
-    public static let allCases: [Self] = [.normal, .clean, .dev, .tidy, .email]
+    public static let agent = Self(builtin: "agent")
+    public static let allCases: [Self] = [.normal, .clean, .dev, .tidy, .email, .agent]
 
     public init?(rawValue: String) {
         guard Self.allCases.contains(where: { $0.rawValue == rawValue })
@@ -229,6 +230,19 @@ public struct AppSettings: Equatable, Sendable {
     public var fileTagRoots: [String]
     public var hookEnabled: Bool
     public var modelIdleMinutes: Int
+    /// Khớp từ điển cả khi model nghe lệch vài âm.
+    public var dictionaryFuzzy: Bool
+    /// Hiểu "đổi A thành B", "bỏ câu cuối" ngay sau khi chèn.
+    public var voiceEdit: Bool
+    /// Đọc chữ quanh con trỏ (chỉ trong máy) để viết đúng tên riêng và nối câu.
+    public var cursorContext: Bool
+    /// Ứng dụng luôn dùng chế độ Giao việc cho agent với câu dài.
+    public var agentApps: [String]
+    /// Vault Obsidian nhận ghi nhanh; `nil` = chưa chọn.
+    public var noteVault: String?
+    /// Thư mục nhật ký trong vault; `nil` = theo cấu hình Daily notes của Obsidian.
+    public var noteFolder: String?
+    public var noteHeading: String
 
     public init(cloudLlm: Bool, llmModel: String?, llmTimeoutMs: Int, actionsEnabled: Bool, silenceStopSeconds: Int = 0,
                 statsEnabled: Bool = true, appRules: [AppRule] = [], voicePunctuation: Bool = true, tone: Tone = .neutral,
@@ -237,7 +251,16 @@ public struct AppSettings: Equatable, Sendable {
                 sttLanguage: SpeechLanguage = .vietnamese, translateTarget: String = "en", translateFormality: Tone = .neutral,
                 numberFormat: Bool = true, llmProvider: LlmProvider = .remote, localLlmModel: String? = nil,
                 customModes: [CustomMode] = [], siteRules: [String: String] = [:], voiceCommands: [VoiceCommand] = [],
-                fileTags: Bool = true, fileTagRoots: [String] = [], hookEnabled: Bool = false, modelIdleMinutes: Int = 15) {
+                fileTags: Bool = true, fileTagRoots: [String] = [], hookEnabled: Bool = false, modelIdleMinutes: Int = 15,
+                dictionaryFuzzy: Bool = false, voiceEdit: Bool = true, cursorContext: Bool = false, agentApps: [String] = [],
+                noteVault: String? = nil, noteFolder: String? = nil, noteHeading: String = "Ghi nhanh") {
+        self.dictionaryFuzzy = dictionaryFuzzy
+        self.voiceEdit = voiceEdit
+        self.cursorContext = cursorContext
+        self.agentApps = agentApps
+        self.noteVault = noteVault
+        self.noteFolder = noteFolder
+        self.noteHeading = noteHeading
         self.cloudLlm = cloudLlm
         self.llmModel = llmModel
         self.llmTimeoutMs = llmTimeoutMs
@@ -301,6 +324,13 @@ public struct SettingsPatch: Sendable {
     public var fileTagRoots: [String]?
     public var hookEnabled: Bool?
     public var modelIdleMinutes: Int?
+    public var dictionaryFuzzy: Bool?
+    public var voiceEdit: Bool?
+    public var cursorContext: Bool?
+    public var agentApps: [String]?
+    public var noteVault: String??
+    public var noteFolder: String??
+    public var noteHeading: String?
 
     public init(cloudLlm: Bool? = nil, llmModel: String?? = nil, llmTimeoutMs: Int? = nil, actionsEnabled: Bool? = nil,
                 silenceStopSeconds: Int? = nil, statsEnabled: Bool? = nil, appRules: [AppRule]? = nil,
@@ -310,7 +340,16 @@ public struct SettingsPatch: Sendable {
                 sttLanguage: SpeechLanguage? = nil, translateTarget: String? = nil, translateFormality: Tone? = nil,
                 numberFormat: Bool? = nil, llmProvider: LlmProvider? = nil, localLlmModel: String?? = nil,
                 customModes: [CustomMode]? = nil, siteRules: [String: String]? = nil, voiceCommands: [VoiceCommand]? = nil,
-                fileTags: Bool? = nil, fileTagRoots: [String]? = nil, hookEnabled: Bool? = nil, modelIdleMinutes: Int? = nil) {
+                fileTags: Bool? = nil, fileTagRoots: [String]? = nil, hookEnabled: Bool? = nil, modelIdleMinutes: Int? = nil,
+                dictionaryFuzzy: Bool? = nil, voiceEdit: Bool? = nil, cursorContext: Bool? = nil, agentApps: [String]? = nil,
+                noteVault: String?? = nil, noteFolder: String?? = nil, noteHeading: String? = nil) {
+        self.dictionaryFuzzy = dictionaryFuzzy
+        self.voiceEdit = voiceEdit
+        self.cursorContext = cursorContext
+        self.agentApps = agentApps
+        self.noteVault = noteVault
+        self.noteFolder = noteFolder
+        self.noteHeading = noteHeading
         self.cloudLlm = cloudLlm
         self.llmModel = llmModel
         self.llmTimeoutMs = llmTimeoutMs
@@ -373,6 +412,13 @@ public struct SettingsPatch: Sendable {
         if let v = fileTagRoots { obj["file_tag_roots"] = v }
         if let v = hookEnabled { obj["hook_enabled"] = v }
         if let v = modelIdleMinutes { obj["model_idle_minutes"] = v }
+        if let v = dictionaryFuzzy { obj["dictionary_fuzzy"] = v }
+        if let v = voiceEdit { obj["voice_edit"] = v }
+        if let v = cursorContext { obj["cursor_context"] = v }
+        if let v = agentApps { obj["agent_apps"] = v }
+        if let v = noteVault { obj["note_vault"] = v ?? NSNull() }
+        if let v = noteFolder { obj["note_folder"] = v ?? NSNull() }
+        if let v = noteHeading { obj["note_heading"] = v }
         return obj
     }
 }

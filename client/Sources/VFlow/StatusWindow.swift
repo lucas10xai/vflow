@@ -8,14 +8,14 @@ final class StatusWindowViewModel: ObservableObject {
     @Published var model: StatusModel
     @Published var selectedTab: MainTab {
         didSet {
-            showsModels = false // chọn lại Cài đặt khi đang ở trang model thì về trang Cài đặt
+            settingsSubpage = nil // chọn lại Cài đặt khi đang ở trang con thì về trang Cài đặt
             attachModule()
         }
     }
     /// Nhóm đang xem trong mục Cài đặt; giữ lại khi sang mục khác rồi quay về.
     @Published var settingsPane: SettingsCategory = .general
-    /// Đang xem trang chọn model của mục Cài đặt.
-    @Published var showsModels = false
+    /// Trang con đang thay chỗ nội dung mục Cài đặt.
+    @Published var settingsSubpage: SettingsSubpage?
     /// Cửa sổ chính đang mở (kể cả thu nhỏ); đóng thì `nil` để gỡ nội dung module khỏi bộ nhớ.
     @Published var openWindow: NSWindow? { didSet { attachModule() } }
     unowned let controller: AppController
@@ -109,9 +109,9 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         present()
     }
 
-    func showModels() {
+    func show(_ subpage: SettingsSubpage) {
         viewModel.selectedTab = .settings
-        viewModel.showsModels = true
+        viewModel.settingsSubpage = subpage
         present()
     }
 
@@ -291,7 +291,7 @@ struct MainWindowView: View {
         case .files: FileTranscribeView(app: controller)
         case .meetings: MeetingsView(app: controller)
         case .settings:
-            SettingsPage(model: model, controller: controller, pane: $viewModel.settingsPane, showsModels: $viewModel.showsModels)
+            SettingsPage(model: model, controller: controller, pane: $viewModel.settingsPane, subpage: $viewModel.settingsSubpage)
         }
     }
 }

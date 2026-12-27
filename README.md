@@ -17,8 +17,12 @@
 - **Command Mode:** giữ ⌥ trái rồi bấm thêm ⌃ trái để ra lệnh bằng lời ("viết lại câu này lịch sự hơn", "soạn thư cảm ơn…") — sửa đoạn đang chọn hoặc soạn mới. *Cần cấu hình máy chủ LLM của bạn (xem [Quyền riêng tư](#quyền-riêng-tư)); mặc định chưa dùng được.*
 - **Từ điển cá nhân:** dạy vflow thuật ngữ của bạn ("đi plôi" → *deploy*). Gợi ý từ mới khi bạn hay sửa cùng một chỗ.
 - **Dạy từ bằng giọng:** nói thử một từ, xem model nghe ra chữ gì, rồi thêm vào từ điển đúng cách đọc đó.
+- **Hiệu chỉnh theo giọng:** đọc vài chục câu mẫu, vflow chấm các model đã tải trên chính giọng bạn rồi đề xuất model và cách nói nên thêm vào từ điển.
+- **Sửa câu vừa nói bằng lời:** trong 30 giây sau khi chèn, nói "đổi thứ sáu thành thứ năm", "xoá câu cuối", "viết hoa…"; không cần LLM.
+- **Giao việc cho agent:** trong các app bạn chọn, câu dài được viết lại thành yêu cầu gọn, có gạch đầu dòng và ràng buộc. *Cần LLM.*
+- **Ghi nhanh (⌃⌘N):** nói một câu, vflow ghi vào nhật ký ngày trong vault Obsidian; câu có hẹn giờ thì thêm vào Lời nhắc.
 - **Snippets:** nói một cụm ngắn để chèn đoạn văn mẫu dài (địa chỉ, link lịch hẹn, chữ ký…).
-- **Chế độ theo ứng dụng:** Thường · Làm sạch (bỏ "ừm, à") · Lập trình · Gọn · Thư. Chế độ *Tự động* chọn theo ứng dụng đang dùng (Terminal/IDE ⇒ Lập trình, ứng dụng thư/nhắn tin ⇒ Làm sạch…) và **chỉ chọn chế độ chạy trong máy**.
+- **Chế độ theo ứng dụng:** Thường · Làm sạch (bỏ "ừm, à") · Lập trình · Gọn · Thư · Giao việc cho agent. Chế độ *Tự động* chọn theo ứng dụng đang dùng (Terminal/IDE ⇒ Lập trình, ứng dụng thư/nhắn tin ⇒ Làm sạch…) và **chỉ chọn chế độ chạy trong máy**.
 - **Lệnh dấu câu bằng giọng:** "xuống dòng", "dấu phẩy", "mở ngoặc"… (chỉ cụm từ hai từ trở lên, không nhầm với lời nói thường).
 - **Ký hiệu theo ngữ cảnh:** trong Terminal/IDE/Slack…, nói "gạch dưới" ⇒ `_`, "hai chấm hai gạch chéo" ⇒ `://`, "a còng" ⇒ `@`. Ngoài các ứng dụng đó, lời nói giữ nguyên.
 - **Nói "nhấn enter" ở cuối câu** để tự gửi phím Return sau khi dán.
@@ -128,12 +132,13 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 
 ## Quyền riêng tư
 
-- **Bản ghi cuộc họp là ngoại lệ có lưu ra đĩa:** chỉ khi bạn bấm bắt đầu; nằm trong `~/.vflow/meetings`, chỉ tài khoản của bạn đọc được, có nút xoá riêng âm thanh. Hãy báo cho người tham gia trước khi ghi.
+- **Bản ghi cuộc họp và câu đọc hiệu chỉnh là ngoại lệ có lưu ra đĩa:** chỉ khi bạn bấm ghi; nằm trong `~/.vflow/meetings` và `~/.vflow/calibration`, chỉ tài khoản của bạn đọc được, có nút xoá. Hãy báo cho người tham gia trước khi ghi.
 - **Âm thanh không rời máy.** Giọng nói được ghi vào bộ nhớ, chuyển thành chữ bằng model chạy trong máy, rồi bỏ. **Mặc định không ghi xuống đĩa.** *Lưu âm thanh* là tuỳ chọn do bạn bật (mặc định TẮT), lưu cục bộ trong thư mục dữ liệu `~/.vflow/audio` (quyền chỉ chủ sở hữu đọc được), có giới hạn MB và số ngày, xoá hết được bằng một nút.
 - **Engine chỉ nghe `127.0.0.1`** (không bao giờ mở ra mạng), mọi yêu cầu cần token ngẫu nhiên lưu trong `~/.vflow`. Không telemetry, không phân tích, không tài khoản. Kiểm tra bản mới mặc định tắt và không bao giờ tự thay app.
 - **Mạng chỉ dùng khi:** (1) bạn tải model (nhận dạng, tách người nói, LLM trong máy); (2) bạn **tự bật** chế độ dùng LLM từ xa — xem tiếp; (3) bạn bật hoặc bấm kiểm tra bản mới.
-- **Với LLM từ xa, chế độ Gọn, Thư, Dịch, chế độ tự tạo, tóm tắt họp và Command Mode gửi VĂN BẢN** (không phải âm thanh) tới một máy chủ **tương thích OpenAI** (`/chat/completions`) mà **bạn tự chỉ định** (mặc định trỏ về `http://127.0.0.1:20128/v1` — một router chạy trên máy bạn, nếu có) — và chỉ khi **bạn tự đặt tên model và tự đặt khoá** (tệp `~/.vflow/rewrite.key`). Chưa cấu hình thì các chế độ này không gửi gì cả: Gọn/Thư rơi về bản xử lý trong máy và báo rõ, Command Mode báo lỗi. Có công tắc **Cho phép gửi chữ** để tắt hẳn. Bạn chịu trách nhiệm về nơi văn bản của mình tới ở máy chủ đó. vflow **không** kèm khoá hay dịch vụ nào.
-- Chế độ **Tự động** mặc định **không bao giờ** gọi LLM.
+- **Với LLM từ xa, chế độ Gọn, Thư, Dịch, Giao việc cho agent, chế độ tự tạo, tóm tắt họp và Command Mode gửi VĂN BẢN** (không phải âm thanh) tới một máy chủ **tương thích OpenAI** (`/chat/completions`) mà **bạn tự chỉ định** (mặc định trỏ về `http://127.0.0.1:20128/v1` — một router chạy trên máy bạn, nếu có) — và chỉ khi **bạn tự đặt tên model và tự đặt khoá** (tệp `~/.vflow/rewrite.key`). Chưa cấu hình thì các chế độ này không gửi gì cả: Gọn/Thư rơi về bản xử lý trong máy và báo rõ, Command Mode báo lỗi. Có công tắc **Cho phép gửi chữ** để tắt hẳn. Bạn chịu trách nhiệm về nơi văn bản của mình tới ở máy chủ đó. vflow **không** kèm khoá hay dịch vụ nào.
+- Chế độ **Tự động** mặc định **không bao giờ** gọi LLM. Nếu bạn thêm một app vào *Giao việc cho agent* thì câu dài nói trong app đó được gửi qua LLM.
+- **Hiểu chữ quanh con trỏ (mặc định TẮT):** khi bật, vflow đọc một đoạn ngắn quanh con trỏ để viết hoa và viết tên riêng cho khớp. Đoạn này chỉ dùng trong máy, không lưu, không gửi LLM.
 - **Lịch sử chữ** (các câu đã đọc) lưu trong máy, bật mặc định, tắt/xoá được ở Cài đặt. **Thống kê** chỉ là bộ đếm số, không có nội dung. Log của engine chỉ chứa mã, thời lượng — không chứa văn bản giọng nói.
 - Xuất dữ liệu/chẩn đoán không bao giờ chứa token, khoá hay âm thanh.
 

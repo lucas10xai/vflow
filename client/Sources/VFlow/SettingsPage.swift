@@ -1,8 +1,10 @@
 import SwiftUI
 import VFlowCore
 
+enum SettingsSubpage { case models, calibration }
+
 /// Mục Cài đặt trong cửa sổ chính: hàng chọn 5 nhóm ở đầu trang, bên dưới là `Form` tự cuộn của nhóm đang chọn.
-/// Trang chọn model thay chỗ toàn bộ nội dung đó, có nút quay lại.
+/// Trang con (chọn model, hiệu chỉnh giọng) thay chỗ toàn bộ nội dung đó, có nút quay lại.
 struct SettingsPage: View {
     /// macOS giới hạn bề rộng thẻ của `Form` nhóm và đặt giữa; mọi thứ khác trong trang theo cùng cột đó.
     static let columnWidth: CGFloat = 704
@@ -10,13 +12,13 @@ struct SettingsPage: View {
     let model: StatusModel
     let controller: AppController
     @Binding var pane: SettingsCategory
-    @Binding var showsModels: Bool
+    @Binding var subpage: SettingsSubpage?
 
     var body: some View {
-        if showsModels {
-            ModelManagementView(viewModel: controller.modelManagement) { showsModels = false }
-        } else {
-            settings
+        switch subpage {
+        case .models: ModelManagementView(viewModel: controller.modelManagement) { subpage = nil }
+        case .calibration: CalibrationView(controller: controller) { subpage = nil }
+        case nil: settings
         }
     }
 

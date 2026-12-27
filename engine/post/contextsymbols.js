@@ -4,7 +4,7 @@
 // danh sách đó các cụm như "gạch chéo"/"a còng" PHẢI giữ nguyên là chữ thường (lời nói bình thường).
 //
 // Bundle id mã hoá cứng đã được tra chéo nhiều nguồn công khai (xem báo cáo E3); một vài công cụ
-// AI nêu trong yêu cầu (Codex dạng app macOS riêng, Orca, Windsurf sau khi đổi tên) KHÔNG có bundle
+// AI nêu trong yêu cầu (Codex dạng app macOS riêng, Windsurf sau khi đổi tên) KHÔNG có bundle
 // id nào xác nhận được chắc chắn tại thời điểm viết — bỏ qua CHỦ Ý thay vì đoán (truth-first), xem
 // contract/engine-api.md mục "Ký hiệu theo ngữ cảnh".
 import { tokenize, fold } from './text.js';
@@ -18,7 +18,7 @@ export const ALLOWED_APPS = new Set([
   'com.todesktop.230313mzl4w4u92', // Cursor (cùng id đã dùng ở config/config.js auto.apps)
   'com.apple.dt.Xcode', 'dev.zed.Zed', 'com.sublimetext.3', 'com.sublimetext.4', 'com.panic.Nova',
   // Công cụ AI (chỉ các id xác nhận được)
-  'com.anthropic.claudefordesktop', 'com.openai.chat',
+  'com.anthropic.claudefordesktop', 'com.openai.chat', 'com.stablyai.orca',
   // Chat nhóm
   'com.tinyspeck.slackmacgap', 'com.hnc.Discord', 'com.microsoft.teams2', 'com.microsoft.teams',
 ]);

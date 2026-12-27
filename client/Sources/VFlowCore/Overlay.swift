@@ -7,6 +7,8 @@ public enum OverlayState: Equatable, Sendable {
     case listeningLocked(level: Float)
     /// Đang ghi lệnh (Command Mode, ⌥+⌃).
     case listeningCommand(level: Float)
+    /// Đang ghi nhanh vào Obsidian (hands-free).
+    case listeningNote(level: Float)
     case listeningTranslate(target: String, level: Float)
     case transcribing
     case done
@@ -52,6 +54,10 @@ public enum OverlayText {
                          showsLevel: true, autoHide: nil, isError: false)
         case .listeningCommand:
             return .init(symbol: "command", text: "Đang nghe lệnh", accessibilityLabel: "vflow đang nghe lệnh",
+                         showsLevel: true, autoHide: nil, isError: false)
+        case .listeningNote:
+            return .init(symbol: "square.and.pencil", text: "Đang ghi nhanh (bấm ⌥ để xong, Esc để huỷ)",
+                         accessibilityLabel: "vflow đang ghi nhanh, bấm Option để xong, Esc để huỷ",
                          showsLevel: true, autoHide: nil, isError: false)
         case .listeningTranslate(let target, _):
             return .init(symbol: "translate", text: "Dịch → \(target)", accessibilityLabel: "vflow đang dịch sang \(target)",

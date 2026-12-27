@@ -68,7 +68,7 @@ find "$ENGINE_DEST/bin" "$ENGINE_DEST/engine" "$ENGINE_DEST/eval" -type f \
   \( -name '*.test.js' -o -name '*.test.mjs' \) -delete
 install -m 755 "$SCRIPTS_DIR/vflow-launcher.sh" "$ENGINE_DEST/bin/vflow"
 mkdir -p "$ENGINE_DEST/config"
-cp "$REPO/config/dictionary.seed.json" "$ENGINE_DEST/config/dictionary.seed.json"
+cp "$REPO/config/dictionary.seed.json" "$REPO/config/calibration.vi.json" "$ENGINE_DEST/config/"
 cp "$REPO/package.json" "$ENGINE_DEST/package.json"
 cp "$REPO/package-lock.json" "$ENGINE_DEST/package-lock.json"
 
