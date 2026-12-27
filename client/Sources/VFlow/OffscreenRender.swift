@@ -19,6 +19,21 @@ enum OffscreenRender {
     /// đường mở cửa sổ tự động (`showWindowOnLaunch`, Chào mừng tự mở lần đầu) bên trong `start()`.
     nonisolated(unsafe) static var enabled = CommandLine.arguments.contains("--render-offscreen")
 
+    /// `--render-offscreen hop:<mục>`: mục của module cuộc họp cần chụp (chỉ có ở bản dựng có module).
+    static let moduleItem: String? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--render-offscreen"), args.count > i + 1, args[i + 1].hasPrefix("hop:") else { return nil }
+        return String(args[i + 1].dropFirst(4))
+    }()
+
+    /// `--render-size <rộng>x<cao>`: kích thước cửa sổ chính khi chụp.
+    static let windowSize: NSSize? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--render-size"), args.count > i + 1 else { return nil }
+        let parts = args[i + 1].split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
+    }()
+
     /// Suy ra sáng/tối từ cờ `--appearance light|dark` (giống `NSApp.appearance`, nhưng
     /// `ImageRenderer` cần truyền tường minh — xem `capture`).
     static let colorScheme: ColorScheme? = {

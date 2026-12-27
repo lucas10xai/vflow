@@ -6,30 +6,14 @@ import Testing
 
     // MARK: ContrastText
 
-    @Test func blackOnWhiteWinsContrast() {
-        #expect(ContrastText.textColor(onBackgroundHex: "FFFFFF") == .black)
-    }
-
-    @Test func whiteOnBlackWinsContrast() {
-        #expect(ContrastText.textColor(onBackgroundHex: "000000") == .white)
-    }
-
-    @Test func brandAccentPickedTextMeetsAA() {
-        guard let choice = ContrastText.textColor(onBackgroundHex: BrandColor.accentHex) else {
-            Issue.record("không đọc được hex thương hiệu"); return
-        }
-        #expect(ContrastText.meetsAA(choice: choice, onBackgroundHex: BrandColor.accentHex),
-                 "chữ \(choice) trên nền #\(BrandColor.accentHex) phải đạt AA (≥4.5:1)")
-    }
-
     @Test func invalidHexReturnsNilNotSilentDefault() {
-        #expect(ContrastText.textColor(onBackgroundHex: "not-a-color") == nil)
+        #expect(ContrastText.relativeLuminance(hex: "not-a-color") == nil)
         #expect(ContrastText.relativeLuminance(hex: "ZZZZZZ") == nil)
         #expect(ContrastText.relativeLuminance(hex: "ABC") == nil)
     }
 
     @Test func contrastRatioSymmetricAndAtLeastOne() {
-        let a = ContrastText.relativeLuminance(hex: "ED6300")!
+        let a = ContrastText.relativeLuminance(hex: "7A5F00")!
         let b = ContrastText.relativeLuminance(hex: "FFFFFF")!
         #expect(ContrastText.contrastRatio(a, b) == ContrastText.contrastRatio(b, a))
         #expect(ContrastText.contrastRatio(a, b) >= 1)

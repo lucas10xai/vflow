@@ -97,7 +97,6 @@ struct WelcomeView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(minWidth: 480, minHeight: 440)
-        .tint(Theme.accent)
     }
 
     private var header: some View {
@@ -137,7 +136,6 @@ struct WelcomeView: View {
             Button("Bắt đầu dùng vflow") { viewModel.controller.closeWelcome() }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
         }
     }
 }

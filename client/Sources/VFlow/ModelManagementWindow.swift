@@ -156,7 +156,6 @@ struct ModelManagementView: View {
         }
         .listStyle(.inset)
         .frame(width: 640, height: 560)
-        .tint(Theme.accent)
         .task { if !viewModel.loaded { await viewModel.load() } }
         .alert("Xoá model đã tải?", isPresented: Binding(
             get: { viewModel.confirmDeleteID != nil },
@@ -229,7 +228,7 @@ private struct ModelRow: View {
                 Button("Tải…") { viewModel.requestDownload(row.id) }
                     .disabled(viewModel.downloadingID != nil)
             } else {
-                Text("Không tải được: \(row.availability.statusText)").font(.footnote).foregroundStyle(Color.orange)
+                Text("Không tải được: \(row.availability.statusText)").font(.footnote).foregroundStyle(Theme.warningText)
             }
             if ModelPickerBuilder.canDelete(row) {
                 Button("Xoá…", role: .destructive) { viewModel.requestDelete(row.id) }
@@ -261,7 +260,7 @@ private struct LicenseAcceptCard: View {
                 Button("Huỷ") { viewModel.cancelDownloadRequest() }
                 Spacer()
                 Button("Đồng ý và tải") { viewModel.confirmDownload(modelID) }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }
         .padding(Theme.Spacing.lg)
@@ -330,7 +329,7 @@ private struct DownloadProgressCard: View {
             HStack {
                 Button("Đóng") { viewModel.closeDownloadPanel() }
                 Spacer()
-                Button("Thử lại") { viewModel.retryDownload() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Theme.accent)
+                Button("Thử lại") { viewModel.retryDownload() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }
     }

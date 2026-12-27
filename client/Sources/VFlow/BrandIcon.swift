@@ -3,10 +3,8 @@ import AppKit
 /// Logo vflow (`client/Resources/branding/`, sinh bằng `scripts/make-icon.sh`):
 /// - `AppIcon.icns` (từ `logo-main.png`) ⇒ biểu tượng app (Dock/Finder/Cmd-Tab/Giới thiệu), khai
 ///   trong Info.plist, không cần nạp tay.
-/// - `menubar-mark-18{,@2x,@3x}.png` (màu, từ `logo-mark.png`) ⇒ đầu cửa sổ chính, cạnh chữ trên
-///   thanh trạng thái ghi âm — nạp ở đây.
 /// - `menubar-mark-18-template{,@2x,@3x}.png` (đơn sắc đen+alpha, `make-icon-template.swift`) ⇒
-///   biểu tượng THANH MENU THẬT — nạp với `isTemplate = true` để macOS tự vẽ TRẮNG trên thanh menu
+///   biểu tượng thanh menu, đầu cửa sổ và thanh ghi âm nổi — nạp với `isTemplate = true` để macOS tự vẽ TRẮNG trên thanh menu
 ///   tối và ĐEN trên thanh menu sáng (đúng chuẩn hệ điều hành; đây là lý do chủ dự án thấy biểu
 ///   tượng "trắng" trên máy của anh — thanh menu của anh ở giao diện tối).
 ///
@@ -45,15 +43,6 @@ enum BrandIcon {
         return img
     }
 
-    /// Ảnh logo-mark MÀU (cam thương hiệu) 18pt @1x/@2x/@3x — dùng cho đầu cửa sổ chính và thanh
-    /// trạng thái nổi, nơi màu cam có ý nghĩa thương hiệu, KHÔNG dùng cho biểu tượng thanh menu
-    /// thật (xem `menuBarTemplateMark`).
-    static func menuBarMark() -> NSImage? {
-        guard let img = loadMark(baseName: "menubar-mark-18") else { return nil }
-        img.isTemplate = false
-        return img
-    }
-
     /// Ảnh logo-mark TEMPLATE (đơn sắc đen+alpha) 18pt @1x/@2x/@3x — dùng CHO BIỂU TƯỢNG THANH MENU
     /// THẬT; `isTemplate = true` để macOS tự vẽ TRẮNG trên thanh menu tối, ĐEN trên thanh menu sáng.
     static func menuBarTemplateMark() -> NSImage? {
@@ -62,10 +51,9 @@ enum BrandIcon {
         return img
     }
 
-    /// Ảnh logo-mark MÀU cỡ lớn hơn (đầu cửa sổ chính, ~28–32pt) — dùng cùng bộ tệp màu, phóng theo
-    /// kích thước yêu cầu (AppKit tự chọn representation @2x/@3x có sẵn khi vẽ ở độ phân giải Retina).
+    /// Logo đơn sắc cỡ lớn hơn cho đầu cửa sổ và thanh ghi âm nổi: ảnh template nên tự theo màu chữ.
     static func headerMark(pointSize: CGFloat = 28) -> NSImage? {
-        guard let mark = menuBarMark() else { return nil }
+        guard let mark = menuBarTemplateMark() else { return nil }
         let img = mark.copy() as! NSImage
         img.size = NSSize(width: pointSize, height: pointSize)
         return img

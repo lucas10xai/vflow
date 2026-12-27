@@ -130,7 +130,7 @@ struct OverlayView: View {
                 } else {
                     Image(systemName: p.symbol)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(p.isError ? Color.red : (p.showsLevel ? Color.orange : Color.primary))
+                        .foregroundStyle(p.isError ? Color.red : (p.showsLevel ? Theme.accentText : Color.primary))
                 }
                 Text(p.text)
                     .font(.system(size: 13, weight: .medium))
@@ -172,7 +172,7 @@ struct OverlayView: View {
 struct LevelMeter: View {
     let level: Float
     let animated: Bool
-    var tint: Color = .orange
+    var tint: Color = Theme.accent
     var barWidth: CGFloat = 3
     var spacing: CGFloat = 2
     var maxHeight: CGFloat = 16

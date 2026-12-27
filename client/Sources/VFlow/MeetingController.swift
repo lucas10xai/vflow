@@ -377,7 +377,7 @@ private struct MeetingIndicator: View {
             Label(controller.isClosing ? "Đang kết thúc ghi" : "Đang ghi cuộc họp", systemImage: "record.circle.fill")
                 .foregroundStyle(.red)
             if !controller.warnings.isEmpty {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warningText)
                     .help(controller.warnings.joined(separator: "\n"))
                     .accessibilityLabel(controller.warnings.joined(separator: ". "))
             }

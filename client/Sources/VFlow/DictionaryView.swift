@@ -104,9 +104,7 @@ struct DictionaryView: View {
     }
 
     private var header: some View {
-        HStack {
-            SectionTitle(text: "Từ điển (\(entries.count))")
-            Spacer()
+        PageHeader(title: "Từ điển", subtitle: "\(entries.count) thuật ngữ, tự sửa sau khi nhận dạng") {
             Picker("Sắp xếp", selection: $sort) {
                 ForEach(ListSort.allCases) { s in Text(s.title).tag(s) }
             }
@@ -117,8 +115,8 @@ struct DictionaryView: View {
                 .help("Làm mới").disabled(!model.engineReady)
             Button("Dạy từ bằng giọng…") { showTeachSheet = true }
                 .disabled(!model.engineReady)
-            Button { beginAdd() } label: { Image(systemName: "plus") }
-                .help("Thêm mục…").disabled(!model.engineReady)
+            Button { beginAdd() } label: { Label("Thêm", systemImage: "plus") }
+                .buttonStyle(.borderedProminent).help("Thêm mục…").disabled(!model.engineReady)
         }
     }
 
@@ -162,7 +160,7 @@ struct DictionaryView: View {
                         }
                 }
             }
-            .listStyle(.inset)
+            .listCard()
         }
     }
 
@@ -288,11 +286,11 @@ struct DictionaryRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.term).font(.system(size: 13, weight: .semibold))
                 SpokenChips(spoken: entry.spoken)
-                Text("Dùng \(entry.uses) lần" + (entry.lastUsed.map { " · lần cuối \($0)" } ?? ""))
+                Text("Dùng \(entry.uses) lần" + (entry.lastUsed.flatMap { HistoryGrouping.dayLabel(iso: $0, now: Date()) }.map { " · lần cuối \($0.lowercased())" } ?? ""))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Sửa…", action: onEdit).buttonStyle(.plain).foregroundStyle(Theme.accent)
+            Button("Sửa…", action: onEdit).buttonStyle(.plain).foregroundStyle(Theme.accentText)
             Button(action: onDelete) { Image(systemName: "trash") }
                 .buttonStyle(.plain).accessibilityLabel("Xoá \(entry.term)")
         }
@@ -332,7 +330,7 @@ private struct SuggestionsSection: View {
             }
         }
         .padding(10)
-        .background(Theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
     }
 }
 
@@ -349,7 +347,7 @@ private struct SuggestionRow: View {
                 Text("Gặp \(suggestion.count) lần").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Thêm vào từ điển", action: onAdd).buttonStyle(.bordered).tint(Theme.accent)
+            Button("Thêm vào từ điển", action: onAdd).buttonStyle(.bordered)
             Button("Bỏ qua", action: onDismiss).buttonStyle(.plain).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)

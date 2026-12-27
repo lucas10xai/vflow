@@ -21,7 +21,7 @@ final class AppController: NSObject {
     lazy var screenRecord = ScreenRecordController(app: self)
     lazy var meeting = MeetingController(app: self)
     /// Có ⇒ mọi lối vào "Cuộc họp" (thanh bên, menu, phím tắt, URL) chuyển sang module này.
-    let meetingModule = OffscreenRender.enabled ? nil : LocalModules.makeMeetingModule()
+    let meetingModule = OffscreenRender.enabled && OffscreenRender.moduleItem == nil ? nil : LocalModules.makeMeetingModule()
     lazy var readAloud = ReadAloudController(app: self)
     lazy var fileTranscriptions = FileTranscribeQueue(app: self)
     lazy var urlCommandRouter = UrlCommandRouter(app: self)
@@ -722,7 +722,7 @@ final class AppController: NSObject {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshUI() }
         }
-        meetingModule?.start()
+        meetingModule?.start(passive: OffscreenRender.enabled) { [weak self] in self?.openStatusWindow(tab: .meetings) }
         refreshUI()
         if showWindowOnLaunch { openStatusWindow() }
         if WelcomeDecision.shouldAutoShow(hasSeenWelcome: hasSeenWelcome, permissions: PermissionKind.items),
@@ -798,7 +798,6 @@ final class AppController: NSObject {
     /// VFlow.app` khi đang chạy, menu ứng dụng/menu thanh trạng thái, hoặc (nếu bật) tự mở khi
     /// khởi động. `tab`: dùng cho `--open-tab` (chụp ảnh từng tab) và "Cài đặt…" (⌘,).
     func openStatusWindow(tab: MainTab? = nil) {
-        if tab == .meetings, let meetingModule { meetingModule.show(); return }
         refreshUI()
         statusWindow.show(tab: tab)
         if !OffscreenRender.enabled { NSApp.activate() }

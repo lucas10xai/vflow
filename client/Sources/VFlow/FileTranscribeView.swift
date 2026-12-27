@@ -150,13 +150,9 @@ struct FileTranscribeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Tệp âm thanh").font(.title2.bold())
-                Spacer()
-                Button("Chọn tệp…", systemImage: "plus") { importing = true }
+            PageHeader(title: "Tệp âm thanh", subtitle: "Kéo tệp âm thanh hoặc video vào đây để chép lời. Tệp gốc không bị sửa.") {
+                Button("Chọn tệp…", systemImage: "plus") { importing = true }.buttonStyle(.borderedProminent)
             }
-            Text("Kéo tệp âm thanh hoặc video vào đây. Tệp được đọc theo từng khúc và không bị sửa đổi.")
-                .foregroundStyle(.secondary)
             if let error { Text(error).foregroundStyle(.red) }
             if queue.items.isEmpty {
                 ContentUnavailableView("Chưa có tệp", systemImage: "waveform", description: Text("Thêm tệp để bắt đầu chép lời."))
@@ -188,7 +184,6 @@ struct FileTranscribeView: View {
                 }
             }
         }
-        .padding(16)
         .background(dropTarget ? Color.accentColor.opacity(0.10) : .clear)
         .dropDestination(for: URL.self) { urls, _ in add(urls) } isTargeted: { dropTarget = $0 }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .movie, .video], allowsMultipleSelection: true) { result in

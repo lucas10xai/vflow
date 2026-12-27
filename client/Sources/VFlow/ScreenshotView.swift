@@ -16,6 +16,7 @@ struct ScreenshotView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            PageHeader(title: "Chụp màn hình", subtitle: "Chụp vùng, cửa sổ hoặc trang cuộn rồi chú thích, che, đọc chữ")
             CaptureCard(controller: controller)
             ToolsCard()
             AccessCard(screen: screenAccess, accessibility: accessibilityAccess)

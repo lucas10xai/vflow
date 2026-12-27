@@ -5,15 +5,13 @@ import Foundation
 /// không cần chạy trên máy thật. Lớp AppKit/SwiftUI (`client/Sources/VFlow/Theme.swift`) chỉ bọc
 /// lại các hằng số/hàm này thành `Color`/`View`.
 public enum BrandColor {
-    /// Màu nhấn thương hiệu vflow, dạng hex không có dấu `#` (RRGGBB).
-    public static let accentHex = "ED6300"
+    /// Chữ cảnh báo trên nền SÁNG: vàng đậm, đạt AA (vàng hệ thống gần như mất trên nền trắng).
+    public static let warningTextOnLightHex = "7A5F00"
+    public static let warningTextOnDarkHex = "FFD54A"
 }
 
-/// Kiểm tương phản WCAG 2.x (công thức luminance tương đối sRGB) — chọn chữ đen hoặc trắng để đạt
-/// AA (≥4.5:1 cho chữ thường) trên một nền màu cho trước.
+/// Đo tương phản WCAG 2.x (công thức luminance tương đối sRGB); chữ thường cần ≥4.5:1 (AA).
 public enum ContrastText: Sendable {
-    public enum Choice: Equatable, Sendable { case black, white }
-
     /// Ngưỡng AA cho chữ cỡ thường (WCAG 2.1, 1.4.3).
     public static let aaThreshold = 4.5
 
@@ -39,22 +37,6 @@ public enum ContrastText: Sendable {
     public static func contrastRatio(_ l1: Double, _ l2: Double) -> Double {
         let lighter = max(l1, l2), darker = min(l1, l2)
         return (lighter + 0.05) / (darker + 0.05)
-    }
-
-    /// Chọn chữ đen hoặc trắng để tương phản TỐT HƠN trên nền `backgroundHex`; `nil` nếu hex không
-    /// đọc được.
-    public static func textColor(onBackgroundHex backgroundHex: String) -> Choice? {
-        guard let bgLuma = relativeLuminance(hex: backgroundHex) else { return nil }
-        let contrastWithBlack = contrastRatio(bgLuma, 0)
-        let contrastWithWhite = contrastRatio(bgLuma, 1)
-        return contrastWithBlack >= contrastWithWhite ? .black : .white
-    }
-
-    /// `true` nếu chữ `choice` trên nền `backgroundHex` đạt ngưỡng AA (≥4.5:1).
-    public static func meetsAA(choice: Choice, onBackgroundHex backgroundHex: String) -> Bool {
-        guard let bgLuma = relativeLuminance(hex: backgroundHex) else { return false }
-        let textLuma = choice == .black ? 0.0 : 1.0
-        return contrastRatio(bgLuma, textLuma) >= aaThreshold
     }
 }
 
@@ -200,11 +182,4 @@ public enum TodayPill {
         guard let n = words(from: stats) else { return nil }
         return "Hôm nay: \(VFlowNumberFormat.grouped(n)) từ"
     }
-}
-
-public extension BrandColor {
-    /// Cam đậm dùng cho CHỮ cảnh báo/nhấn trên nền SÁNG (cam hệ thống #FF9500 chỉ đạt ~2,2:1 trên nền
-    /// trắng, không đạt AA). Ở giao diện tối dùng cam hệ thống (đủ sáng trên nền tối) — xem
-    /// `Theme.warningText`.
-    static let warningTextOnLightHex = "A84F00"
 }

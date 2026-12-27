@@ -34,6 +34,8 @@
 
 ### Đổi
 - **Nhẹ máy hơn hẳn lúc rảnh:** mỗi model nhận dạng chạy trong một tiến trình riêng và tắt hẳn sau thời gian rảnh, nên RAM được trả lại thật (trước đây engine vẫn giữ hàng trăm MB dù báo đã nhả). Không còn nạp model lúc mở app; model nạp khi bạn bắt đầu nói.
+- **Giao diện cửa sổ chính gọn và đồng nhất hơn:** mỗi mục có tiêu đề và dòng mô tả ở đầu trang (bỏ tên trang trên thanh công cụ), Tổng quan đưa số liệu hôm nay lên trên và xếp thẳng hàng thẻ chế độ, nhóm trong thanh bên gập lại được.
+- **Bỏ màu cam:** app dùng màu nhấn bạn chọn trong Cài đặt hệ thống của macOS, chỉ ở nút chính và mục đang chọn; phần còn lại trung tính, cảnh báo màu vàng, logo trong app đơn sắc.
 - Nâng `sherpa-onnx-node` lên 2.0.4.
 - Nhãn "gửi ra ngoài/trong máy" của từng chế độ nay theo nơi chạy LLM đang chọn.
 - Thanh ghi âm mặc định giờ là **Dynamic Island**: một viên thuốc đen lơ lửng ngay dưới notch, mọc ra từ notch khi bắt đầu ghi và thu lại khi xong (máy không có notch: ngay dưới thanh menu). Nhãn trạng thái nằm giữa viên; ánh sáng kiểu Siri tiết chế (trắng lạnh/xanh dịu) chạy dọc mép dưới, cao và sáng theo giọng nói (khi xử lý thì "thở", khi lỗi chuyển đỏ); chữ chạy trực tiếp nằm dưới nhãn. Tôn trọng Giảm chuyển động (ánh sáng đứng yên, chỉ mờ dần, không nhún). Cài đặt › Chung › Thanh ghi âm › Vị trí vẫn cho chọn lại "Dưới màn hình" / "Cạnh notch"; ai đã chọn tay từ trước thì giữ nguyên lựa chọn.
@@ -41,6 +43,8 @@
 ### Sửa
 - App không còn treo cứng (giao diện, phím tắt, đồng hồ) khi hệ thống âm thanh (coreaudiod) phản hồi chậm hoặc kẹt lúc bắt đầu ghi âm — thường gặp khi có micro iPhone (Continuity) hoặc thiết bị âm thanh vừa đổi. Việc mở micro giờ chạy trên hàng đợi nền với hạn chót 3 giây; quá hạn thì báo lỗi "micro hoặc âm thanh hệ thống không phản hồi" thay vì đứng im. Áp dụng cả cho ghi âm chính và sheet Dạy từ.
 - Engine: Whisper được nạp ngay với đúng `stt_language` thay vì nạp rỗng rồi dựng lại cả model (~1 GB) ở câu nói đầu tiên — bỏ ~1 giây trễ và đỉnh RAM gấp đôi ở câu đầu sau khi engine khởi động.
+- App đóng gọn khi hệ thống yêu cầu dừng (SIGTERM) thay vì crash.
+- Dùng model Claude làm LLM: câu ngắn không còn bị trả về rỗng và kết quả dài không còn bị cắt giữa chừng.
 - Model đã tải nhưng đang nhả không còn bị coi là "chưa có model sẵn sàng" (biểu tượng thanh menu, Tổng quan, danh sách ngôn ngữ).
 - Dịch thất bại giờ báo đúng lý do và giữ bản ghi để thử lại, thay vì báo "Không nghe thấy gì" rồi xoá mất câu nói.
 - Model streaming không còn mất chữ cuối câu (đệm im lặng ngắn hơn một khúc xử lý).

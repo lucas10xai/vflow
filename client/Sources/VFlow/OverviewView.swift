@@ -15,6 +15,7 @@ struct OverviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            PageHeader(title: "Tổng quan")
             if let warning = model.conflictWarning {
                 ConflictBanner(text: warning)
             }
@@ -26,10 +27,11 @@ struct OverviewView: View {
             }
 
             HeroCard(model: model, controller: controller)
-            ShortcutsCard()
-            ModeCard(controller: controller, engineReady: model.engineReady)
-            PermissionsCard(permissions: model.permissions)
+            // Đủ quyền là bình thường: chỉ một dòng ở thẻ trạng thái, không chiếm riêng một thẻ.
+            if !PermissionsProgress.allGranted(model.permissions) { PermissionsCard(permissions: model.permissions) }
             TodayCard(controller: controller, historyEnabled: controller.historyEnabled, onOpenStats: onOpenStats)
+            ModeCard(controller: controller, engineReady: model.engineReady)
+            ShortcutsCard()
             SystemDisclosure(model: model, controller: controller)
         }
         .onChange(of: model.lastError) { _, _ in lastErrorDismissed = false }
@@ -44,13 +46,13 @@ private struct HeroCard: View {
 
     private var status: HeroStatus { HeroStatusDecision.decide(model) }
 
-    /// Màu nhấn theo trạng thái — sẵn sàng (cam thương hiệu), thiếu quyền (cam cảnh báo), lỗi (đỏ),
+    /// Màu nhấn theo trạng thái — sẵn sàng (xanh lá), thiếu quyền (vàng cảnh báo), lỗi (đỏ),
     /// đang khởi động (trung tính) — một nguồn duy nhất cho cả biểu tượng và nền nhấn nhẹ.
     private var tint: Color {
         switch status {
-        case .ready: Theme.accent
+        case .ready: .green
         case .startingEngine: .secondary
-        case .missingPermissions: .orange
+        case .missingPermissions: Theme.warningText
         case .problem: .red
         }
     }
@@ -84,14 +86,14 @@ private struct HeroCard: View {
             if let action {
                 Button(action.title, action: action.run)
                     .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
             }
         }
         .padding(Theme.Spacing.lg)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
+        // Sẵn sàng là bình thường: thẻ trung tính, chỉ dấu tích mang màu.
+        .background(status == .ready ? Theme.surface : tint.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous)
-                .strokeBorder(tint.opacity(0.3), lineWidth: 1)
+                .strokeBorder(status == .ready ? Color(nsColor: .separatorColor).opacity(0.6) : tint.opacity(0.3), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(headline)\(subtitle.map { ". \($0)" } ?? "")")
@@ -108,7 +110,7 @@ private struct HeroCard: View {
 
     private var subtitle: String? {
         switch status {
-        case .ready: nil
+        case .ready: "Quyền macOS: \(PermissionsProgress.text(model.permissions).lowercased())"
         case .startingEngine: "vflow sẽ sẵn sàng trong giây lát."
         case .missingPermissions: "Cấp đủ quyền để ghi âm, nghe phím ⌥, và dán chữ."
         case .problem(let message): message
@@ -160,7 +162,7 @@ private struct MenuBarOcclusionCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            Image(systemName: "eye.slash").foregroundStyle(Color.orange)
+            Image(systemName: "eye.slash").foregroundStyle(Theme.warningText)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text("Biểu tượng thanh menu có thể đang bị che").font(.callout.weight(.semibold))
                 // Ảnh chụp NGOÀI MÀN HÌNH ở giao diện TỐI vẽ dòng này mờ gần như vô hình dù đã thử cả
@@ -178,7 +180,7 @@ private struct MenuBarOcclusionCard: View {
                 .accessibilityLabel("Đóng thẻ nhắc biểu tượng bị che")
         }
         .padding(Theme.Spacing.md)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
+        .background(Theme.warningText.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
     }
 }
 
@@ -206,26 +208,28 @@ struct SectionTitle: View {
 private struct ShortcutsCard: View {
     private let rows: [(keys: [String], text: String)] = [
         (["⌥"], "Giữ để nói"),
-        (["⌥", "⌥"], "Bấm đúp để khoá ghi âm (hands-free)"),
+        (["⌥", "⌥"], "Bấm đúp: ghi rảnh tay"),
         (["esc"], "Để huỷ"),
-        (["⌥", "⌃"], "Giữ để ra lệnh (Command Mode)"),
+        (["⌥", "⌃"], "Giữ để ra lệnh sửa chữ"),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             SectionTitle(text: "Phím tắt")
-            ForEach(rows, id: \.text) { row in
-                HStack(spacing: Theme.Spacing.sm) {
-                    ForEach(Array(row.keys.enumerated()), id: \.offset) { _, key in Keycap(symbol: key) }
-                    Text(row.text).font(.callout)
-                    Spacer()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Theme.Spacing.lg, alignment: .leading)],
+                      alignment: .leading, spacing: Theme.Spacing.sm) {
+                ForEach(rows, id: \.text) { row in
+                    HStack(spacing: Theme.Spacing.sm) {
+                        HStack(spacing: 4) {
+                            ForEach(Array(row.keys.enumerated()), id: \.offset) { _, key in Keycap(symbol: key) }
+                        }
+                        .frame(width: 80, alignment: .leading)
+                        Text(row.text).font(.callout).lineLimit(1).minimumScaleFactor(0.85)
+                    }
                 }
             }
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "waveform").foregroundStyle(.secondary)
-                Text("Nói \u{201C}nhấn enter\u{201D} ở cuối câu để tự động gửi phím Return.").font(.callout)
-                Spacer()
-            }
+            Label("Nói \u{201C}nhấn enter\u{201D} ở cuối câu để tự động gửi phím Return.", systemImage: "waveform")
+                .font(.callout).foregroundStyle(.secondary).padding(.top, 2)
         }
         .cardBackground()
     }
@@ -254,7 +258,7 @@ private struct ModeCard: View {
     @AppStorage("mode") private var rawMode = DictationMode.auto.rawValue
     @AppStorage("customModeId") private var customModeID: String?
 
-    private let columns = [GridItem(.flexible(), spacing: Theme.Spacing.sm), GridItem(.flexible(), spacing: Theme.Spacing.sm)]
+    private let columns = [GridItem(.adaptive(minimum: 230), spacing: Theme.Spacing.sm)]
 
     var body: some View {
         let current = settings ?? controller.cachedSettings
@@ -319,7 +323,7 @@ private struct ModeCard: View {
 }
 
 /// Thẻ chọn chế độ dạng LƯỚI 2 cột (gọn hơn danh sách dọc 6 dòng) — biểu tượng + tên + nhãn
-/// Trong máy/Gửi chữ + mô tả ngắn, viền cam rõ khi đang chọn.
+/// Trong máy/Gửi chữ + mô tả ngắn, viền màu nhấn khi đang chọn.
 private struct ModeRow: View {
     let title: String
     let subtitle: String
@@ -335,25 +339,25 @@ private struct ModeRow: View {
                 HStack(spacing: Theme.Spacing.xs) {
                     Image(systemName: symbol)
                         .font(.body)
-                        .foregroundStyle(selected ? Theme.accent : .secondary)
-                    Text(title).font(.callout.weight(.medium))
+                        .foregroundStyle(selected ? Theme.accentText : .secondary)
+                        .frame(width: 20)
+                    Text(title).font(.callout.weight(.semibold)).lineLimit(1)
                     Spacer()
                     if selected {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.callout)
                     }
                 }
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineLimit(2)
+                    .lineLimit(2, reservesSpace: true)
                 Label(privacy, systemImage: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill")
                     .font(.caption2.weight(.medium))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.quaternary, in: Capsule())
                     .foregroundStyle(.secondary)
             }
-            .padding(Theme.Spacing.sm)
+            .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Theme.accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(selected ? Theme.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(selected ? Theme.accent : Color(nsColor: .separatorColor).opacity(0.5), lineWidth: selected ? 1.5 : 1)
@@ -408,7 +412,7 @@ private struct PermissionsCard: View {
                     Label(PermissionsProgress.text(permissions), systemImage: "checkmark.seal.fill")
                         .foregroundStyle(.green).font(.callout.weight(.medium))
                 } else {
-                    Text(PermissionsProgress.text(permissions)).font(.callout).foregroundStyle(.orange)
+                    Text(PermissionsProgress.text(permissions)).font(.callout).foregroundStyle(Theme.warningText)
                 }
             }
             if !allGranted {
@@ -417,7 +421,7 @@ private struct PermissionsCard: View {
                         Label(p.kind.title, systemImage: p.kind.symbol).font(.callout)
                         Spacer()
                         Text(p.statusText).font(.callout.weight(.medium))
-                            .foregroundStyle(p.granted ? Color.green : Color.orange)
+                            .foregroundStyle(p.granted ? Color.green : Theme.warningText)
                         if !p.granted {
                             Button("Cấp quyền…") { p.kind.request(); p.kind.openSettings() }
                                 .accessibilityLabel("Cấp quyền \(p.kind.title)")
@@ -474,7 +478,7 @@ private struct TodayCard: View {
         case .disabled:
             Text("Lịch sử đang tắt.").font(.callout).foregroundStyle(.secondary)
         case .data(let sentences, let words, let speakingMs):
-            HStack(spacing: Theme.Spacing.xl) {
+            HStack(spacing: Theme.Spacing.lg) {
                 StatColumn(value: "\(sentences)", label: "câu")
                 StatColumn(value: "\(words)", label: "từ")
                 StatColumn(value: durationText(speakingMs), label: "thời gian nói")
@@ -502,9 +506,11 @@ private struct StatColumn: View {
     let label: String
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3.weight(.semibold))
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 24, weight: .bold, design: .rounded))
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.system(size: 12)).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(value) \(label)")
     }
@@ -534,7 +540,7 @@ private struct SystemDisclosure: View {
                     ForEach(model.models, id: \.id) { m in
                         HStack(spacing: Theme.Spacing.xs) {
                             Image(systemName: m.isUsable ? "checkmark.circle" : "xmark.circle")
-                                .foregroundStyle(m.isUsable ? Color.green : Color.orange)
+                                .foregroundStyle(m.isUsable ? Color.green : Theme.warningText)
                             Text(m.id).font(.callout)
                             Text("(\(m.kind))").font(.caption).foregroundStyle(.secondary)
                             Text(m.isUsable ? "Sẵn sàng" : ModelReasonText.friendly(m.reason ?? "không rõ"))

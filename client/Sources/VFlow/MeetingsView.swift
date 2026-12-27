@@ -35,9 +35,7 @@ struct MeetingsView: View {
     var body: some View {
         @Bindable var controller = controller
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Cuộc họp").font(.title2.bold())
-                Spacer()
+            PageHeader(title: "Cuộc họp", subtitle: MeetingController.recordingNotice) {
                 Button("Làm mới", systemImage: "arrow.clockwise") { controller.reload() }
                 if controller.isActive {
                     Button("Dừng ghi", systemImage: "stop.circle") { controller.stop() }
@@ -47,13 +45,12 @@ struct MeetingsView: View {
                         .buttonStyle(.borderedProminent).disabled(controller.isClosing)
                 }
             }
-            Text(MeetingController.recordingNotice).font(.callout).foregroundStyle(.secondary)
             if controller.isActive || controller.isClosing {
                 Label(controller.isClosing ? "Đang đóng tệp ghi âm…" : "Đang ghi cuộc họp", systemImage: "record.circle.fill")
                     .foregroundStyle(.red)
             }
             ForEach(controller.warnings, id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+                Label(warning, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.warningText)
             }
             if let error = controller.error { Text(error).font(.callout).foregroundStyle(.red) }
             if controller.records.isEmpty {
@@ -80,7 +77,6 @@ struct MeetingsView: View {
                 }
             }
         }
-        .padding(16)
         .onAppear { controller.reload() }
         .onDisappear { controller.stopPlayback() }
         .sheet(isPresented: $editing) {
@@ -162,7 +158,7 @@ struct MeetingsView: View {
                         }
                 }
             } else if detail.diarization == .failed {
-                Text("Không tách được người nói trong tiếng máy; lời chép vẫn xem được.").foregroundStyle(.orange)
+                Text("Không tách được người nói trong tiếng máy; lời chép vẫn xem được.").foregroundStyle(Theme.warningText)
             }
             if record.status == .recorded {
                 Button("Chép lời cuộc họp") { controller.processSelected() }.disabled(controller.busy || !record.hasAudio)

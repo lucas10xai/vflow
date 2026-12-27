@@ -74,4 +74,13 @@ import Testing
         let groups = HistoryGrouping.grouped(entries: [today, yesterday], now: now, calendar: Self.utc)
         #expect(groups.map { $0.label } == ["Hôm nay", "Hôm qua"])
     }
+
+    @Test func isoDayLabelAcceptsBothEngineFormats() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-27T03:00:00Z"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        #expect(HistoryGrouping.dayLabel(iso: "2026-12-26T18:30:00.792Z", now: now, calendar: calendar) == "Hôm nay") // 01:30 giờ Việt Nam
+        #expect(HistoryGrouping.dayLabel(iso: "2026-12-26T09:00:00Z", now: now, calendar: calendar) == "Hôm qua")
+        #expect(HistoryGrouping.dayLabel(iso: "hỏng", now: now, calendar: calendar) == nil)
+    }
 }

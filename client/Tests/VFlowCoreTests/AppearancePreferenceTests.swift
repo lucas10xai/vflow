@@ -48,10 +48,11 @@ import Testing
         }
     }
 
-    @Test func systemOrangeWouldFailOnWhite() throws {
-        // Chứng minh vì sao cần màu riêng: nếu ai đó "đơn giản hoá" về cam hệ thống thì phép đo trên là đỏ.
-        let orange = try #require(ContrastText.relativeLuminance(hex: "FF9500"))
-        let white = try #require(ContrastText.relativeLuminance(hex: "FFFFFF"))
-        #expect(ContrastText.contrastRatio(orange, white) < ContrastText.aaThreshold)
+    @Test func warningTextReadableOnDarkWindow() throws {
+        let text = try #require(ContrastText.relativeLuminance(hex: BrandColor.warningTextOnDarkHex))
+        for bg in ["1E1E1E", "323232"] {
+            let bgL = try #require(ContrastText.relativeLuminance(hex: bg))
+            #expect(ContrastText.contrastRatio(text, bgL) >= ContrastText.aaThreshold, "nền \(bg)")
+        }
     }
 }

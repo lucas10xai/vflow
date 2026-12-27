@@ -12,6 +12,15 @@ public enum HistoryGrouping {
         }
     }
 
+    /// Ngày trong mốc ISO do engine trả ("Hôm nay", "Hôm qua", "ngày 24 tháng 12, 2026"); `nil` nếu không đọc được.
+    public static func dayLabel(iso: String, now: Date, calendar: Calendar = .current,
+                                locale: Locale = Locale(identifier: "vi_VN")) -> String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
+        return label(for: calendar.startOfDay(for: date), now: now, calendar: calendar, locale: locale)
+    }
+
     /// Nhóm `entries` theo NGÀY THEO ĐỊA PHƯƠNG (`calendar`) — giữ nguyên thứ tự tương đối trong
     /// mỗi nhóm (gọi SAU KHI đã sắp xếp, vd. `HistoryStore.list()` trả mới nhất trước) và thứ tự
     /// nhóm theo lần xuất hiện ĐẦU TIÊN của mỗi ngày trong `entries` (không tự sắp lại ngày — nếu

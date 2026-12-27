@@ -6,7 +6,9 @@ import VFlowCore
 @MainActor
 final class StatusWindowViewModel: ObservableObject {
     @Published var model: StatusModel
-    @Published var selectedTab: MainTab
+    @Published var selectedTab: MainTab { didSet { attachModule() } }
+    /// Cửa sổ chính đang mở (kể cả thu nhỏ); đóng thì `nil` để gỡ nội dung module khỏi bộ nhớ.
+    @Published var openWindow: NSWindow? { didSet { attachModule() } }
     unowned let controller: AppController
     /// CHỈ cho `--snapshot` (U3) — xem `DictionaryView.init(debugOpenEditor:)`.
     @Published var debugOpenDictionaryEditor: (term: String, spokenText: String)?
@@ -18,6 +20,13 @@ final class StatusWindowViewModel: ObservableObject {
         self.controller = controller
         self.model = controller.statusModel
         self.selectedTab = selectedTab
+    }
+
+    /// Module cuộc họp cần chỗ rộng hơn các mục có sẵn.
+    var minSize: NSSize { controller.meetingModule == nil ? NSSize(width: 800, height: 560) : NSSize(width: 920, height: 600) }
+
+    private func attachModule() {
+        controller.meetingModule?.attach(to: selectedTab == .meetings ? openWindow : nil)
     }
 
     /// Lấy `GET /v1/stats` qua `AppController.fetchStats` (cùng đường với tab Thống kê). Lỗi/chưa sẵn
@@ -55,7 +64,7 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                          backing: .buffered, defer: false)
         w.title = "vflow"
-        w.minSize = NSSize(width: 800, height: 560)
+        w.minSize = viewModel.minSize
         w.contentView = hosting
         w.isReleasedWhenClosed = false
         self.window = w
@@ -88,6 +97,7 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     func show(tab: MainTab? = nil) {
         if let tab { viewModel.selectedTab = tab }
         guard !OffscreenRender.enabled else { return }
+        viewModel.openWindow = window
         window.makeKeyAndOrderFront(nil)
         startPermissionPolling()
     }
@@ -101,7 +111,13 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     /// này (xem `client/scripts/snapshot.sh`); nếu engine chưa sẵn sàng, ảnh THÀNH THẬT hiện "Đang
     /// chờ engine khởi động…" (đúng trạng thái, không phải lỗi).
     func captureOffscreen(tab: MainTab, to path: String) async {
+        if let size = OffscreenRender.windowSize { window.setContentSize(size) }
         viewModel.selectedTab = tab
+        if let item = OffscreenRender.moduleItem, let module = controller.meetingModule {
+            module.selectedItem = item
+            viewModel.openWindow = window
+            try? await Task.sleep(for: .seconds(4))
+        }
         // Lịch sử/Từ điển/Snippets tải dữ liệu qua `.onAppear`/`.task(id:)` SAU khi mục được chọn —
         // chưa kịp chạy nếu chụp NGAY (khác Tổng quan, đồng bộ). Đợi một nhịp cho kịp (đọc file cục
         // bộ/gọi engine thật qua loopback) rồi mới chụp — KHÔNG đụng `--render-wait-ms` (đợi TRƯỚC
@@ -109,15 +125,6 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         if tab == .stats || tab == .history || tab == .dictionary || tab == .snippets {
             try? await Task.sleep(for: .milliseconds(500))
         }
-        // GIỚI HẠN ĐÃ BIẾT (U3): đã đo — dù dữ liệu tải đúng (tiêu đề "Lịch sử (N)"/"Từ điển (N)"
-        // hiện đúng số), các HÀNG bên trong `List` không luôn vẽ ra khi cửa sổ chưa từng lên màn
-        // hình, kể cả đợi tới 5 GIÂY hay dựng cửa sổ THẲNG vào mục đó (không qua chuyển mục) — không
-        // phải lỗi thời gian. Đã thử cô lập nguyên nhân (List đơn giản, List+Section+selection,
-        // List trong ScrollView lồng, chuyển mục rồi mới hiện List) — mọi trường hợp ĐƠN LẺ đều
-        // chụp đúng; chỉ KHÔNG đúng khi là CHÍNH `HistoryView`/`DictionaryView`/`SnippetsView` thật
-        // trong cây cửa sổ đầy đủ (NavigationSplitView + GeometryReader + toolbar `.searchable`...).
-        // Không tìm được biến cụ thể gây khác biệt trong thời gian cho phép — nói thẳng trong báo
-        // cáo thay vì đoán, không phải lỗi hồi quy của U3 (bố cục Tổng quan/thanh bên đã đúng).
         OffscreenRender.captureRealWindow(window, colorScheme: OffscreenRender.colorScheme, to: path)
     }
 
@@ -126,6 +133,7 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     var windowNumber: Int { window.windowNumber }
 
     func windowWillClose(_ notification: Notification) {
+        viewModel.openWindow = nil
         stopPermissionPolling()
     }
 
@@ -162,7 +170,7 @@ struct MainWindowView: View {
                 sidebar
                     .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             // NGUYÊN NHÂN GỐC (U3): khi cửa sổ được đặt khung (`setFrame`/`setFrameUsingName` —
             // xem `WindowFramePersistence`) TRƯỚC KHI từng hiện lên màn hình, `NavigationSplitView`
@@ -178,12 +186,22 @@ struct MainWindowView: View {
             GeometryReader { proxy in
                 VStack(spacing: 0) {
                     CloseHintBanner()
-                    ScrollView {
+                    if viewModel.selectedTab == .meetings, let module = controller.meetingModule {
+                        if viewModel.openWindow != nil {
+                            module.makeView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else if viewModel.selectedTab.scrollsItself {
                         tabContent
-                            .padding(Theme.Spacing.xl)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding([.horizontal, .top], Theme.Spacing.xl)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
+                        ScrollView {
+                            tabContent
+                                .padding(Theme.Spacing.xl)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .defaultScrollAnchor(.top)
                     }
-                    .defaultScrollAnchor(.top)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 // Tô tường minh nền cửa sổ: nội dung đặt thẳng lên nền cửa sổ (tiêu đề, chữ chào, thẻ tô màu
@@ -193,14 +211,7 @@ struct MainWindowView: View {
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
-        .frame(minWidth: 800, minHeight: 560)
-        .tint(Theme.accent)
-        // Tiêu đề MỘT nơi duy nhất: thanh công cụ cửa sổ (không lặp tiêu đề lớn trong nội dung).
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(viewModel.selectedTab.title).font(.headline)
-            }
-        }
+        .frame(minWidth: viewModel.minSize.width, minHeight: viewModel.minSize.height)
         // (b) Nút bánh răng Cài đặt ở thanh công cụ, phía phải — cùng cửa sổ Cài đặt duy nhất với
         // nút ở chân thanh bên/menu (xem mục 5 trong yêu cầu).
         .toolbar {
@@ -230,18 +241,15 @@ struct MainWindowView: View {
 
     private var sidebar: some View {
         SidebarContent(selectedTab: viewModel.selectedTab, missingPermissionsCount: model.missingPermissions.count,
-                       onSelect: select,
+                       module: controller.meetingModule,
+                       onSelect: { viewModel.selectedTab = $0 },
                        onOpenSettings: { controller.openSettingsWindow() })
-    }
-
-    private func select(_ tab: MainTab) {
-        if tab == .meetings, let module = controller.meetingModule { module.show() } else { viewModel.selectedTab = tab }
     }
 
     /// ⌘1…⌘8 chuyển mục thanh bên (nút ẩn — `MainTab.keyboardShortcutDigit`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
-            Button("") { select(tab) }
+            Button("") { viewModel.selectedTab = tab }
                 .keyboardShortcut(KeyEquivalent(tab.keyboardShortcutDigit), modifiers: .command)
                 .buttonStyle(.plain)
                 .frame(width: 0, height: 0)
@@ -267,24 +275,27 @@ struct MainWindowView: View {
 private struct SidebarContent: View {
     let selectedTab: MainTab
     let missingPermissionsCount: Int
+    let module: (any MeetingModule)?
     let onSelect: (MainTab) -> Void
     let onOpenSettings: () -> Void
+    @AppStorage("sidebarCollapsedGroups") private var collapsedRaw = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             header
-            ForEach(MainTab.Group.allCases) { group in
-                Text(group.rawValue)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.top, Theme.Spacing.md)
-                    .padding(.bottom, 2)
-                ForEach(MainTab.allCases.filter { $0.group == group }) { tab in
-                    SidebarRow(tab: tab, selected: tab == selectedTab, badge: badge(tab)) { onSelect(tab) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(MainTab.Group.allCases) { group in
+                        section(group.rawValue, badge: MainTab.allCases.lazy.filter { $0.group == group }.compactMap(badge).first) {
+                            ForEach(MainTab.allCases.filter { $0.group == group && ($0 != .meetings || module == nil) }) { tab in
+                                SidebarRow(title: tab.title, symbol: tab.symbol, selected: tab == selectedTab, badge: badge(tab)) { onSelect(tab) }
+                            }
+                        }
+                    }
+                    if let module { moduleGroup(module) }
                 }
             }
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
             Divider().padding(.horizontal, Theme.Spacing.sm)
             // (a) Nút bánh răng Cài đặt cố định ở chân thanh bên (xem mục 5 trong yêu cầu) — cùng
             // cửa sổ Cài đặt duy nhất với nút thanh công cụ/menu, không nhân bản.
@@ -311,6 +322,53 @@ private struct SidebarContent: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Nhóm mục gập được; nhóm đang gập mà bên trong có việc chờ thì tiêu đề mang huy hiệu thay.
+    @ViewBuilder private func section(_ title: String, badge: String?, @ViewBuilder rows: () -> some View) -> some View {
+        let isCollapsed = collapsed.contains(title)
+        Button {
+            var next = collapsed
+            if !next.insert(title).inserted { next.remove(title) }
+            collapsedRaw = next.sorted().joined(separator: "\n")
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Text(title).font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(isCollapsed ? -90 : 0)).foregroundStyle(.tertiary)
+                Spacer()
+                if isCollapsed, let badge { SidebarBadge(text: badge) }
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.md)
+            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Nhóm \(title)")
+        .accessibilityValue(isCollapsed ? "đang gập" : "đang mở")
+        if !isCollapsed { rows() }
+    }
+
+    private var collapsed: Set<String> { Set(collapsedRaw.split(separator: "\n").map(String.init)) }
+
+    @ViewBuilder private func moduleGroup(_ module: any MeetingModule) -> some View {
+        let items = module.items
+        let groups = items.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
+        ForEach(groups, id: \.self) { group in
+            let rows = items.filter { $0.group == group }
+            section(group, badge: rows.lazy.compactMap(\.badge).first) {
+                if group == groups.first { RecordButton(isRecording: module.isRecording) { module.toggle() } }
+                ForEach(rows, id: \.id) { item in
+                    SidebarRow(title: item.title, symbol: item.symbol,
+                               selected: selectedTab == .meetings && item.id == module.selectedItem, badge: item.badge) {
+                        module.selectedItem = item.id
+                        onSelect(.meetings)
+                    }
+                }
+            }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: Theme.Spacing.sm) {
             if let mark = BrandIcon.headerMark(pointSize: 22) {
@@ -324,50 +382,84 @@ private struct SidebarContent: View {
         .accessibilityLabel("vflow")
     }
 
-    /// Huy hiệu nhỏ ở Tổng quan khi có việc cần chú ý (quyền thiếu) — chấm cam, không chặn điều hướng.
-    private func badge(_ tab: MainTab) -> Int {
-        guard tab == .overview else { return 0 }
-        return missingPermissionsCount
+    /// Huy hiệu nhỏ ở Tổng quan khi có việc cần chú ý (quyền thiếu) — chấm màu nhấn, không chặn điều hướng.
+    private func badge(_ tab: MainTab) -> String? {
+        tab == .overview && missingPermissionsCount > 0 ? "\(missingPermissionsCount)" : nil
+    }
+}
+
+private struct SidebarBadge: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Theme.accent, in: Capsule())
+            .foregroundStyle(Theme.textOnAccent)
+    }
+}
+
+/// Nút ghi cuộc họp, nổi hơn các mục điều hướng vì nó làm việc chứ không mở trang.
+private struct RecordButton: View {
+    let isRecording: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: isRecording ? "stop.circle.fill" : "record.circle").foregroundStyle(.red)
+                Text(isRecording ? "Đang ghi — dừng…" : "Bắt đầu họp…")
+            }
+                .font(.body.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(isRecording ? Color.red.opacity(0.14) : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.Spacing.sm)
+        .padding(.vertical, 2)
     }
 }
 
 /// Mục thanh bên tự vẽ (KHÔNG dùng `List(selection:)`): macOS luôn tô mục `List` đang chọn bằng
 /// màu nhấn HỆ THỐNG (xanh/đa sắc theo System Settings, bỏ qua `.tint`) khi `listStyle(.sidebar)` —
-/// không có API công khai để đổi màu đó, nên tự vẽ viên thuốc cam thương hiệu ở đây.
+/// không có API công khai để đổi màu đó, nên tự vẽ nền xám trung tính như Finder ở đây.
 private struct SidebarRow: View {
-    let tab: MainTab
+    let title: String
+    let symbol: String
     let selected: Bool
-    let badge: Int
+    /// Số việc, hoặc "!".
+    let badge: String?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: tab.symbol).frame(width: 18).font(.body)
-                    .foregroundStyle(selected ? Theme.accent : Color.primary)
-                Text(tab.title).font(.body)
+                Image(systemName: symbol).frame(width: 18).font(.body)
+                    .foregroundStyle(selected ? Theme.accentText : Color.primary)
+                    .accessibilityHidden(true)
+                Text(title).font(.body).lineLimit(1)
                 Spacer()
-                if badge > 0 {
-                    Text("\(badge)")
-                        .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Theme.accent, in: Capsule())
-                        .foregroundStyle(Theme.textOnAccent)
-                }
+                if let badge { SidebarBadge(text: badge) }
             }
             .padding(.horizontal, Theme.Spacing.sm)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Theme.accent.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            // Chữ mục đang chọn dùng màu chính (đủ tương phản trên nền tô cam nhạt ở cả hai giao diện);
-            // chỉ biểu tượng mang màu nhấn — cam #ED6300 làm chữ trên nền sáng chỉ đạt ~2,6:1.
+            .background(selected ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            // Chữ giữ màu chính, chỉ biểu tượng mang màu nhấn.
             .foregroundStyle(Color.primary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Theme.Spacing.sm)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityLabel(badge > 0 ? "\(tab.title), \(badge) việc cần chú ý" : tab.title)
+        .accessibilityLabel(accessibilityTitle)
+    }
+
+    private var accessibilityTitle: String {
+        guard let badge else { return title }
+        return badge == "!" ? "\(title), cần chú ý" : "\(title), \(badge) việc cần chú ý"
     }
 }
 
@@ -379,7 +471,7 @@ private struct CloseHintBanner: View {
     var body: some View {
         if !hasSeenCloseHint {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                Image(systemName: "info.circle").foregroundStyle(Theme.accent)
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
                 Text("Đóng cửa sổ không thoát vflow — mở lại ở Dock, ⌘-Tab, hoặc menu thanh trạng thái. Thoát hẳn bằng ⌘Q.")
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
@@ -389,7 +481,7 @@ private struct CloseHintBanner: View {
                     .accessibilityLabel("Đã hiểu, không hiện lại")
             }
             .padding(Theme.Spacing.sm)
-            .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, Theme.Spacing.xl)
             .padding(.top, Theme.Spacing.md)
             .accessibilityElement(children: .combine)

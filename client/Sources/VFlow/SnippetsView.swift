@@ -32,9 +32,6 @@ struct SnippetsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            Text("Nói đúng cả câu bằng trigger, hoặc \"chèn <trigger>\" trong câu, để chèn nội dung đã lưu.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
             body_
         }
         .task(id: model.engineReady) {
@@ -54,9 +51,7 @@ struct SnippetsView: View {
     }
 
     private var header: some View {
-        HStack {
-            SectionTitle(text: "Snippets (\(entries.count))")
-            Spacer()
+        PageHeader(title: "Snippets", subtitle: "\(entries.count) mẫu. Nói đúng trigger, hoặc \"chèn <trigger>\" trong câu, để chèn nội dung đã lưu.") {
             Picker("Sắp xếp", selection: $sort) {
                 ForEach(ListSort.allCases) { s in Text(s.title).tag(s) }
             }
@@ -65,8 +60,8 @@ struct SnippetsView: View {
             .frame(width: 130)
             Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
                 .help("Làm mới").disabled(!model.engineReady)
-            Button { beginAdd() } label: { Image(systemName: "plus") }
-                .help("Thêm mục…").disabled(!model.engineReady)
+            Button { beginAdd() } label: { Label("Thêm", systemImage: "plus") }
+                .buttonStyle(.borderedProminent).help("Thêm mục…").disabled(!model.engineReady)
         }
     }
 
@@ -105,7 +100,7 @@ struct SnippetsView: View {
                         }
                 }
             }
-            .listStyle(.inset)
+            .listCard()
         }
     }
 
@@ -209,11 +204,11 @@ struct SnippetRow: View {
                 Text(entry.trigger).font(.system(size: 13, weight: .semibold))
                 Text(entry.text).font(.system(size: 12)).foregroundStyle(.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text("Dùng \(entry.uses) lần" + (entry.lastUsed.map { " · lần cuối \($0)" } ?? ""))
+                Text("Dùng \(entry.uses) lần" + (entry.lastUsed.flatMap { HistoryGrouping.dayLabel(iso: $0, now: Date()) }.map { " · lần cuối \($0.lowercased())" } ?? ""))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Sửa…", action: onEdit).buttonStyle(.plain).foregroundStyle(Theme.accent)
+            Button("Sửa…", action: onEdit).buttonStyle(.plain).foregroundStyle(Theme.accentText)
             Button(action: onDelete) { Image(systemName: "trash") }
                 .buttonStyle(.plain).accessibilityLabel("Xoá \(entry.trigger)")
         }

@@ -33,14 +33,14 @@ struct TodayPillButton: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 4) {
-                Image(systemName: "waveform").foregroundStyle(Theme.accent)
+                Image(systemName: "waveform").foregroundStyle(.secondary)
                 Text(text).foregroundStyle(Color.primary)
             }
             .font(.system(size: 12, weight: .semibold))
             .monospacedDigit()
             .padding(.horizontal, 10)
             .padding(.vertical, 3)
-            .background(Theme.accent.opacity(0.16), in: Capsule())
+            .background(.quaternary, in: Capsule())
         }
         .buttonStyle(.plain)
         .help("Xem thống kê")

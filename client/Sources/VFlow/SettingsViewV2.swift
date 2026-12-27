@@ -156,7 +156,7 @@ struct VoiceSettingsTab: View {
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 Text("Đám mây đang tắt. Chọn LLM trong máy hoặc bật 9Router ở Cài đặt › Nâng cao để dùng giọng điệu.")
-                    .font(.footnote).foregroundStyle(Color.orange)
+                    .font(.footnote).foregroundStyle(Theme.warningText)
             }
         }
         Section("Hành động bằng giọng") {
@@ -697,7 +697,7 @@ struct DataSettingsTab: View {
             if let exportError { Text(exportError).font(.footnote).foregroundStyle(Color.red) }
             Button("Nhập dữ liệu…") { importDataMerge() }
             Button("Nhập và THAY THẾ toàn bộ…") { importDataReplace() }
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Theme.warningText)
             if let importError { Text(importError).font(.footnote).foregroundStyle(Color.red) }
             if let importResultText { Text(importResultText).font(.footnote).foregroundStyle(.secondary) }
         }

@@ -50,16 +50,6 @@ private let clientDir: URL = {
         }
     }
 
-    @Test(arguments: ["menubar-mark-18.png", "menubar-mark-18@2x.png", "menubar-mark-18@3x.png"])
-    func menuBarMarkExistsNonEmptyAndLoadable(name: String) {
-        let path = clientDir.appendingPathComponent("Resources/\(name)").path
-        guard let data = FileManager.default.contents(atPath: path) else {
-            Issue.record("thiếu \(path) — chạy client/scripts/make-icon.sh trước"); return
-        }
-        #expect(!data.isEmpty)
-        #expect(data.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), "\(name) không phải PNG hợp lệ")
-    }
-
     /// Biểu tượng thanh menu TEMPLATE (đơn sắc, `make-icon-template.swift`): tồn tại ở 3 kích
     /// thước, và mọi điểm ảnh có alpha>0 phải là đen tuyệt đối (R=G=B=0) — đúng yêu cầu "template"
     /// của AppKit (`NSImage.isTemplate = true` ở `BrandIcon.swift` vẽ lại thành trắng/đen theo nền

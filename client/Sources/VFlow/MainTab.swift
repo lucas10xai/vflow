@@ -66,6 +66,14 @@ enum MainTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Mục có `List`/khung chia tự cuộn: không được bọc thêm `ScrollView`, vì trong đó `List` chỉ cao 0 pt và mọi dòng biến mất.
+    var scrollsItself: Bool {
+        switch self {
+        case .history, .dictionary, .snippets, .files, .meetings: true
+        case .overview, .stats, .screenshot: false
+        }
+    }
+
     init?(flag: String) {
         switch flag {
         case "tongquan": self = .overview

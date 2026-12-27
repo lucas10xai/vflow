@@ -270,11 +270,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.prohibited)
         let c = AppController()
         controller = c
+        if let item = OffscreenRender.moduleItem, c.meetingModule?.items.contains(where: { $0.id == item }) != true {
+            FileHandle.standardError.write(Data("bản dựng này không có mục hop:\(item)\n".utf8))
+            exit(64)
+        }
         // Dựng THẲNG đúng mục cần chụp (không phải Tổng quan rồi mới chuyển) — xem
         // `AppController.start(initialTab:)` để biết lý do (List không hiện hàng sau khi chuyển mục).
         let initialTab: MainTab = (target == "tudien:them-loi") ? .dictionary
             : (target == "tongquan:dich") ? .overview
-            : (MainTab(flag: target) ?? .overview)
+            : (OffscreenRender.moduleItem != nil ? .meetings : MainTab(flag: target) ?? .overview)
         c.start(initialTab: initialTab)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + waitMs / 1000) { Task { @MainActor in
@@ -300,14 +304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 c.openStatusWindow(tab: .dictionary)
                 c.captureDictionaryAddInvalidOffscreen(to: outPath)
             } else if target == "tongquan:dich" {
-                // Chọn thẳng chế độ Dịch TRƯỚC khi chụp — để thấy lưới chế độ đổi viền cam sang
+                // Chọn thẳng chế độ Dịch TRƯỚC khi chụp — để thấy lưới chế độ đổi viền chọn sang
                 // Dịch VÀ ô chọn ngôn ngữ đích/mức trang trọng (chỉ hiện khi mode == .translate).
                 c.mode = .translate
                 c.openStatusWindow(tab: .overview)
                 await c.captureStatusWindowOffscreen(tab: .overview, to: outPath)
             } else if target == "dich-sheet" {
                 c.captureTranslationSheetOffscreen(to: outPath)
-            } else if let tab = MainTab(flag: target) {
+            } else if let tab = OffscreenRender.moduleItem == nil ? MainTab(flag: target) : .meetings {
                 c.openStatusWindow(tab: tab)
                 await c.captureStatusWindowOffscreen(tab: tab, to: outPath)
             } else {
@@ -373,7 +377,8 @@ let signalQueue = DispatchQueue(label: "org.aios.vflow.signals")
 let signalSources = [SIGTERM, SIGINT].map { sig -> DispatchSourceSignal in
     signal(sig, SIG_IGN)
     let src = DispatchSource.makeSignalSource(signal: sig, queue: signalQueue)
-    src.setEventHandler {
+    // `@Sendable`: closure viết ở tầng trên cùng mặc định thuộc main actor, mà hàng đợi này thì không ⇒ Swift dừng app.
+    src.setEventHandler { @Sendable in
         RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         CFRunLoopWakeUp(CFRunLoopGetMain())
     }

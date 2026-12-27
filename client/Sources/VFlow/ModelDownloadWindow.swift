@@ -35,7 +35,6 @@ struct ModelDownloadView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(width: 540)
-        .tint(Theme.accent)
     }
 
     private var header: some View {
@@ -124,18 +123,18 @@ struct ModelDownloadView: View {
                 Button("Để sau") { viewModel.onClose() }
                 Spacer()
                 Button("Đồng ý và tải (≈ 26 MB)") { viewModel.onAccept() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             case .downloading, .verifying:
                 Spacer()
                 Button("Huỷ tải") { viewModel.onCancel() }.disabled({ if case .verifying = viewModel.state { return true } else { return false } }())
             case .done:
                 Spacer()
-                Button("Xong") { viewModel.onClose() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Theme.accent)
+                Button("Xong") { viewModel.onClose() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             case .cancelled, .failed:
                 Button("Đóng") { viewModel.onClose() }
                 Spacer()
                 Button("Thử lại") { viewModel.onAccept() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }
     }

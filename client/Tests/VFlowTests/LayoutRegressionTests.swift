@@ -22,18 +22,22 @@ enum LayoutRegressionHarness {
     struct Measurement {
         var windowFrame: NSRect
         var contentViewBounds: NSRect
-        /// `NSScrollView` của vùng chi tiết (trong `detail:` của `NavigationSplitView`) — view DUY
-        /// NHẤT khớp trong cây vì Tổng quan không có `List`/`ScrollView` nào khác.
+        /// `NSScrollView` của vùng chi tiết (trong `detail:` của `NavigationSplitView`): khung cuộn RỘNG NHẤT,
+        /// vì thanh bên cũng có một khung cuộn hẹp.
         var detailScrollView: NSRect?
+        /// Khung cuộn của `List` (bảng AppKit), nếu mục có danh sách.
+        var list: NSRect?
     }
 
     /// Dựng `StatusWindowController` THẬT (không qua `AppController.start()` — tránh spawn engine
     /// con/`configError`) với `StatusModel` "sẵn sàng" sạch, ở tab Tổng quan, tại `frame` cho trước
     /// (mô phỏng đúng trình tự `WindowFramePersistence` dùng: `setFrame` TRƯỚC khi cửa sổ từng hiện),
     /// đo NGOÀI MÀN HÌNH, rồi dọn dẹp. `VFLOW_HOME` cô lập mỗi lần gọi — không đụng `~/.vflow` thật.
-    static func measure(frame: NSRect, colorScheme: ColorScheme = .light) async throws -> Measurement {
+    static func measure(frame: NSRect, colorScheme: ColorScheme = .light, tab: MainTab = .overview,
+                        history: String? = nil) async throws -> Measurement {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("vflow-layout-test-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+        if let history { try history.write(toFile: tmp + "/history.jsonl", atomically: true, encoding: .utf8) }
         setenv("VFLOW_HOME", tmp, 1)
         defer {
             unsetenv("VFLOW_HOME")
@@ -55,7 +59,7 @@ enum LayoutRegressionHarness {
             configError: nil, lastError: nil,
             permissions: PermissionKind.allCases.map { PermissionItem(kind: $0, granted: true) },
             mode: .auto, canRetryLast: false, launchAtLogin: false, conflictWarning: nil, hotkeysActive: true))
-        sw.selectTabForTesting(.overview)
+        sw.selectTabForTesting(tab)
 
         let window = sw.window
         window.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
@@ -71,16 +75,23 @@ enum LayoutRegressionHarness {
             return Measurement(windowFrame: window.frame, contentViewBounds: .zero, detailScrollView: nil)
         }
         contentView.layoutSubtreeIfNeeded()
+        if history != nil {
+            // Mục nạp dữ liệu ở `onAppear`, sau lượt bố cục đầu tiên; danh sách chỉ có ở lượt sau.
+            try? await Task.sleep(for: .milliseconds(500))
+            contentView.layoutSubtreeIfNeeded()
+        }
 
         var found: NSRect?
+        var list: NSRect?
         func walk(_ v: NSView) {
-            if let sv = v as? NSScrollView { found = sv.frame }
+            if let sv = v as? NSScrollView, sv.documentView is NSTableView { list = sv.frame }
+            if let sv = v as? NSScrollView, sv.frame.width > (found?.width ?? 0) { found = sv.frame }
             for sub in v.subviews { walk(sub) }
         }
         walk(contentView)
 
         assertNeverOnScreen()
-        return Measurement(windowFrame: window.frame, contentViewBounds: contentView.bounds, detailScrollView: found)
+        return Measurement(windowFrame: window.frame, contentViewBounds: contentView.bounds, detailScrollView: found, list: list)
     }
 
     /// Bắt buộc ở MỌI test dựng cửa sổ thật — bằng chứng cho báo cáo (dán nguyên output).
@@ -95,7 +106,7 @@ enum LayoutRegressionHarness {
     }
 }
 
-@Suite("U3 — bố cục cửa sổ chính")
+@Suite("U3 — bố cục cửa sổ chính", .serialized)
 struct LayoutRegressionTests {
     /// (nhãn, kích thước) theo đúng danh sách acceptance của U3.
     static let sizes: [(String, NSSize)] = [
@@ -104,6 +115,18 @@ struct LayoutRegressionTests {
         ("large-1200x900", NSSize(width: 1200, height: 900)),
         ("tall-880x1300", NSSize(width: 880, height: 1300)),
     ]
+
+    /// `List` bọc trong `ScrollView` chỉ cao 0 pt: tiêu đề vẫn đếm đúng số câu mà không dòng nào hiện ra.
+    @MainActor
+    @Test func historyListFillsTheWindow() async throws {
+        let lines = (0..<20).map {
+            #"{"id":"e\#($0)","at":"2026-12-26T09:00:00.000Z","mode":"normal","model":"m","text_raw":"xin chào","text":"Xin chào"}"#
+        }
+        let m = try await LayoutRegressionHarness.measure(frame: NSRect(x: 100, y: 100, width: 960, height: 680), tab: .history,
+                                                          history: lines.joined(separator: "\n") + "\n")
+        let list = try #require(m.list, "không thấy danh sách")
+        #expect(list.width > 500 && list.height > 350, "danh sách chỉ còn \(list.size)")
+    }
 
     /// Bất biến cốt lõi: chiều cao `NSScrollView` của vùng chi tiết phải THEO SÁT chiều cao cửa sổ
     /// thật (không phải một hằng số không đổi bất kể cửa sổ cao bao nhiêu — đúng lỗi đã tìm thấy).

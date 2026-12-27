@@ -74,9 +74,7 @@ struct HistoryView: View {
     }
 
     private var header: some View {
-        HStack {
-            SectionTitle(text: "Lịch sử (\(entries.count))")
-            Spacer()
+        PageHeader(title: "Lịch sử", subtitle: query.isEmpty ? "\(entries.count) câu đã đọc" : "\(entries.count) câu khớp") {
             Button("Làm mới") { load() }
             Button("Xoá toàn bộ lịch sử…") { confirmClearAll = true }.disabled(entries.isEmpty)
         }
@@ -87,7 +85,7 @@ struct HistoryView: View {
             Text(e).font(.system(size: 13)).foregroundStyle(Color.red)
         } else if corruptCount > 0 {
             Text("Bỏ qua \(corruptCount) dòng lịch sử hỏng.")
-                .font(.system(size: 12)).foregroundStyle(.orange)
+                .font(.system(size: 12)).foregroundStyle(Theme.warningText)
         }
         if !controller.historyEnabled {
             Label("Lịch sử đang tắt — các câu đọc chính tả mới sẽ KHÔNG được lưu.", systemImage: "clock.badge.xmark")
@@ -132,7 +130,7 @@ struct HistoryView: View {
                     }
                 }
             }
-            .listStyle(.inset)
+            .listCard()
             .background(copyShortcut)
         }
     }
@@ -641,8 +639,12 @@ final class HistoryPlaybackModel: ObservableObject {
 
 private struct ModeChip: View {
     let mode: String
+    private var title: String {
+        if mode.hasPrefix("custom:") { return "Tự tạo" }
+        return mode == DictationMode.auto.rawValue ? "Tự động" : DictationMode(rawValue: mode)?.title ?? mode
+    }
     var body: some View {
-        Text(mode)
+        Text(title)
             .font(.system(size: 10, weight: .medium))
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(.quaternary, in: Capsule())

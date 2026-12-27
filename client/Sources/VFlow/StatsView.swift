@@ -46,9 +46,7 @@ struct StatsView: View {
     }
 
     private var header: some View {
-        HStack {
-            SectionTitle(text: "Thống kê")
-            Spacer()
+        PageHeader(title: "Thống kê", subtitle: "Số liệu nằm trên máy này") {
             Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
                 .help("Làm mới").disabled(!model.engineReady)
         }
@@ -148,7 +146,7 @@ private struct StatsDisabledCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Theme.Spacing.sm) {
                 Button(enabling ? "Đang bật…" : "Bật") { onEnable() }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(enabling)
+                    .buttonStyle(.borderedProminent).disabled(enabling)
                 Button("Mở Cài đặt › Dữ liệu") { onOpenSettings() }
                     .buttonStyle(.link)
             }
@@ -186,7 +184,6 @@ private struct StatCard: View {
                 .tracking(0.8)
             Text(value)
                 .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.accent)
             if let hint {
                 Text(hint).font(.caption2).foregroundStyle(.tertiary)
             }
@@ -276,7 +273,7 @@ private struct HeatmapLegend: View {
     }
 }
 
-/// Độ mờ hiện cho từng mức 0–4 — thương hiệu cam (`Theme.accent`), KHÔNG dùng xanh ngọc.
+/// Độ mờ của màu nhấn (`Theme.accent`) cho từng mức 0–4.
 enum HeatmapIntensity {
     static func opacity(_ level: Int) -> Double {
         switch level {
