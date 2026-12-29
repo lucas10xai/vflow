@@ -22,7 +22,7 @@ struct VoiceSettingsTab: View {
     @State private var supportedLanguages: [String]? = nil
     @State private var autoDetect: Bool? = nil
     @State private var holdKey: HoldModifierKey = .leftOption
-    @State private var commandKey: HoldModifierKey = .leftControl
+    @State private var commandKey = HotkeyKeyConfig.defaultConfig.commandKey
     @State private var reinsertPreset: ReinsertChordPreset = .optionCommandV
     @State private var screenshotEnabled = true
     @State private var screenshotPreset: ScreenshotChordPreset = .controlCommandA
@@ -287,9 +287,15 @@ struct VoiceSettingsTab: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         Section("Dịch một lần") {
-            Toggle("Giữ phím nói rồi chạm ⇧ trái để dịch", isOn: $quickTranslate)
-            Text("Chạm Shift trái trong 400 ms đầu. Không đổi chế độ mặc định của bạn.")
+            Toggle("Dịch câu đang nói bằng phím", isOn: $quickTranslate)
+            LabeledContent("Giữ phím nói, chạm ⇧ trái",
+                           value: TranslationTarget.title(for: TranslationTarget.preferredKey(controller.cachedSettings.translateTarget)))
+            LabeledContent("Giữ phím nói, chạm ⌃ trái",
+                           value: HotkeyKeyConfig(holdKey: holdKey, commandKey: commandKey).controlTranslates
+                               ? TranslationTarget.chinese.title : "Không dùng được: ⌃ trái đang có việc khác")
+            Text("Chạm trong 400 ms đầu. Chạm nhầm thì chạm phím kia để đổi. Không đổi chế độ mặc định của bạn.")
                 .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         if let warning = HotkeyConfigValidation.conflictMessage(HotkeyKeyConfig(holdKey: holdKey, commandKey: commandKey)) {
             Section { Text(warning).foregroundStyle(Color.red).font(.footnote).fixedSize(horizontal: false, vertical: true) }
@@ -414,7 +420,7 @@ struct AppsSettingsTab: View {
 
     @ViewBuilder private var form: some View {
         Section("Luật theo ứng dụng") {
-            Text("Ghi đè chế độ \u{201C}Tự động\u{201D} cho từng ứng dụng cụ thể — vd. luôn dùng Lập trình trong một IDE, hoặc Gọn trong một app ghi chú.")
+            Text("Ghi đè chế độ \u{201C}Tự động\u{201D} cho từng ứng dụng cụ thể — vd. luôn dùng Lập trình trong một IDE, hoặc Dịch sang tiếng Trung trong app nhắn tin với khách. Chỉ có tác dụng khi chế độ đang chọn là Tự động.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if rules.isEmpty {
@@ -544,9 +550,12 @@ private struct AppRuleRow: View {
                 if rule.mode.rawValue.hasPrefix("custom:"), !settings.customModes.contains(where: { $0.engineMode == rule.mode.rawValue }) {
                     Text("Chế độ đã mất").tag(rule.mode)
                 }
+                if rule.mode.translationCode != nil, !AppRuleMode.allCases.contains(rule.mode) {
+                    Text(rule.mode.title(customModes: [])).tag(rule.mode)
+                }
             }
             .labelsHidden()
-            .frame(width: 150)
+            .frame(width: 190)
             if rule.mode.sendsTextToCloud {
                 let privacy = ModeCloudLabel.text(usesLlm: true, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
                 Label(privacy, systemImage: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill")

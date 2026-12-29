@@ -11,7 +11,7 @@ import { tidyText } from './tidy.js';
 import { translateText } from './translate.js';
 import { runCommand } from './command.js';
 import { suggestCorrections } from './learn.js';
-import { customModeId, isPostMode, validateConfig, expandHome } from './config.js';
+import { customModeId, isPostMode, translateModeTarget, validateConfig, expandHome } from './config.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { applyCustomMode, validateCustomModes } from './custommodes.js';
 import { matchSiteRule } from './siterules.js';
@@ -101,13 +101,16 @@ export function createPostProcessor({
   const tagger = makeFileTagger({ roots: () => fileTagRoots, enabled: () => fileTagsEnabled });
 
   /**
-   * App trong `agent_apps` dùng `agent` cho câu đủ dài, trừ khi người dùng đang chọn Dịch, Thư hoặc chế độ tự tạo.
+   * App trong `agent_apps` dùng `agent` cho câu đủ dài, trừ khi đang chọn Thư, chế độ tự tạo, hoặc Dịch (kể cả do luật).
    * @param {string} mode @param {unknown} app @param {unknown} site @param {ReturnType<typeof currentSettings>} s @param {string} text
    */
   function resolveMode(mode, app, site, s, text) {
+    const found = lookupMode(mode, app, site, s);
+    const target = found.mode === 'translate' ? s.translate_target : translateModeTarget(found.mode);
+    if (target) return { ...found, mode: 'translate', target };
     const delegates = ['auto', 'normal', 'clean', 'dev', 'tidy'].includes(mode) && s.agent_apps.includes(app)
       && (s.cloud_llm || s.llm_provider === 'local') && tokenize(text).length >= AGENT_MIN_WORDS;
-    return delegates ? { mode: 'agent', degradedReason: null, custom: null } : lookupMode(mode, app, site, s);
+    return delegates ? { mode: 'agent', degradedReason: null, custom: null } : found;
   }
 
   /** Chỉ `auto` tra luật: site cụ thể nhất > app_rules > auto.apps. */
@@ -172,7 +175,7 @@ export function createPostProcessor({
       if (typeof textRaw !== 'string') throw new PostError('textRaw phải là chuỗi');
       if (!isPostMode(mode)) throw new PostError(`chế độ không hợp lệ: ${String(mode).slice(0, 20)}`);
       const s = currentSettings();
-      const { mode: effective, custom, degradedReason } = resolveMode(mode, app, site, s, textRaw);
+      const { mode: effective, custom, degradedReason, target } = resolveMode(mode, app, site, s, textRaw);
       const out = {
         text: '', mode: effective, applied: [], rewrite: { used: false, error: null }, actions: [],
         degraded: degradedReason !== null, degraded_reason: degradedReason,
@@ -228,7 +231,7 @@ export function createPostProcessor({
           : delegates ? await agentText({ ...args, settings: { ...s, llm_timeout_ms: Math.max(s.llm_timeout_ms, AGENT_TIMEOUT_MS) } })
           : effective === 'tidy' ? await tidyText({ ...args, guard: cfg.tidy.guard })
           : effective === 'email' ? await rewriteEmail(args)
-          : await translateText({ ...args, target: s.translate_target, formality: s.translate_formality });
+          : await translateText({ ...args, target, formality: s.translate_formality });
         if (r.error !== null) {
           log({ event: custom ? 'custom_mode_failed' : effective === 'email' ? 'rewrite_failed' : `${effective}_failed`, code: r.error });
           out.rewrite.error = r.error;

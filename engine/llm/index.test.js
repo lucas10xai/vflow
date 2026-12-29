@@ -55,7 +55,7 @@ const server = http.createServer(async (req, res) => {
   if (msg === 'mất tiến trình') { res.destroy(); process.exit(65); }
   let content = msg;
   if (msg === 'chốt mười việc') content = 'Chốt 99 việc.';
-  if (msg === 'xin chào mọi người') content = 'Hello, everyone.';
+  if (msg === '<text>\\nxin chào mọi người\\n</text>') content = 'Hello, everyone.';
   if (msg === 'Lệnh: viết câu ngắn') content = 'Câu ngắn.';
   json({ choices: [{ message: { content } }] });
 });

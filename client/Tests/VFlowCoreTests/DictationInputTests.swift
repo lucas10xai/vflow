@@ -7,13 +7,13 @@ import Testing
         var m = HotkeyStateMachine()
         _ = m.handle(.leftOptionDown(othersHeld: false), at: 0)
         #expect(m.handle(.leftShiftDown, at: 0.1) == .startRecording)
-        #expect(m.isQuickTranslating)
+        #expect(m.quickTranslation == .preferred)
         #expect(m.handle(.otherModifierUp, at: 0.15) == .none)
         #expect(m.handle(.leftOptionUp, at: 1) == .stopAndSend(.released))
         m.finished(optionHeld: false)
         _ = m.handle(.leftOptionDown(othersHeld: false), at: 2)
         #expect(m.tick(at: 2.25, optionHeld: true) == .startRecording)
-        #expect(!m.isQuickTranslating)
+        #expect(m.quickTranslation == nil)
     }
 
     @Test func translationUsesTheOriginalKeyDownDeadline() {
@@ -22,9 +22,9 @@ import Testing
         #expect(within.tick(at: 0.25, optionHeld: true) == .startRecording)
         var late = within
         #expect(within.handle(.leftShiftDown, at: 0.4) == .showQuickTranslation)
-        #expect(within.isQuickTranslating)
+        #expect(within.quickTranslation == .preferred)
         #expect(late.handle(.leftShiftDown, at: 0.401) == .cancel(.otherInput))
-        #expect(!late.isQuickTranslating)
+        #expect(late.quickTranslation == nil)
     }
 
     @Test func disabledGestureAndOtherShiftDoNotStartTranslation() {
@@ -33,7 +33,7 @@ import Testing
         _ = m.handle(.leftOptionDown(othersHeld: false), at: 0)
         #expect(m.handle(.leftShiftDown, at: 0.1) == .none)
         #expect(m.tick(at: 0.3, optionHeld: true) == .none)
-        #expect(!m.isQuickTranslating)
+        #expect(m.quickTranslation == nil)
         let mask = KeyClassifier.maskShift
         #expect(KeyClassifier.classify(kind: .flagsChanged, keyCode: 56, flags: mask | KeyClassifier.deviceLeftShift,
                                        quickTranslateEnabled: true) == .leftShiftDown)

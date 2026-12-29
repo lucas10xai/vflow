@@ -49,6 +49,35 @@ public enum TranslationTarget: String, CaseIterable, Sendable {
     case english = "en", japanese = "ja", korean = "ko", chinese = "zh", french = "fr", german = "de", spanish = "es", thai = "th"
     public var title: String { switch self { case .english: "Tiếng Anh"; case .japanese: "Tiếng Nhật"; case .korean: "Tiếng Hàn"; case .chinese: "Tiếng Trung"; case .french: "Tiếng Pháp"; case .german: "Tiếng Đức"; case .spanish: "Tiếng Tây Ban Nha"; case .thai: "Tiếng Thái" } }
     public static func title(for code: String) -> String { Self(rawValue: code.lowercased())?.title ?? code.uppercased() }
+
+    /// "Dịch sang tiếng Anh" — dùng cho nút, menu và luật.
+    public static func action(for code: String) -> String {
+        let title = title(for: code)
+        return "Dịch sang " + title.prefix(1).lowercased() + title.dropFirst()
+    }
+
+    /// Giá trị `mode` của engine cho đúng một ngôn ngữ, không theo `translate_target`.
+    public static func engineMode(for code: String) -> String { "translate:" + code.lowercased() }
+
+    public static func code(fromEngineMode mode: String) -> String? {
+        guard mode.hasPrefix("translate:") else { return nil }
+        let code = String(mode.dropFirst(10))
+        return TranslationValidation.isValidISOCode(code) && code == code.lowercased() ? code : nil
+    }
+
+    /// Ngôn ngữ của lượt đang nói; `nil` = không dịch. `active`: ngôn ngữ mà chế độ hoặc luật ứng dụng đã chọn sẵn.
+    /// ⇧ ra ngôn ngữ đích đã chọn, nhưng nếu đó là tiếng Trung thì ra tiếng Anh để hai phím không trùng nhau.
+    public static func selected(_ quick: QuickTranslation?, preferred: String, active: String?) -> String? {
+        switch quick {
+        case nil: active
+        case .chinese?: chinese.rawValue
+        case .preferred?: preferredKey(preferred)
+        }
+    }
+
+    public static func preferredKey(_ preferred: String) -> String {
+        preferred.lowercased() == chinese.rawValue ? english.rawValue : preferred.lowercased()
+    }
 }
 
 public enum TranslationValidation {
@@ -72,18 +101,22 @@ public struct AppRuleMode: RawRepresentable, CaseIterable, Hashable, Sendable {
     public static let tidy = Self(builtin: "tidy")
     public static let email = Self(builtin: "email")
     public static let agent = Self(builtin: "agent")
-    public static let allCases: [Self] = [.normal, .clean, .dev, .tidy, .email, .agent]
+    public static let translateEnglish = Self(builtin: TranslationTarget.engineMode(for: "en"))
+    public static let translateChinese = Self(builtin: TranslationTarget.engineMode(for: "zh"))
+    public static let allCases: [Self] = [.normal, .clean, .dev, .tidy, .email, .agent, .translateEnglish, .translateChinese]
 
     public init?(rawValue: String) {
         guard Self.allCases.contains(where: { $0.rawValue == rawValue })
+            || TranslationTarget.code(fromEngineMode: rawValue) != nil
             || (rawValue.hasPrefix("custom:") && CustomMode.isValidID(String(rawValue.dropFirst(7)))) else { return nil }
         self.rawValue = rawValue
     }
 
-    public var dictationMode: DictationMode { DictationMode(rawValue: rawValue) ?? .normal }
+    public var translationCode: String? { TranslationTarget.code(fromEngineMode: rawValue) }
+    public var dictationMode: DictationMode { translationCode == nil ? DictationMode(rawValue: rawValue) ?? .normal : .translate }
     public var sendsTextToCloud: Bool { rawValue.hasPrefix("custom:") || dictationMode.sendsTextToCloud }
     public func title(customModes: [CustomMode]) -> String {
-        customModes.first { $0.engineMode == rawValue }?.name
+        translationCode.map(TranslationTarget.action) ?? customModes.first { $0.engineMode == rawValue }?.name
             ?? (rawValue.hasPrefix("custom:") ? rawValue : dictationMode.title)
     }
 }

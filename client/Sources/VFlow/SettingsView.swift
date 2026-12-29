@@ -49,6 +49,7 @@ struct ModeSection: View {
                 Button("Dùng chế độ \(mode.title)") { controller.mode = mode }
             } else {
                 Text(mode.subtitle).font(.footnote).foregroundStyle(.secondary)
+                if mode == .translate { TranslationControls(settings: settings, controller: controller) }
             }
             if custom != nil || mode.sendsTextToCloud {
                 let privacy = ModeCloudLabel.text(usesLlm: true, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)

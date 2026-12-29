@@ -5,10 +5,12 @@ public enum KeyInput: Equatable, Sendable {
     /// ⌥ trái xuống; `othersHeld` = đang giữ ⌘/⌃/⇧/⌥ phải.
     case leftOptionDown(othersHeld: Bool)
     case leftOptionUp
-    /// ⌃ trái xuống/lên — tách riêng khỏi `otherModifierDown/Up` vì dùng làm tổ hợp Command Mode.
+    /// Phím Command Mode xuống/lên (mặc định ⌥ phải, xem `HotkeyKeyConfig.commandKey`).
     case leftControlDown
     case leftControlUp
     case leftShiftDown
+    /// ⌃ trái khi nó không phải phím giữ hay phím Command Mode: dịch câu này sang tiếng Trung.
+    case translateControlDown
     /// ⌥ phải, ⌘, ⌃ phải, ⇧, fn, Caps Lock.
     case otherModifierDown
     case otherModifierUp
@@ -49,6 +51,19 @@ public enum HotkeyAction: Equatable, Sendable {
     case cancel(CancelReason)
     /// Đang dịch quá lâu (mất phản hồi) ⇒ trả về rảnh.
     case busyTimedOut
+}
+
+/// Dịch riêng câu đang nói: ⇧ trái ra ngôn ngữ đích đã chọn, ⌃ trái ra tiếng Trung.
+public enum QuickTranslation: Equatable, Sendable {
+    case preferred, chinese
+
+    init?(_ input: KeyInput) {
+        switch input {
+        case .leftShiftDown: self = .preferred
+        case .translateControlDown: self = .chinese
+        default: return nil
+        }
+    }
 }
 
 public enum HotkeyPhase: Equatable, Sendable {
@@ -95,7 +110,8 @@ public struct HotkeyStateMachine: Sendable {
     /// Thời điểm ⌥ trái xuống của lần giữ hiện tại — để tính cửa sổ 400 ms cho ⌃ (độc lập khỏi
     /// `since` của `.recording`, vì `since` đó là lúc ĐÃ qua ngưỡng 200 ms, không phải lúc ⌥ xuống).
     private var optionDownAt: TimeInterval?
-    public private(set) var isQuickTranslating = false
+    /// Phím dịch đã chạm trong lượt này; giữ tới lượt sau vì chế độ gửi được đọc sau khi nhả phím.
+    public private(set) var quickTranslation: QuickTranslation?
     public var quickTranslateEnabled = true
     public var offersCancelUndo = false {
         didSet { if !offersCancelUndo { singleTapUndoAt = nil } }
@@ -147,7 +163,7 @@ public struct HotkeyStateMachine: Sendable {
 
         case (.idle, .leftOptionDown(let othersHeld)):
             singleTapUndoAt = nil
-            isQuickTranslating = false
+            quickTranslation = nil
             optionDownAt = now
             phase = othersHeld ? .suppressed : .armed(since: now)
             return .none
@@ -167,9 +183,13 @@ public struct HotkeyStateMachine: Sendable {
             lastQuickTapUpAt = now
             if offersCancelUndo { singleTapUndoAt = now }
             return .none
-        case (.armed(let since), .leftShiftDown) where quickTranslateEnabled && now - since <= commandWindow:
+        case (.armed(let since), .leftShiftDown), (.armed(let since), .translateControlDown):
+            guard quickTranslateEnabled, now - since <= commandWindow else {
+                phase = .suppressed
+                return .none
+            }
             lastQuickTapUpAt = nil
-            isQuickTranslating = true
+            quickTranslation = QuickTranslation(input)
             phase = .recording(since: now)
             return .startRecording
         case (.armed(let since), .leftControlDown):
@@ -180,7 +200,7 @@ public struct HotkeyStateMachine: Sendable {
             }
             phase = .suppressed // ⌃ tới muộn: huỷ tổ hợp như luật cũ, chưa ghi gì nên không cần cancel
             return .none
-        case (.armed, .keyDown), (.armed, .leftShiftDown), (.armed, .otherModifierDown), (.armed, .mouseDown):
+        case (.armed, .keyDown), (.armed, .otherModifierDown), (.armed, .mouseDown):
             phase = .suppressed // ⌥ đang làm việc khác (⌥←, ⌥-click, ký tự đặc biệt…)
             return .none
         case (.armed, .leftOptionDown):
@@ -198,18 +218,24 @@ public struct HotkeyStateMachine: Sendable {
         case (.recording, .leftOptionUp):
             phase = .busy(since: now)
             return .stopAndSend(.released)
-        case (.recording(let since), .leftShiftDown) where quickTranslateEnabled && now - (optionDownAt ?? since) <= commandWindow:
-            guard !isQuickTranslating else { return .none }
-            isQuickTranslating = true
+        case (.recording(let since), .leftShiftDown), (.recording(let since), .translateControlDown):
+            // Đã bật dịch thì chạm phím kia lúc nào cũng đổi được ngôn ngữ, không huỷ câu.
+            guard quickTranslateEnabled, quickTranslation != nil || now - (optionDownAt ?? since) <= commandWindow else {
+                phase = .suppressed
+                return .cancel(.otherInput)
+            }
+            let chosen = QuickTranslation(input)
+            guard chosen != quickTranslation else { return .none }
+            quickTranslation = chosen
             return .showQuickTranslation
         case (.recording(let since), .leftControlDown):
-            if !isQuickTranslating, now - (optionDownAt ?? since) < commandWindow {
+            if quickTranslation == nil, now - (optionDownAt ?? since) < commandWindow {
                 phase = .recordingCommand(since: now)
                 return .startCommandRecording
             }
             phase = .suppressed // ⌥ vẫn đang giữ: chờ nhả rồi mới về rảnh
             return .cancel(.otherInput)
-        case (.recording, .keyDown), (.recording, .leftShiftDown), (.recording, .otherModifierDown), (.recording, .mouseDown):
+        case (.recording, .keyDown), (.recording, .otherModifierDown), (.recording, .mouseDown):
             phase = .suppressed // ⌥ vẫn đang giữ: chờ nhả rồi mới về rảnh
             return .cancel(.otherInput)
         case (.recording, .leftOptionDown):
@@ -230,7 +256,8 @@ public struct HotkeyStateMachine: Sendable {
             phase = .busy(since: now)
             return .stopAndSend(.released)
         case (.recordingLocked, .keyDown), (.recordingLocked, .otherModifierDown),
-             (.recordingLocked, .mouseDown), (.recordingLocked, .leftControlDown), (.recordingLocked, .leftShiftDown):
+             (.recordingLocked, .mouseDown), (.recordingLocked, .leftControlDown), (.recordingLocked, .leftShiftDown),
+             (.recordingLocked, .translateControlDown):
             phase = .idle // không có phím nào đang giữ để chờ nhả
             return .cancel(.otherInput)
         case (.recordingLocked, .escape):
@@ -242,7 +269,7 @@ public struct HotkeyStateMachine: Sendable {
         case (.recordingCommand, .leftOptionUp):
             phase = .busyCommand(since: now)
             return .stopAndSendCommand(.released)
-        case (.recordingCommand, .keyDown), (.recordingCommand, .leftShiftDown),
+        case (.recordingCommand, .keyDown), (.recordingCommand, .leftShiftDown), (.recordingCommand, .translateControlDown),
              (.recordingCommand, .otherModifierDown), (.recordingCommand, .mouseDown):
             phase = .suppressed
             return .cancel(.otherInput)
@@ -341,7 +368,7 @@ public struct HotkeyStateMachine: Sendable {
         guard phase == .idle else { return .none }
         lastQuickTapUpAt = nil
         singleTapUndoAt = nil
-        isQuickTranslating = false
+        quickTranslation = nil
         phase = .recordingLocked(since: now)
         return .startRecording
     }
@@ -417,17 +444,20 @@ public enum HoldModifierKey: String, CaseIterable, Codable, Sendable {
 }
 
 /// Cấu hình phím "giữ để nói" + phím thứ hai bật Command Mode — hai phím PHẢI khác nhau (xem
-/// `HotkeyConfigValidation`). Mặc định giữ ĐÚNG hành vi cũ (⌥ trái / ⌃ trái).
+/// `HotkeyConfigValidation`). Mặc định ⌥ trái / ⌥ phải; ⌃ trái để dành cho dịch sang tiếng Trung.
 public struct HotkeyKeyConfig: Equatable, Sendable, Codable {
     public var holdKey: HoldModifierKey
     public var commandKey: HoldModifierKey
 
-    public init(holdKey: HoldModifierKey = .leftOption, commandKey: HoldModifierKey = .leftControl) {
+    public init(holdKey: HoldModifierKey = .leftOption, commandKey: HoldModifierKey = .rightOption) {
         self.holdKey = holdKey
         self.commandKey = commandKey
     }
 
     public static let defaultConfig = HotkeyKeyConfig()
+
+    /// ⌃ trái chỉ dịch được khi chưa giữ vai trò nào khác.
+    public var controlTranslates: Bool { holdKey != .leftControl && commandKey != .leftControl }
 }
 
 /// Áp dụng cấu hình phím nóng mới NGAY khi máy trạng thái đang RẢNH; đổi cài đặt giữa lúc đang ghi
@@ -587,6 +617,8 @@ public enum KeyClassifier {
                 return flags & cmd.deviceBit != 0 ? .leftControlDown : .leftControlUp
             }
             if quickTranslateEnabled && keyCode == 56 && flags & deviceLeftShift != 0 { return .leftShiftDown }
+            // Tới đây thì ⌃ trái không phải phím giữ hay phím Command Mode.
+            if quickTranslateEnabled && keyCode == keyCodeLeftControl && flags & deviceLeftControl != 0 { return .translateControlDown }
             if keyCode == 57 { return .otherModifierDown } // Caps Lock: mỗi lần bấm đều là “phím khác”
             if let bit = allModifierBits[keyCode] {
                 return flags & bit != 0 ? .otherModifierDown : .otherModifierUp

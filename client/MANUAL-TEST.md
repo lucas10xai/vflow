@@ -113,11 +113,11 @@ D6b. Làm engine bỏ cuộc hẳn: `pkill -9 -f "vflow.js serve"` liên tục (
     **Dự kiến:** "Đã huỷ" ngay lập tức, không chèn gì, không gửi âm thanh. Gõ thử Esc ở một ô văn bản khác (vd. Spotlight) ngay sau đó để chắc Esc không bị "nuốt" mất lần đó — phải đóng Spotlight bình thường.
 35. Giữ ⌥ trái (kiểu giữ phím) đang "Đang nghe", bấm **Esc**.
     **Dự kiến:** "Đã huỷ"; vẫn đang giữ ⌥ thì chưa ghi lại tới khi nhả rồi bấm lại.
-36. Mở **Notes**, bôi đen một đoạn văn bản có sẵn. Giữ ⌥ trái; trong 400 ms đầu bấm thêm **⌃ trái** (vẫn giữ cả hai), nói một lệnh sửa (vd. "viết hoa toàn bộ"), nhả cả hai phím.
-    **Dự kiến:** thanh trạng thái chuyển "Đang nghe lệnh" ngay khi bấm ⌃; sau khi nhả ⇒ "Đang dịch" rồi "Xong"; đoạn bôi đen được THAY bằng kết quả (không còn lời dẫn, không có "Lệnh:"); nếu chưa đặt model 9Router (Cài đặt) thì thay vào đó hiện lỗi "Chế độ đám mây đang tắt…"/"Không thể xử lý lệnh…" và đoạn bôi đen giữ NGUYÊN (không bị xoá/thay bằng gì).
+36. Mở **Notes**, bôi đen một đoạn văn bản có sẵn. Giữ ⌥ trái; trong 400 ms đầu bấm thêm **⌥ phải** (vẫn giữ cả hai), nói một lệnh sửa (vd. "viết hoa toàn bộ"), nhả cả hai phím.
+    **Dự kiến:** thanh trạng thái chuyển "Đang nghe lệnh" ngay khi bấm ⌥ phải; sau khi nhả ⇒ "Đang dịch" rồi "Xong"; đoạn bôi đen được THAY bằng kết quả (không còn lời dẫn, không có "Lệnh:"); nếu chưa đặt model 9Router (Cài đặt) thì thay vào đó hiện lỗi "Chế độ đám mây đang tắt…"/"Không thể xử lý lệnh…" và đoạn bôi đen giữ NGUYÊN (không bị xoá/thay bằng gì).
 37. Lặp lại bước 36 nhưng KHÔNG bôi đen gì trước (chỉ đặt con trỏ vào ô trống), nói "soạn một câu chào buổi sáng ngắn gọn".
     **Dự kiến:** câu mới được dán vào đúng vị trí con trỏ (chế độ "soạn mới" — `draft`, không có đoạn chọn để thay).
-38. Mở **Terminal**, gõ vài chữ rồi bôi đen bằng chuột (Terminal thường KHÔNG hỗ trợ Accessibility `kAXSelectedTextAttribute`). Giữ ⌥+⌃ như bước 36, nói một lệnh sửa đoạn đó.
+38. Mở **Terminal**, gõ vài chữ rồi bôi đen bằng chuột (Terminal thường KHÔNG hỗ trợ Accessibility `kAXSelectedTextAttribute`). Giữ ⌥ trái + ⌥ phải như bước 36, nói một lệnh sửa đoạn đó.
     **Dự kiến:** vẫn lấy được đoạn đang bôi đen (qua đường ⌘C tổng hợp dự phòng, chậm hơn một chút); sau khi xong, thử ⌘V ở một chỗ khác để xác nhận clipboard GỐC (trước khi vflow mượn tạm) đã được khôi phục đúng, không phải đoạn vừa bôi đen trong Terminal.
 39. Tab **Lịch sử**: tìm mục vừa tạo ở bước 36/37.
     **Dự kiến:** có một dòng kiểu lệnh (`mode` bắt đầu bằng "command:"), `text_raw` là câu LỆNH đã nói, `text` là KẾT QUẢ — **không có bất kỳ dòng nào chứa đoạn văn bản đã bôi đen** ở Notes/Terminal.
@@ -174,7 +174,7 @@ D6b. Làm engine bỏ cuộc hẳn: `pkill -9 -f "vflow.js serve"` liên tục (
 60. (Q1 — hồi quy "phải bấm ⌘V") Giữ ⌥ trái nói một câu ngắn vào MỖI app sau, rồi nhả phím: Notes, Terminal, Chrome (ô tìm kiếm/ô soạn Gmail), Zalo, Claude Code/Orca, và một app Electron bất kỳ (VS Code/Slack).
     **Dự kiến:** ngay khi nhả phím chữ TỰ HIỆN vào ô đang gõ, HUD "Xong"; KHÔNG BAO GIỜ hiện "Đã chép — bấm ⌘V" và anh KHÔNG phải tự bấm ⌘V ở bất kỳ app nào kể cả app có Accessibility không chuẩn (Zalo, Chrome, Electron). Clipboard CŨ (trước khi nói) được khôi phục nguyên vẹn sau ~0,4 giây.
 61. Giữ ⌥ nói một câu, trong lúc HUD "Đang dịch" thì bấm vào cửa sổ vflow (làm vflow thành app phía trước), rồi chờ kết quả.
-    **Dự kiến:** vflow tự đưa app đích (app đang focus lúc bắt đầu ghi) lên trước rồi dán vào đó, không dán vào cửa sổ vflow. Nếu thay vào đó anh chủ động chuyển sang một app KHÁC (không phải vflow) trong lúc dịch ⇒ chữ dán vào app đó (không bị giật focus về app cũ). Lặp lại với "nhấn enter" ở cuối câu (Enter gửi sau khi dán), với Command Mode (⌥+⌃) và với ghi hands-free (đúp ⌥): cả ba đều dán ngay như trên.
+    **Dự kiến:** vflow tự đưa app đích (app đang focus lúc bắt đầu ghi) lên trước rồi dán vào đó, không dán vào cửa sổ vflow. Nếu thay vào đó anh chủ động chuyển sang một app KHÁC (không phải vflow) trong lúc dịch ⇒ chữ dán vào app đó (không bị giật focus về app cũ). Lặp lại với "nhấn enter" ở cuối câu (Enter gửi sau khi dán), với Command Mode (⌥ trái + ⌥ phải) và với ghi hands-free (đúp ⌥): cả ba đều dán ngay như trên.
 62. Đọc chính tả một câu bất kỳ, sau đó bấm biểu tượng thanh menu › "Chèn lại câu vừa rồi" (hoặc chuột phải biểu tượng Dock › cùng mục, hoặc ⌥⌘V) khi đang focus ô nhập khác.
     **Dự kiến:** câu vừa nói được chèn lại đúng y nguyên vào ô đang focus (cùng cách dán/khôi phục clipboard như dictation). Cài đặt › Dữ liệu & Riêng tư tắt "Lưu lịch sử", lặp lại với MỘT câu mới nói trong phiên này ⇒ vẫn chèn lại được (nhớ trong RAM); thoát app rồi mở lại (lịch sử đang tắt) rồi bấm "Chèn lại câu vừa rồi" ngay ⇒ HUD "Chưa có câu nào" (bộ nhớ phiên đã mất).
 63. Chưa nói câu nào từ lúc mở app (lịch sử đang tắt) rồi bấm "Chèn lại câu vừa rồi".
@@ -192,7 +192,7 @@ D6b. Làm engine bỏ cuộc hẳn: `pkill -9 -f "vflow.js serve"` liên tục (
 69. Cài đặt › Giọng nói: đổi cả hai phím về CÙNG một phím (vd. cả hai đều "⌥ trái").
     **Dự kiến:** hiện cảnh báo đỏ tiếng Việt về trùng phím ngay trong Cài đặt.
 70. Cài đặt › Giọng nói: bấm "Đặt lại mặc định".
-    **Dự kiến:** cả hai phím về ⌥ trái/⌃ trái, tổ hợp "Chèn lại câu vừa rồi" về ⌥⌘V.
+    **Dự kiến:** hai phím về ⌥ trái/⌥ phải, tổ hợp "Chèn lại câu vừa rồi" về ⌥⌘V.
 71. Đang giữ ⌥ trái ghi âm (chưa nhả), MỞ Cài đặt › Giọng nói ở một lúc khác đổi phím giữ sang "⌃ trái" (nếu máy cho tương tác cả hai cùng lúc — thử bằng cách đổi cài đặt rồi NGAY LẬP TỨC nhả ⌥ đang giữ).
     **Dự kiến:** lượt ghi ĐANG CHẠY vẫn kết thúc đúng khi nhả ⌥ (không bị "mất nút nhả" vì đổi cấu hình giữa chừng) — cấu hình mới chỉ áp dụng cho LẦN SAU.
 72. Cài đặt › Chung › Micro: mở danh sách.

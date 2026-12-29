@@ -14,7 +14,7 @@
 
 - **Giữ ⌥ Option trái để nói**, nhả ra là chữ được dán vào ô đang gõ. Chạm nhanh thì bỏ qua; **Esc** huỷ ngay.
 - **Hands-free:** đúp ⌥ trái để ghi "khoá" — không cần giữ phím, bấm ⌥ một lần nữa để xong. Có tuỳ chọn tự dừng khi im lặng.
-- **Command Mode:** giữ ⌥ trái rồi bấm thêm ⌃ trái để ra lệnh bằng lời ("viết lại câu này lịch sự hơn", "soạn thư cảm ơn…") — sửa đoạn đang chọn hoặc soạn mới. *Cần cấu hình máy chủ LLM của bạn (xem [Quyền riêng tư](#quyền-riêng-tư)); mặc định chưa dùng được.*
+- **Command Mode:** giữ ⌥ trái rồi bấm thêm ⌥ phải để ra lệnh bằng lời ("viết lại câu này lịch sự hơn", "soạn thư cảm ơn…") — sửa đoạn đang chọn hoặc soạn mới. *Cần cấu hình máy chủ LLM của bạn (xem [Quyền riêng tư](#quyền-riêng-tư)); mặc định chưa dùng được.*
 - **Từ điển cá nhân:** dạy vflow thuật ngữ của bạn ("đi plôi" → *deploy*). Gợi ý từ mới khi bạn hay sửa cùng một chỗ.
 - **Dạy từ bằng giọng:** nói thử một từ, xem model nghe ra chữ gì, rồi thêm vào từ điển đúng cách đọc đó.
 - **Hiệu chỉnh theo giọng:** đọc vài chục câu mẫu, vflow chấm các model đã tải trên chính giọng bạn rồi đề xuất model và cách nói nên thêm vào từ điển.
@@ -28,7 +28,7 @@
 - **Nói "nhấn enter" ở cuối câu** để tự gửi phím Return sau khi dán.
 - **Xem chữ chạy trực tiếp** (chữ mờ tạm thời trên thanh trạng thái khi đang nói, không bao giờ chèn vào ô đích).
 - **Hoàn tác khi lỡ huỷ:** bấm nhầm Esc thì chạm phím nói trong 8 giây để lấy lại câu vừa nói.
-- **Dịch một lần:** giữ phím nói rồi chạm ⇧ trái để câu đó ra tiếng Anh (hoặc ngôn ngữ đích đã chọn), không đổi chế độ mặc định.
+- **Nói tiếng Việt, ra tiếng Anh hoặc tiếng Trung.** *Cần LLM.* Ba cách: chọn chế độ *Dịch sang tiếng Anh/Trung* để mọi câu sau đều dịch; giữ phím nói rồi chạm ⇧ trái để dịch riêng câu đó sang tiếng Anh, hoặc chạm ⌃ trái để ra tiếng Trung; hoặc đặt luật để một ứng dụng hay website luôn ra ngôn ngữ đã chọn.
 - **Số thành chữ số:** "hai trăm năm mươi nghìn" ⇒ 250.000; tắt được.
 - **Chế độ tự tạo, luật theo website, lệnh thoại gán phím tắt, script tự sửa chữ** ở Cài đặt › Ứng dụng.
 - **LLM chạy trong máy (tuỳ chọn, tải 1,1–2,5 GB):** Gọn, Thư, Command Mode và tóm tắt họp không cần máy chủ, chữ không rời máy.

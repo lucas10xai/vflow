@@ -13,12 +13,20 @@ export function customModeId(mode) {
   return CUSTOM_MODE_ID_RE.test(id) ? id : null;
 }
 
-/** @param {unknown} mode */
-export function isPostMode(mode) {
-  return (typeof mode === 'string' && MODES.includes(mode)) || customModeId(mode) !== null;
+/** `translate:<mã ISO>` là Dịch sang đúng ngôn ngữ đó, không theo `translate_target`. @param {unknown} mode @returns {string|null} */
+export function translateModeTarget(mode) {
+  return typeof mode === 'string' ? /^translate:([a-z]{2,3})$/.exec(mode)?.[1] ?? null : null;
 }
 
-/** Không tự dịch ngoài ý muốn, không chọn `auto` đệ quy. @param {unknown} mode */
+/** @param {unknown} mode */
+export function isPostMode(mode) {
+  return (typeof mode === 'string' && MODES.includes(mode)) || customModeId(mode) !== null || translateModeTarget(mode) !== null;
+}
+
+/**
+ * Luật không được chọn `auto` đệ quy, và muốn dịch thì phải ghi rõ ngôn ngữ: đổi `translate_target` không được âm thầm
+ * đổi thứ chèn vào một ứng dụng. @param {unknown} mode
+ */
 export function isRuleMode(mode) {
   return mode !== 'auto' && mode !== 'translate' && isPostMode(mode);
 }

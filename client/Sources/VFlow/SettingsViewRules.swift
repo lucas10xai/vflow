@@ -157,7 +157,10 @@ private struct SettingsSiteRuleEditor: View {
             of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"#,
             options: .regularExpression) != nil
         let duplicate = normalized != host && settings.siteRules[normalized] != nil
-        let available = AppRuleMode.allCases + settings.customModes.compactMap { AppRuleMode(rawValue: $0.engineMode) }
+        var available = AppRuleMode.allCases + settings.customModes.compactMap { AppRuleMode(rawValue: $0.engineMode) }
+        // Luật dịch sang ngôn ngữ khác Anh/Trung chỉ đặt được qua API; vẫn phải hiện và giữ được khi sửa.
+        if let saved = host.flatMap({ settings.siteRules[$0] }).flatMap(AppRuleMode.init(rawValue:)), saved.translationCode != nil,
+           !available.contains(saved) { available.append(saved) }
         return SettingsEditSheet(title: host == nil ? "Thêm luật website" : "Sửa luật website",
                                  valid: validHost && !duplicate && available.contains { $0.rawValue == mode }) {
             TextField("Tên miền", text: $hostname, prompt: Text("vd. example.com"))

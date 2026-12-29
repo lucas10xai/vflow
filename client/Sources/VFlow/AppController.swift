@@ -72,6 +72,8 @@ final class AppController: NSObject {
     private var lastInsertion: LastInsertion?
     lazy var calibrationSession = CalibrationSession(controller: self)
     private var recordingMode = DictationMode.auto.rawValue
+    /// Ngôn ngữ mà chế độ Dịch hoặc luật ứng dụng đã chọn cho lượt này; giữ tới lượt sau vì `finishRecording` xoá đích trước khi gửi.
+    private var recordingTranslation: String?
     private var drawingAudioStartedAt: TimeInterval?
     /// Lấy đoạn đang chọn (AX/⌘C) chạy song song với ghi âm lệnh Command Mode (xem `SelectionCapture`).
     private var commandSelectionTask: Task<String?, Never>?
@@ -163,12 +165,12 @@ final class AppController: NSObject {
         set { defaults.set(newValue, forKey: "showWindowOnLaunch") }
     }
 
-    /// Phím "giữ để nói" + phím Command Mode (Cài đặt › Phím tắt) — mặc định giữ ĐÚNG hành vi cũ
-    /// (⌥ trái / ⌃ trái). Đổi áp dụng ngay (xem `HotkeyMonitor.keyConfig`/`ActiveHotkeyConfig`).
+    /// Phím "giữ để nói" + phím Command Mode (Cài đặt › Phím tắt) — mặc định ⌥ trái / ⌥ phải.
+    /// Đổi áp dụng ngay (xem `HotkeyMonitor.keyConfig`/`ActiveHotkeyConfig`).
     var hotkeyConfig: HotkeyKeyConfig {
         get {
             HotkeyKeyConfig(holdKey: HoldModifierKey(rawValue: defaults.string(forKey: "hotkeyHoldKey") ?? "") ?? .leftOption,
-                            commandKey: HoldModifierKey(rawValue: defaults.string(forKey: "hotkeyCommandKey") ?? "") ?? .leftControl)
+                            commandKey: HoldModifierKey(rawValue: defaults.string(forKey: "hotkeyCommandKey") ?? "") ?? HotkeyKeyConfig.defaultConfig.commandKey)
         }
         set {
             defaults.set(newValue.holdKey.rawValue, forKey: "hotkeyHoldKey")
@@ -1165,7 +1167,7 @@ final class AppController: NSObject {
         }
         if input == .mouseDown, talkDraw.acceptsDictation { return } // Vẽ trong lúc nói không huỷ ghi.
         // Bấm lại tổ hợp ghi nhanh để kết thúc: các phím bổ trợ của nó xuống trước, không được huỷ lượt.
-        if recordingKind == .note, [.leftControlDown, .leftShiftDown, .otherModifierDown].contains(input) { return }
+        if recordingKind == .note, [.leftControlDown, .leftShiftDown, .translateControlDown, .otherModifierDown].contains(input) { return }
         if !enabled(byDefault: "undoCancelEnabled"), machine.offersCancelUndo { clearCancelledTake() }
         machine.quickTranslateEnabled = enabled(byDefault: "quickTranslateEnabled") && !talkDraw.isActive
         let previous = machine.phase
@@ -1208,8 +1210,28 @@ final class AppController: NSObject {
         overlay.show(.notice("Còn khoảng \(Int(warnAt)) giây sẽ tự gửi"), thenRestore: currentListeningOverlay())
     }
 
+    private var translationTarget: String? {
+        TranslationTarget.selected(machine.quickTranslation, preferred: cachedSettings.translateTarget, active: recordingTranslation)
+    }
+
+    /// Luật ứng dụng để engine tự tra (luật website thắng luật ứng dụng); chỉ phím dịch mới gửi thẳng ngôn ngữ.
     private var effectiveRecordingMode: String {
-        machine.isQuickTranslating ? DictationMode.translate.rawValue : recordingMode
+        guard machine.quickTranslation != nil, let target = translationTarget else { return recordingMode }
+        return TranslationTarget.engineMode(for: target)
+    }
+
+    /// Bật chế độ Dịch với ngôn ngữ này cho mọi câu sau.
+    func translate(to code: String) {
+        Task {
+            if cachedSettings.translateTarget != code {
+                if case .failure(let e) = await applySettingsPatch(.init(translateTarget: code)) {
+                    setError(ErrorText.message(e), showOverlay: true)
+                    return
+                }
+            }
+            mode = .translate
+            refreshUI()
+        }
     }
 
     private func currentListeningOverlay() -> OverlayState {
@@ -1218,8 +1240,8 @@ final class AppController: NSObject {
         case .recordingLocked: return .listeningLocked(level: 0)
         case .recordingCommand: return .listeningCommand(level: 0)
         default:
-            if effectiveRecordingMode == DictationMode.translate.rawValue {
-                return .listeningTranslate(target: TranslationTarget.title(for: cachedSettings.translateTarget), level: 0)
+            if recordingKind == .dictation, let target = translationTarget {
+                return .listeningTranslate(target: TranslationTarget.title(for: target), level: 0)
             }
             return .listening(level: 0)
         }
@@ -1289,6 +1311,11 @@ final class AppController: NSObject {
                                               site: site, screenshotAnnotation: screenshot.acceptsDictation,
                                               cursor: inserts && cachedSettings.cursorContext ? Task.detached { AXCursor.read() } : nil,
                                               previous: previous)
+            recordingTranslation = switch DictationMode(rawValue: recordingMode) {
+            case .translate?: cachedSettings.translateTarget
+            case .auto?: cachedSettings.appRules.first { $0.bundleId == frontmost?.bundleIdentifier }?.mode.translationCode
+            default: nil
+            }
             warmTask?.cancel()
             let model = recordingTarget?.model
             warmTask = Task { [weak self] in _ = await self?.warmModel(model) }

@@ -143,7 +143,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let settings = controller.cachedSettings
         let customID = controller.defaults.string(forKey: "customModeId")
         let localInstalled = controller.selectedLocalLlmInstalled
-        for m in DictationMode.allCases {
+        for m in DictationMode.allCases where m != .translate {
             let privacy = ModeCloudLabel.text(m, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
             let it = action(m.title, symbol: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill") { [weak controller] in controller?.mode = m }
             it.state = customID == nil && controller.mode == m ? .on : .off
@@ -154,6 +154,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 it.toolTip = reason
             }
             menu.addItem(it)
+        }
+        let translationOff = ModeAvailability.disabledReason(.translate, provider: settings.llmProvider,
+                                                              cloudLlm: settings.cloudLlm, localModelInstalled: localInstalled)
+        var targets = [TranslationTarget.english.rawValue, TranslationTarget.chinese.rawValue]
+        if !targets.contains(settings.translateTarget) { targets.append(settings.translateTarget) }
+        for code in targets {
+            let privacy = ModeCloudLabel.text(.translate, provider: settings.llmProvider, cloudLlm: settings.cloudLlm)
+            let item = action(TranslationTarget.action(for: code), symbol: privacy == ModeCloudLabel.cloud ? "cloud" : "lock.fill") { [weak controller] in
+                controller?.translate(to: code)
+            }
+            item.state = customID == nil && controller.mode == .translate && settings.translateTarget == code ? .on : .off
+            item.toolTip = translationOff ?? privacy
+            item.isEnabled = translationOff == nil
+            menu.addItem(item)
         }
         for mode in settings.customModes {
             let item = action(mode.name, symbol: "slider.horizontal.3") { [weak controller] in
@@ -167,8 +181,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             menu.addItem(item)
         }
-        if ModeAvailability.disabledReason(.translate, provider: settings.llmProvider,
-                                           cloudLlm: settings.cloudLlm, localModelInstalled: localInstalled) != nil {
+        if translationOff != nil {
             menu.addItem(action("Thiết lập dịch ở Cài đặt…", symbol: "gearshape") { [weak controller] in controller?.openSettings(tab: .advanced) })
         }
         menu.addItem(.separator())

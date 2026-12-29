@@ -34,7 +34,7 @@ public enum DictationMode: String, CaseIterable, Sendable {
         case .tidy: "Thêm dấu câu, bỏ từ đệm và tự sửa giữa câu"
         case .dev: "Trong máy — đọc kiểu lập trình (gạch dưới, snake_case…)"
         case .agent: "Viết lời nói lan man thành yêu cầu gọn cho coding agent; câu ngắn giữ nguyên"
-        case .translate: "Dịch sang ngôn ngữ đã chọn"
+        case .translate: "Nói tiếng Việt, chèn ra tiếng Anh, tiếng Trung hoặc ngôn ngữ khác"
         }
     }
 }

@@ -22,6 +22,7 @@ public enum DegradedText {
         switch reason {
         case "translate_guard", "local_llm_unsuitable": return message(reason)
         case "llm_timeout": return "LLM quá thời gian — chưa chèn gì, có thể thử lại"
+        case "llm_error": return "Máy chủ LLM lỗi — chưa chèn gì. Kiểm tra máy chủ (vd. hết hạn đăng nhập) rồi thử lại"
         case "cloud_disabled": return "Đám mây đang tắt — chưa chèn gì"
         case "local_llm_missing": return "Chưa có model xử lý chữ trong máy — chưa chèn gì"
         default: return "Không xử lý được (\(reason)) — chưa chèn gì, có thể thử lại"

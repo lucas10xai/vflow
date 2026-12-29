@@ -5,7 +5,7 @@ public enum OverlayState: Equatable, Sendable {
     case listening(level: Float)
     /// Ghi "khoá" (hands-free, đúp ⌥): không cần giữ phím, bấm ⌥ để xong, Esc để huỷ.
     case listeningLocked(level: Float)
-    /// Đang ghi lệnh (Command Mode, ⌥+⌃).
+    /// Đang ghi lệnh (Command Mode).
     case listeningCommand(level: Float)
     /// Đang ghi nhanh vào Obsidian (hands-free).
     case listeningNote(level: Float)

@@ -364,9 +364,11 @@ private func recording(at t0: Double = 0) -> HotkeyStateMachine {
     }
 
     @Test func rightOptionAndOtherModifiers() {
+        // ⌥ phải không giữ vai trò nào thì chỉ là phím khác.
+        let other = HotkeyKeyConfig(holdKey: .leftOption, commandKey: .rightControl)
         let rightDown = K.maskAlternate | K.deviceRightOption | K.deviceLeftOption
-        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: rightDown) == .otherModifierDown)
-        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: K.maskAlternate | K.deviceLeftOption) == .otherModifierUp)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: rightDown, config: other) == .otherModifierDown)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: K.maskAlternate | K.deviceLeftOption, config: other) == .otherModifierUp)
         #expect(K.classify(kind: .flagsChanged, keyCode: 55, flags: K.maskCommand | K.deviceLeftCommand) == .otherModifierDown)
         #expect(K.classify(kind: .flagsChanged, keyCode: 56, flags: K.maskShift | K.deviceLeftShift) == .otherModifierDown)
         #expect(K.classify(kind: .flagsChanged, keyCode: 62, flags: K.maskControl | K.deviceRightControl) == .otherModifierDown)
@@ -377,8 +379,16 @@ private func recording(at t0: Double = 0) -> HotkeyStateMachine {
     }
 
     @Test func leftControlIsSeparateFromOtherModifiers() {
-        #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: K.maskControl | K.deviceLeftControl) == .leftControlDown)
-        #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: 0) == .leftControlUp)
+        let down = K.maskControl | K.deviceLeftControl
+        // Mặc định: ⌃ trái dịch sang tiếng Trung, ⌥ phải là Command Mode.
+        #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: down, quickTranslateEnabled: true) == .translateControlDown)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: down, quickTranslateEnabled: false) == .otherModifierDown)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: K.maskAlternate | K.deviceRightOption) == .leftControlDown)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 61, flags: 0) == .leftControlUp)
+        // Ai đặt lại Command Mode về ⌃ trái thì phím đó không dịch nữa.
+        let old = HotkeyKeyConfig(holdKey: .leftOption, commandKey: .leftControl)
+        #expect(!old.controlTranslates && HotkeyKeyConfig.defaultConfig.controlTranslates)
+        #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: down, config: old, quickTranslateEnabled: true) == .leftControlDown)
         // ⌃ phải vẫn là tổ hợp chung, không phải Command Mode.
         #expect(K.classify(kind: .flagsChanged, keyCode: 62, flags: K.maskControl | K.deviceRightControl) == .otherModifierDown)
     }
@@ -409,8 +419,8 @@ private func recording(at t0: Double = 0) -> HotkeyStateMachine {
         #expect(K.classify(kind: .flagsChanged, keyCode: 59, flags: down, config: config) == .leftOptionDown(othersHeld: true))
     }
 
-    @Test func defaultConfigIsUnchangedFromOriginalHardcodedBehavior() {
-        #expect(HotkeyKeyConfig.defaultConfig == HotkeyKeyConfig(holdKey: .leftOption, commandKey: .leftControl))
+    @Test func classifyUsesTheDefaultConfigWhenNoneIsGiven() {
+        #expect(HotkeyKeyConfig.defaultConfig == HotkeyKeyConfig(holdKey: .leftOption, commandKey: .rightOption))
         // classify() không truyền config ⇒ mặc định y hệt test cũ ở trên.
         let down = K.maskAlternate | K.deviceLeftOption
         #expect(K.classify(kind: .flagsChanged, keyCode: 58, flags: down) == K.classify(kind: .flagsChanged, keyCode: 58, flags: down, config: .defaultConfig))

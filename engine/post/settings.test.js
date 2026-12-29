@@ -57,6 +57,8 @@ test('update: kiểm kiểu/giá trị, từ chối khoá lạ, không ghi gì n
     { stt_language: 'fr' },
     { stt_language: 'VI' },
     { stt_language: 1 },
+    { app_rules: { 'com.example.app': 'translate' } },
+    { app_rules: { 'com.example.app': 'translate:EN' } },
     { translate_target: 'english' },
     { translate_target: '' },
     { translate_target: 1 },

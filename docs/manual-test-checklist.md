@@ -40,3 +40,11 @@ Dùng Mac Apple Silicon thật (ưu tiên thử macOS 14 và bản hiện hành)
 - [ ] Thêm một app vào **Giao việc cho agent**, nói một câu trên 20 từ có "đừng…": kết quả gọn, còn nguyên phủ định. Câu ngắn giữ nguyên lời.
 - [ ] Chọn vault thử, bấm ⌃⌘N, nói "nhắc tôi 3 giờ chiều mai gọi khách": có dòng trong nhật ký và một mục trong Lời nhắc. Từ chối quyền Lời nhắc: ghi chú vẫn được lưu và có báo.
 - [ ] Bật **Hiểu chữ quanh con trỏ**, nói tiếp giữa câu trong Notes: chữ đầu viết thường, tên riêng khớp với tên đã viết phía trước.
+
+## Nói tiếng Việt, ra tiếng Anh hoặc tiếng Trung
+
+- [ ] Giữ ⌥ trái, chạm ⇧ trái: thanh ghi báo dịch sang tiếng Anh. Giữ ⌥ trái, chạm ⌃ trái: tiếng Trung. Đang nói mà chạm phím kia: đổi ngôn ngữ, không huỷ câu. Nhả phím: chữ ra đúng ngôn ngữ đang hiện.
+- [ ] Giữ ⌥ trái rồi bấm ⌥ phải: vào Command Mode.
+- [ ] Menu › **Dịch sang tiếng Trung**: các câu sau đều ra tiếng Trung tới khi chọn chế độ khác.
+- [ ] Chế độ Tự động, thêm luật **Dịch sang tiếng Trung** cho một app: nói trong app đó ra tiếng Trung, app khác vẫn tiếng Việt.
+- [ ] Ngắt máy chủ LLM rồi dịch: không chèn gì, có báo lỗi; bật lại rồi bấm "Thử lại lần cuối" thì ra bản dịch.

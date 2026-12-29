@@ -31,7 +31,7 @@ struct OverviewView: View {
             if !PermissionsProgress.allGranted(model.permissions) { PermissionsCard(permissions: model.permissions) }
             TodayCard(controller: controller, historyEnabled: controller.historyEnabled, onOpenStats: onOpenStats)
             ModeCard(controller: controller, engineReady: model.engineReady)
-            ShortcutsCard()
+            ShortcutsCard(config: controller.hotkeyConfig, translateTarget: controller.cachedSettings.translateTarget)
             SystemDisclosure(model: model, controller: controller)
         }
         .onChange(of: model.lastError) { _, _ in lastErrorDismissed = false }
@@ -206,12 +206,20 @@ struct SectionTitle: View {
 // MARK: - Thẻ phím tắt
 
 private struct ShortcutsCard: View {
-    private let rows: [(keys: [String], text: String)] = [
-        (["⌥"], "Giữ để nói"),
-        (["⌥", "⌥"], "Bấm đúp: ghi rảnh tay"),
-        (["esc"], "Để huỷ"),
-        (["⌥", "⌃"], "Giữ để ra lệnh sửa chữ"),
-    ]
+    let config: HotkeyKeyConfig
+    let translateTarget: String
+    @AppStorage("quickTranslateEnabled") private var quickTranslate = true
+
+    private var rows: [(keys: [String], text: String)] {
+        let hold = config.holdKey == .leftOption ? "⌥" : config.holdKey.title
+        var rows = [([hold], "Giữ để nói"), ([hold, hold], "Bấm đúp: ghi rảnh tay"), (["esc"], "Để huỷ")]
+        if quickTranslate {
+            rows.append(([hold, "⇧"], TranslationTarget.action(for: TranslationTarget.preferredKey(translateTarget))))
+            if config.controlTranslates { rows.append(([hold, "⌃"], TranslationTarget.action(for: TranslationTarget.chinese.rawValue))) }
+        }
+        rows.append(([hold, config.commandKey.title], "Ra lệnh sửa chữ"))
+        return rows
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -223,7 +231,7 @@ private struct ShortcutsCard: View {
                         HStack(spacing: 4) {
                             ForEach(Array(row.keys.enumerated()), id: \.offset) { _, key in Keycap(symbol: key) }
                         }
-                        .frame(width: 80, alignment: .leading)
+                        .frame(minWidth: 80, alignment: .leading)
                         Text(row.text).font(.callout).lineLimit(1).minimumScaleFactor(0.85)
                     }
                 }
@@ -270,7 +278,8 @@ private struct ModeCard: View {
             LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
                 ForEach(DictationMode.allCases, id: \.self) { mode in
                     let label = ModeCloudLabel.text(mode, provider: current.llmProvider, cloudLlm: current.cloudLlm)
-                    ModeRow(title: mode.title, subtitle: mode.subtitle, symbol: symbol(for: mode), privacy: label,
+                    ModeRow(title: mode == .translate ? TranslationTarget.action(for: current.translateTarget) : mode.title,
+                            subtitle: mode.subtitle, symbol: symbol(for: mode), privacy: label,
                             selected: activeID == mode.rawValue, unavailable: ModeAvailability.disabledReason(
                                 mode, provider: current.llmProvider, cloudLlm: current.cloudLlm, localModelInstalled: localModelInstalled)) {
                         controller.mode = mode
@@ -374,27 +383,61 @@ private struct ModeRow: View {
     }
 }
 
-private struct TranslationControls: View {
-    let settings: AppSettings?
+/// Chọn ngôn ngữ đích của chế độ Dịch; dùng ở Tổng quan và Cài đặt › Chung.
+struct TranslationControls: View {
+    let settings: AppSettings
     let controller: AppController
-    @State private var target = "en"
-    @State private var formality: Tone = .neutral
+    @State private var choosingOther = false
     @State private var custom = ""
 
+    private static let main: [TranslationTarget] = [.english, .chinese]
+    private static let other = "other"
+
+    private var target: String { settings.translateTarget }
+    private var isMain: Bool { Self.main.contains { $0.rawValue == target } }
+    private var isOther: Bool { choosingOther || !isMain }
+
     var body: some View {
-        HStack {
-            Picker("Ngôn ngữ đích", selection: $target) {
-                ForEach(TranslationTarget.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
-                Text("Khác…").tag("custom")
-            }.onChange(of: target) { _, value in if value != "custom" { save(target: value) } }
-            if target == "custom" { TextField("Mã ISO", text: $custom).frame(width: 75).onSubmit { if TranslationValidation.isValidISOCode(custom) { save(target: custom.lowercased()) } } }
-            Picker("Mức trang trọng", selection: $formality) { ForEach(Tone.allCases, id: \.self) { Text($0.title).tag($0) } }
-                .onChange(of: formality) { _, value in Task { _ = await controller.applySettingsPatch(.init(translateFormality: value)) } }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            // Nhãn viết riêng: trong Form, Picker có nhãn giãn hết bề ngang nên đặt cạnh nhau sẽ tràn trang.
+            HStack {
+                Text("Dịch sang")
+                Picker("Dịch sang", selection: Binding(get: { isOther ? Self.other : target }, set: { value in
+                    choosingOther = value == Self.other
+                    if value != Self.other { save(value) }
+                })) {
+                    ForEach(Self.main, id: \.self) { Text($0.title).tag($0.rawValue) }
+                    Text("Khác").tag(Self.other)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                Text("Giọng").padding(.leading, Theme.Spacing.sm)
+                Picker("Giọng", selection: Binding(get: { settings.translateFormality }, set: { value in
+                    Task { _ = await controller.applySettingsPatch(.init(translateFormality: value)) }
+                })) {
+                    ForEach(Tone.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .fixedSize()
+            }
+            if isOther {
+                HStack {
+                    Text("Ngôn ngữ")
+                    Picker("Ngôn ngữ", selection: Binding(get: { target }, set: { save($0) })) {
+                        ForEach(TranslationTarget.allCases.filter { !Self.main.contains($0) }, id: \.self) { Text($0.title).tag($0.rawValue) }
+                        if isMain { Text("Chọn…").tag(target) }
+                        else if TranslationTarget(rawValue: target) == nil { Text(target.uppercased()).tag(target) }
+                    }
+                    .fixedSize()
+                    TextField("Mã ISO", text: $custom, prompt: Text("Mã ISO")).frame(width: 75)
+                        .onSubmit { if TranslationValidation.isValidISOCode(custom) { save(custom.lowercased()) } }
+                }
+            }
         }
+        .labelsHidden()
         .font(.footnote)
-        .onAppear { target = settings?.translateTarget ?? "en"; formality = settings?.translateFormality ?? .neutral }
     }
-    private func save(target: String) { guard TranslationValidation.isValidISOCode(target) else { return }; Task { _ = await controller.applySettingsPatch(.init(translateTarget: target)) } }
+
+    private func save(_ code: String) { Task { _ = await controller.applySettingsPatch(.init(translateTarget: code)) } }
 }
 
 // MARK: - Thẻ quyền

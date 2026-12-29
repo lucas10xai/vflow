@@ -10,6 +10,8 @@ import { createPostProcessor } from './index.js';
 
 /** Kịch bản theo tên model trong yêu cầu (chọn qua settings.llm_model/cfg.rewrite.model). */
 const SCENARIOS = {
+  note: (res) => reply(res, 200, { choices: [{ message: { content: 'Hello my friend today\n\n(Lưu ý: "bạn" có thể là tên người.)' } }] }),
+  zh: (res) => reply(res, 200, { choices: [{ message: { content: '你好，朋友' } }] }),
   ok: (res) => reply(res, 200, { choices: [{ message: { content: 'Hello my friend today' } }] }),
   lead_in: (res) => reply(res, 200, { choices: [{ message: { content: "Here's the translation: Hello" } }] }),
   vi_passthrough: (res) => reply(res, 200, { choices: [{ message: { content: 'Xin chào bạn hôm nay' } }] }),
@@ -41,7 +43,7 @@ async function startServer(t) {
   return { url: `http://127.0.0.1:${server.address().port}/v1`, requests };
 }
 
-/** @param {{url:string}} srv @param {{model?:string, timeout_ms?:number, cloudLlm?:boolean, target?:string, formality?:string}} [o] */
+/** @param {{url:string}} srv @param {{extra?:object, model?:string, timeout_ms?:number, cloudLlm?:boolean, target?:string, formality?:string}} [o] */
 function setup(t, srv, o = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'vflow-post-translate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -49,7 +51,7 @@ function setup(t, srv, o = {}) {
   writeFileSync(keyFile, 'khoa-gia-khong-phai-bi-mat\n', { mode: 0o600 });
   const dictionaryPath = join(dir, 'dictionary.json');
   writeFileSync(dictionaryPath, JSON.stringify({ entries: [{ term: 'deploy', spoken: ['đi plôi'] }] }));
-  const settings = { get: () => ({ cloud_llm: o.cloudLlm ?? true, translate_target: o.target ?? 'en', translate_formality: o.formality ?? 'neutral' }) };
+  const settings = { get: () => ({ cloud_llm: o.cloudLlm ?? true, translate_target: o.target ?? 'en', translate_formality: o.formality ?? 'neutral', ...o.extra }) };
   const config = { rewrite: { url: srv.url, model: o.model ?? 'ok', timeout_ms: o.timeout_ms ?? 500, key_file: keyFile } };
   const p = createPostProcessor({ dictionaryPath, config, settings, log: () => {} });
   return { p, dictionaryPath };
@@ -66,9 +68,9 @@ test('process mode=translate thành công: qua từ điển trước, chỉ gử
   assert.equal(r.degraded_reason, null);
   assert.deepEqual(r.applied.filter((a) => a.type === 'dictionary'), [{ type: 'dictionary', from: 'đi plôi', to: 'deploy' }]);
   const sent = srv.requests.at(-1).json;
-  assert.equal(sent.messages[1].content, 'anh deploy xong rồi');
-  assert.match(sent.messages[0].content, /\ben\b/);
-  assert.match(sent.messages[0].content, /formal/);
+  assert.equal(sent.messages[1].content, '<text>\nanh deploy xong rồi\n</text>');
+  assert.match(sent.messages[0].content, /tiếng Anh/);
+  assert.match(sent.messages[0].content, /trang trọng/);
 });
 
 test('guard dịch chặn lời dẫn/nguyên văn tiếng Việt/độ dài bất thường ⇒ text rỗng (KHÔNG chèn nguyên văn), degraded_reason=translate_guard', async (t) => {
@@ -140,4 +142,44 @@ test('auto KHÔNG BAO GIỜ tự chọn translate, dù app được ánh xạ t�
   assert.notEqual(r.mode, 'translate');
   assert.equal(r.mode, 'normal');
   assert.equal(srv.requests.length, 0);
+});
+
+test('translate:<mã> dịch đúng ngôn ngữ đó, không theo translate_target; kết quả báo mode translate', async (t) => {
+  const srv = await startServer(t);
+  const { p } = setup(t, srv, { model: 'zh', target: 'en' });
+  const r = await p.process({ textRaw: 'xin chào bạn', mode: 'translate:zh' });
+  assert.equal(r.text, '你好，朋友');
+  assert.equal(r.mode, 'translate');
+  assert.match(srv.requests.at(-1).json.messages[0].content, /tiếng Trung giản thể/);
+  await assert.rejects(p.process({ textRaw: 'a', mode: 'translate:en-US' }), { code: 'bad_request' });
+});
+
+test('luật app/website dịch tự động ở auto, thắng agent_apps; chế độ chọn tay không bị luật đổi', async (t) => {
+  const srv = await startServer(t);
+  const app = 'com.example.chat';
+  const long = 'xin chào bạn hôm nay mình muốn hỏi về đơn hàng đã đặt tuần trước không biết bao giờ thì giao tới nơi cho mình vậy bạn';
+  const { p } = setup(t, srv, { model: 'zh', target: 'en', extra: { app_rules: { [app]: 'translate:zh' }, site_rules: { 'example.com': 'clean' }, agent_apps: [app] } });
+  assert.equal((await p.process({ textRaw: long, mode: 'auto', app })).mode, 'translate');
+  assert.match(srv.requests.at(-1).json.messages[0].content, /tiếng Trung/);
+  assert.equal(srv.requests.length, 1);
+  assert.equal((await p.process({ textRaw: 'xin chào', mode: 'auto', app, site: 'example.com' })).mode, 'clean');
+  assert.equal((await p.process({ textRaw: 'xin chào', mode: 'clean', app })).mode, 'clean');
+  assert.equal(srv.requests.length, 1);
+});
+
+test('luật dịch khi đám mây tắt: không chèn tiếng Việt vào app cần tiếng khác', async (t) => {
+  const srv = await startServer(t);
+  const { p } = setup(t, srv, { cloudLlm: false, extra: { app_rules: { 'com.example.chat': 'translate:en' } } });
+  const r = await p.process({ textRaw: 'xin chào', mode: 'auto', app: 'com.example.chat' });
+  assert.equal(r.text, '');
+  assert.equal(r.degraded_reason, 'cloud_disabled');
+  assert.equal(srv.requests.length, 0);
+});
+
+test('chú thích model tự thêm sau bản dịch không được chèn', async (t) => {
+  const srv = await startServer(t);
+  const { p } = setup(t, srv, { model: 'note' });
+  const r = await p.process({ textRaw: 'xin chào bạn hôm nay', mode: 'translate:en' });
+  assert.equal(r.text, 'Hello my friend today');
+  assert.equal(r.degraded, false);
 });
