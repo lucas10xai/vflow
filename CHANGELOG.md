@@ -4,6 +4,8 @@
 
 ## [Chưa phát hành]
 
+## [0.4.0] - 2026-12-29
+
 ### Thêm
 - **Nói tiếng Việt, ra tiếng Anh hoặc tiếng Trung:** menu có sẵn *Dịch sang tiếng Anh* và *Dịch sang tiếng Trung*; ở Tổng quan và Cài đặt đổi ngôn ngữ bằng một lần bấm. Giữ phím nói rồi chạm ⇧ trái để câu đó ra tiếng Anh, chạm ⌃ trái để ra tiếng Trung; chạm nhầm thì chạm phím kia để đổi.
 - **Tự dịch theo ứng dụng hoặc website:** thêm luật *Dịch sang tiếng Anh/Trung* ở Cài đặt › Ứng dụng, dùng khi chế độ là Tự động. Mặc định không có luật nào.
@@ -12,6 +14,10 @@
 - **Command Mode mặc định chuyển từ ⌃ trái sang ⌥ phải** (giữ ⌥ trái rồi bấm ⌥ phải), nhường ⌃ trái cho dịch tiếng Trung. Muốn dùng lại ⌃ trái: Cài đặt › Giọng nói › Command Mode; khi đó ⌃ trái không dịch.
 - Bản dịch tự nhiên hơn: câu hỏi và câu nhờ được dịch thay vì bị trả lời, giữ nguyên lệnh và thuật ngữ. Tên người Việt giữ nguyên dấu, dấu câu tiếng Trung đúng kiểu, bỏ lời chú thích model tự thêm. Kết quả sai ngôn ngữ đích thì bị chặn, không chèn.
 - Máy chủ LLM lỗi khi dịch: báo rõ là do máy chủ và nhắc kiểm tra đăng nhập.
+
+### Đã biết
+- Dịch cần máy chủ LLM bạn tự cấu hình; chữ (không phải âm thanh) được gửi tới đó.
+- Tên người hai chữ dễ lẫn với từ thường (ví dụ "quốc bảo") có thể bị hiểu sai khi dịch; thêm tên đó vào Từ điển để viết hoa sẵn.
 
 ## [0.3.1] - 2026-12-27
 
