@@ -1,6 +1,6 @@
 cask "vflow" do
-  version "0.3.1"
-  sha256 "c8aa3aa46cb829b333294acd2084064b682b86b71ad5533d5cb18d9dc1a8305c"
+  version "0.4.0"
+  sha256 "ea97b907c70c5d90df01e836a84915c8a4a528c457e455c28761a05ec49792b1"
 
   url "https://github.com/lucas10xai/vflow/releases/download/v#{version}/vflow-#{version}-macos-arm64.zip"
   name "vflow"
