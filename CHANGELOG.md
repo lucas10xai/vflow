@@ -4,12 +4,17 @@
 
 ## [Chưa phát hành]
 
+## [0.5.0] - 2026-12-30
+
 ### Thêm
 - **Tài nguyên máy** (thanh bên › Công cụ, ⌘9): CPU, bộ nhớ, mạng, ổ đĩa và pin, cập nhật mỗi 2 giây, kèm đồ thị 2 phút gần nhất. Số liệu chỉ đọc trên máy, không cần quyền nào.
 - **Dê chạy trên thanh menu** (mặc định tắt, bật ở mục Tài nguyên máy): CPU và bộ nhớ dùng càng nhiều, dê chạy càng nhanh, bấm vào dê để xem số liệu; có thể hiện thêm % CPU hoặc bộ nhớ bên cạnh. Bật "Giảm chuyển động" của macOS thì dê đứng yên.
 
 ### Sửa
 - Bấm biểu tượng vflow trên thanh menu khi một app khác đang toàn màn hình: menu giờ hiện ra, trước đây biểu tượng chỉ sáng lên.
+
+### Đã biết
+- Thanh menu đầy hoặc có notch: macOS có thể giấu dê. Giữ ⌘ rồi kéo dê sang phải để đổi chỗ.
 
 ## [0.4.0] - 2026-12-29
 
