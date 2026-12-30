@@ -4,16 +4,45 @@
 
 ## [Chưa phát hành]
 
+## [0.6.0] - 2026-12-30
+
 ### Thêm
 - **Đổi tệp bằng cách kéo** (thanh bên › Công cụ › Đổi tệp, ⌘0; mặc định tắt): đang kéo tệp ở bất cứ đâu, chạm ⇧ để hiện vòng chọn quanh con trỏ rồi thả vào định dạng muốn đổi. Tệp mới nằm cạnh tệp gốc, tệp gốc giữ nguyên, tất cả chạy trên máy.
   - **Định dạng:** ảnh (JPG, PNG, HEIC, AVIF, TIFF, GIF, BMP, PDF; đọc cả RAW, WebP, SVG), video (MP4, MOV, GIF, tách tiếng), âm thanh (M4A, WAV, FLAC, AIFF), PDF (ảnh từng trang, chữ, DOCX), tài liệu (PDF, DOCX, RTF, ODT, HTML, TXT; đọc cả Markdown), phụ đề (SRT, VTT, TXT), gói nén (ZIP, TAR.GZ; đọc cả RAR, 7Z).
   - **Tiếng và video ra phụ đề SRT hoặc chữ** bằng model nhận dạng đang chọn.
-  - **Chạm ⌘ khi vòng đang mở để đổi sang công cụ:** nén, thu nhỏ, xoay, xoá nền ảnh, xoá thông tin ẩn (vị trí chụp…), lấy chữ, đọc mã QR, ghép và tách PDF, bỏ tiếng, lấy ảnh từ video, nối, giải nén.
+  - **Gắn phụ đề vào hình:** thả video vào "Gắn phụ đề" là ra bản có chữ sẵn trên hình; kéo video cùng một tệp SRT/VTT thì dùng đúng phụ đề đó. "Phụ đề Anh", "Phụ đề Trung" dịch lời thoại qua bộ dịch đang chọn ở Cài đặt (có thể là đám mây).
+  - **Chạm ⌘ khi vòng đang mở để đổi sang công cụ:** sửa ảnh, nén, nén xuống dưới số MB tự đặt, thu cạnh dài về số px tự đặt, xoay, xoá nền ảnh, xoá thông tin ẩn (vị trí chụp…), lấy chữ, đọc mã QR, ghép và tách PDF, cắt đoạn video/âm thanh, khung dọc 9:16 bám theo khuôn mặt, bỏ tiếng, lấy ảnh từ video, nối, giải nén.
   - **Chạm ⌃ để đổi sang thao tác:** AirDrop, để tạm trong khay nổi, chép tệp, chép đường dẫn, chép/chuyển tới thư mục, mở Terminal tại đó.
-  - Máy có sẵn ffmpeg thì có thêm MP3, WebP, WebM, MKV, Opus, cân âm lượng và đọc MKV, WebM, AVI, WMV, OGG.
+  - **Công thức:** gộp nhiều bước vào một ô, ví dụ "cạnh 1600 px → xoá thông tin ẩn → WebP".
+  - **Kéo ảnh từ trình duyệt, Photos, ứng dụng khác** cũng mở được vòng; kết quả ra thư mục Downloads.
+  - Máy có sẵn ffmpeg thì có thêm MP3, WebM, MKV, Opus, cân âm lượng và đọc MKV, WebM, AVI, WMV, OGG; có `cwebp` (`brew install webp`) thì ghi được WebP.
+- **Quay rồi dựng màn hình** (thanh bên › Công cụ › Quay màn hình, ⌘R; hoặc ⌃⌘E): bảng quay có thêm kiểu "Quay rồi dựng", đứng đầu danh sách. Dừng quay là trình dựng mở ra; mọi chỉnh sửa hoàn tác được và không đụng bản quay gốc.
+  - **Tự zoom** theo cú bấm chuột, đi theo con trỏ; thêm, kéo, đổi độ phóng và điểm nhìn bằng tay.
+  - **Khung và nền:** màu, chuyển màu hoặc ảnh riêng, lề, bo góc, bóng; tỉ lệ 16:9, 9:16, 1:1, 4:3, 3:4.
+  - **Con trỏ** vẽ lại sắc nét: đổi cỡ, làm mượt, ẩn khi đứng yên, vòng sáng khi bấm. Hiện phím tắt đã bấm; chữ gõ thường không bao giờ được ghi.
+  - **Webcam** ghi riêng: đổi dáng, cỡ, chỗ đặt, lật gương, làm mờ nền; từng đoạn có thể chỉ webcam, ẩn webcam hoặc chia đôi.
+  - **Dòng thời gian:** cắt đôi, xoá, đổi thứ tự, tốc độ 0,5× tới 8×; vùng che (làm mờ, ô vuông, làm nổi), chữ, nhạc nền, âm lượng micro và tiếng máy riêng.
+  - **Phụ đề** chép bằng model đang chọn, sửa tại chỗ, dịch, và bỏ luôn đoạn phim của một câu.
+  - Mở được video có sẵn để dựng. Xuất MP4 720p, 1080p, 4K ở 30 hoặc 60 hình/giây, hoặc GIF.
+- **Hướng dẫn trong app** (chân thanh bên, menu Trợ giúp): bài cho từng tính năng, tìm được không cần dấu, phím tắt trong bài theo đúng phím bạn đang đặt, có nút mở thẳng tính năng. Nút **?** ở thanh công cụ, hoặc ⌘/, mở đúng bài của mục đang xem.
+- **`vflow convert`** và hai công cụ MCP `list_conversions`, `convert_files`: agent và script gọi được phần đổi tệp.
+
+### Thay đổi
+- **Nhẹ máy hơn:**
+  - Model nhanh nhận dạng bằng 2 luồng thay vì 4: bớt khoảng 40% CPU mỗi câu, câu 10 giây chậm thêm khoảng 0,02 giây.
+  - Model tự nhả khỏi bộ nhớ sau 5 phút không dùng (trước là 15), và tự nạp lại ngay khi bấm phím nói. Đổi ở Cài đặt › Nâng cao.
+  - Cửa sổ chưa mở thì chưa dựng giao diện (có ích khi tắt "Hiện cửa sổ khi mở app").
+  - Chữ chạy trực tiếp chỉ nhận dạng 20 giây cuối và nghỉ khi bạn ngừng nói, nên ghi rảnh tay lâu không nặng dần.
+  - Khi không ai xem, vflow đánh thức máy thưa hơn nhiều. Dê chạy chậm hơn khi máy bận, và đứng yên ở chế độ nguồn điện thấp.
+
+### Sửa
+- ⌘V, ⌘C, ⌘X, ⌘A, ⌘Z không có tác dụng trong các ô nhập của cửa sổ vflow (Từ điển, Snippets, Cài đặt…).
+- Quay màn hình: màu đậm không còn nhạt hơn thật; bảng chọn nguồn quay không còn biến mất khi gọi bằng phím tắt từ app khác; bảng điều khiển nằm ở mép dưới thay vì giữa màn hình.
+- Bật dê trên thanh menu mà chưa từng bấm vào nó: thoát app (hoặc tắt dê) làm vflow sập và để engine chạy lại một mình. Lỗi có từ 0.5.0.
 
 ### Đã biết
-- Đổi PDF sang DOCX chỉ giữ chữ, không giữ cách dàn trang. Chưa có trình sửa ảnh/PDF, cắt video, và chưa đọc bảng tính, trình chiếu, Pages, EPUB.
+- Đổi PDF sang DOCX chỉ giữ chữ, không giữ cách dàn trang. Chưa có trình sửa PDF, và chưa đọc bảng tính, trình chiếu, Pages, EPUB.
+- Trình dựng quay màn hình: chưa ghép được nhiều bản quay, chưa có hiệu ứng chuyển cảnh, và không có link chia sẻ (vflow không có máy chủ).
 
 ## [0.5.0] - 2026-12-30
 

@@ -54,7 +54,7 @@ mode="$(client/scripts/sign-release.sh "$app")" || exit 1
 codesign --verify --deep --strict "$app"
 node client/scripts/check-release-engine.mjs "$app"
 
-version=0.5.0 # Đổi thành phiên bản đang dựng
+version=0.6.0 # Đổi thành phiên bản đang dựng
 work="$(mktemp -d)"
 mkdir "$work/stage" "$work/dist"
 ditto "$app" "$work/stage/VFlow.app"
