@@ -290,6 +290,14 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
    **KỲ VỌNG:** viên thuốc đen lơ lửng ngay dưới notch, MỌC RA từ notch (nhún nhẹ) khi bắt đầu ghi, chữ "Đang nghe" ở giữa; ánh sáng trắng lạnh/xanh dịu chạy dọc MÉP DƯỚI viên (KHÔNG sặc sỡ), sáng và dày hơn khi nói to, mờ khi im. Nhả phím ⇒ thu về notch rồi biến mất, không chớp. Ghi khoá/lệnh/dịch đổi nhãn; đang xử lý ánh sáng "thở" chậm; lỗi ⇒ ánh sáng và chữ chuyển đỏ. Chữ chạy trực tiếp (Cỡ Vừa/Lớn) nằm dưới nhãn, xuống dòng đúng. Luôn đen ở cả giao diện Sáng/Tối. Giảm chuyển động ⇒ ánh sáng đứng yên, không nhún, chỉ mờ hiện/ẩn. Toàn màn hình vẫn nằm giữa, dưới notch. Màn không notch: ngay dưới thanh menu. Không cướp focus; bấm vào thanh menu dưới vùng trong suốt của HUD vẫn ăn.
    **DẤU HIỆU SAI:** viên lệch tâm notch; ánh sáng bị cắt thành đường thẳng hoặc loá thành mảng trắng; ánh sáng đứng yên khi nói; thấy khung/khối trắng quanh viên; viên còn sót sau khi xong; chớp/nhảy khi chữ trực tiếp dài ra; bấm thanh menu dưới vùng HUD không ăn; HUD hiện sai màn hình.
 
+**L4a. Tài nguyên máy và dê trên thanh menu**
+1. ⌘9 ⇒ mục Tài nguyên máy, sau vài giây đủ số CPU, bộ nhớ, mạng, ổ đĩa (và pin nếu là laptop). So với Activity Monitor.
+2. Bật "Dê chạy trên thanh menu" ⇒ dê hiện cạnh các biểu tượng khác, đúng màu trên thanh menu sáng và tối. Chạy `yes > /dev/null` ở vài cửa sổ Terminal ⇒ dê chạy nhanh lên; tắt đi ⇒ chậm lại.
+3. Bấm vào dê ⇒ bảng số liệu; bấm ra ngoài ⇒ bảng đóng. "Mở vflow" ⇒ cửa sổ chính ở đúng mục.
+4. Đổi "Số bên cạnh dê" ⇒ số hiện, các biểu tượng bên cạnh không nhảy khi số đổi. Tắt dê ⇒ biểu tượng biến mất.
+5. Bật Cài đặt hệ thống › Trợ năng › Giảm chuyển động ⇒ dê đứng yên.
+6. Cho một app khác toàn màn hình, đưa chuột lên mép trên: bấm dê ⇒ có bảng số liệu; bấm biểu tượng vflow ⇒ có menu, cả menu con "Chụp màn hình hẹn giờ".
+
 **L4b. Chụp màn hình (kiểu Zalo)** — cần quyền Ghi màn hình; thử trên màn hình thật (không có công cụ chụp ngoài màn hình cho đường chụp thật)
 1. Mở một cửa sổ có chữ (Notes/Safari). Bấm **⌃⌘A**. Lần đầu: hộp thoại hệ thống xin quyền Ghi màn hình ⇒ bật vflow ở Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Ghi màn hình, **thoát hẳn và mở lại vflow**, bấm lại ⌃⌘A. (Hoặc menu thanh trạng thái › "Chụp màn hình".)
 2. Rê chuột qua các cửa sổ (chưa bấm): từng cửa sổ có viền xanh sáng. **Bấm** một cửa sổ ⇒ chọn cả cửa sổ. Esc, chụp lại, lần này **kéo** chọn một vùng bất kỳ (thử kéo ngược chiều).

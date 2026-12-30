@@ -144,6 +144,8 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         // khi mở cửa sổ, phục vụ việc khác).
         if tab == .stats || tab == .history || tab == .dictionary || tab == .snippets || tab == .settings {
             try? await Task.sleep(for: .milliseconds(500))
+        } else if tab == .system { // CPU và mạng cần ít nhất hai lần đo
+            try? await Task.sleep(for: .seconds(SystemMonitor.interval * 3))
         }
         OffscreenRender.captureRealWindow(window, colorScheme: OffscreenRender.colorScheme, to: path)
     }
@@ -175,7 +177,7 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
 }
 
 /// Cửa sổ chính: thanh bên có logo+tên ở đầu, các mục xếp theo nhóm (`MainTab.Group`), Cài đặt cố định ở
-/// chân + nội dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘8 chuyển mục, ⌘, mở Cài đặt.
+/// chân + nội dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘9 chuyển mục, ⌘, mở Cài đặt.
 struct MainWindowView: View {
     @ObservedObject var viewModel: StatusWindowViewModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -272,7 +274,7 @@ struct MainWindowView: View {
                        onSelect: { viewModel.selectedTab = $0 })
     }
 
-    /// ⌘1…⌘8 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
+    /// ⌘1…⌘9 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
             Button("") { viewModel.selectedTab = tab }
@@ -293,6 +295,7 @@ struct MainWindowView: View {
         case .snippets: SnippetsView(model: model, controller: controller)
         case .files: FileTranscribeView(app: controller)
         case .meetings: MeetingsView(app: controller)
+        case .system: SystemMonitorView(monitor: controller.systemMonitor, active: viewModel.openWindow != nil || OffscreenRender.enabled)
         case .settings:
             SettingsPage(model: model, controller: controller, pane: $viewModel.settingsPane, subpage: $viewModel.settingsSubpage)
         }

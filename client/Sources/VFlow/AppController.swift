@@ -26,6 +26,7 @@ final class AppController: NSObject {
     lazy var fileTranscriptions = FileTranscribeQueue(app: self)
     lazy var urlCommandRouter = UrlCommandRouter(app: self)
     lazy var updateChecker = UpdateChecker(app: self)
+    private(set) lazy var systemMonitor = SystemMonitor(defaults: defaults)
     private var supervisor: EngineSupervisor?
     /// Spec engine đã resolve (nếu thành công) — nguồn duy nhất cho cổng thật, tách khỏi
     /// `supervisor` để `resolvedPort()` không bao giờ suy đoán cổng mặc định (xem `EnginePortResolution`).
@@ -705,6 +706,7 @@ final class AppController: NSObject {
     func start(initialTab: MainTab = .overview) {
         menu = StatusMenu(controller: self)
         menu.setVisible(showMenuBarIcon)
+        systemMonitor.start { [weak self] in self?.openStatusWindow(tab: .system) }
         statusWindow = StatusWindowController(controller: self, initialTab: initialTab)
         welcomeWindow = WelcomeWindowController(controller: self)
         recorder.onLevel = { [weak self] l in self?.overlay.setLevel(l); self?.processVoiceActivity(level: l) }
@@ -822,6 +824,7 @@ final class AppController: NSObject {
     /// Thoát: đóng các lượt thu trước, engine con cuối cùng.
     func shutdown() async {
         shuttingDown = true
+        systemMonitor.stop()
         hotkeys.stop()
         hotkeyRetryTimer?.invalidate()
         tickTimer?.invalidate()
