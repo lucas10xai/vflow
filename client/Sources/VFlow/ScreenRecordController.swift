@@ -9,17 +9,41 @@ final class ScreenRecordController: NSObject {
     private enum Source {
         case display(ScreenRecordDisplay), region(ScreenRecordDisplay), window(CGWindowID, pid_t)
     }
+    private enum Format: Int, CaseIterable {
+        case studio, movie, gif
+        var title: String {
+            switch self {
+            case .studio: "Quay rồi dựng · zoom, nền, webcam"
+            case .movie: "MP4 · H.264"
+            case .gif: "GIF · không có tiếng"
+            }
+        }
+        var info: String {
+            switch self {
+            case .studio: "Dừng quay là mở trình dựng. Phím tắt được ghi để hiện lên hình; chữ gõ thường không bao giờ được ghi."
+            case .movie: "Khi chọn micro, hãy dừng quay trước khi dùng đọc chính tả."
+            case .gif: "GIF có thể rất nặng · tối đa \(ScreenRecordDimensions.gifMaxSeconds) giây, \(ScreenRecordDimensions.gifFPS) hình/giây, cạnh dài \(ScreenRecordDimensions.gifMaxEdge) px."
+            }
+        }
+    }
     private struct Selection {
         let source: Source
         var rect: CGRect?
-        let gif: Bool
+        let format: Format
         let systemAudio: Bool
         let microphone: Bool
+        var camera: String?
+        var keys = false
+        var gif: Bool { format == .gif }
     }
+    /// Việc làm với bản quay để dựng sau khi dừng.
+    private enum Outcome { case keep, discard, restart }
     private struct Pending: Codable, Sendable {
         let id: UUID
         let destination: URL
         let gif: Bool
+        /// Bản quay để dựng: tệp nằm trong thư mục dự án và giữ nguyên tên. `nil` ở nhật ký của bản vflow cũ.
+        var studio: Bool?
         var movie: URL { stage("mp4") }
         var animation: URL { stage("gif") }
 
@@ -45,6 +69,14 @@ final class ScreenRecordController: NSObject {
     private var formatPicker: NSPopUpButton?
     private var systemButton: NSButton?
     private var micButton: NSButton?
+    private var cameraPicker: NSPopUpButton?
+    private var keysButton: NSButton?
+    private var cameras: [AVCaptureDevice] = []
+    private var camera: ScreenRecordCamera?
+    private var bubble: ScreenRecordCameraBubble?
+    private var inputRecorder: StudioInputRecorder?
+    private var folder: StudioFolder?
+    private var outcome = Outcome.keep
     private var infoLabel: NSTextField?
     private var nextButton: NSButton?
     private var sources: [Source] = []
@@ -63,6 +95,11 @@ final class ScreenRecordController: NSObject {
 
     private static let pendingKey = "screenRecordPendingFiles"
     private static let quitNoteKey = "screenRecordQuitNote"
+    private static let formatKey = "screenRecordFormat"
+    private static let systemKey = "screenRecordSystemAudio"
+    private static let micKey = "screenRecordMicrophone"
+    private static let cameraKey = "screenRecordCamera"
+    private static let keysKey = "screenRecordKeys"
 
     init(app: AppController) { self.app = app }
     var isActive: Bool { state.phase != .idle }
@@ -121,18 +158,31 @@ final class ScreenRecordController: NSObject {
         guard ScreenRecordPermission.ensure(defaults: app.defaults), state.apply(.select) else { return }
         let id = UUID()
         activeID = id
-        let panel = ScreenRecordPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        // Gọi bằng phím tắt khi app khác đang đứng trước: macOS có thể không cho vflow lên trước, nên bảng phải tự hiện được.
+        let panel = ScreenRecordPanel(contentRect: .zero, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Quay màn hình"
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.onEscape = { [weak self] in self?.cancel() }
         let source = NSPopUpButton(frame: .zero, pullsDown: false)
         source.addItem(withTitle: "Đang tìm màn hình và cửa sổ…")
         source.isEnabled = false
         let format = NSPopUpButton(frame: .zero, pullsDown: false)
-        format.addItems(withTitles: ["MP4 · H.264", "GIF · không có tiếng"])
+        format.addItems(withTitles: Format.allCases.map(\.title))
+        format.selectItem(at: Format(rawValue: app.defaults.integer(forKey: Self.formatKey))?.rawValue ?? 0)
         format.target = self
         format.action = #selector(updateFormat)
         let system = NSButton(checkboxWithTitle: "Tiếng máy", target: nil, action: nil)
+        system.state = app.defaults.bool(forKey: Self.systemKey) ? .on : .off
         let mic = NSButton(checkboxWithTitle: "Micro mặc định", target: nil, action: nil)
+        mic.state = app.defaults.bool(forKey: Self.micKey) ? .on : .off
+        let keys = NSButton(checkboxWithTitle: "Phím tắt", target: nil, action: nil)
+        keys.state = app.defaults.object(forKey: Self.keysKey) as? Bool ?? true ? .on : .off
+        cameras = ScreenRecordCamera.devices()
+        let camera = NSPopUpButton(frame: .zero, pullsDown: false)
+        camera.addItems(withTitles: ["Không quay webcam"] + cameras.map { "Webcam: \($0.localizedName)" })
+        if let saved = app.defaults.string(forKey: Self.cameraKey), let index = cameras.firstIndex(where: { $0.uniqueID == saved }) { camera.selectItem(at: index + 1) }
         let info = NSTextField(labelWithString: "")
         info.maximumNumberOfLines = 3
         info.lineBreakMode = .byWordWrapping
@@ -141,7 +191,7 @@ final class ScreenRecordController: NSObject {
         next.keyEquivalent = "\r"
         let cancel = NSButton(title: "Hủy", target: self, action: #selector(cancelSelection))
         cancel.keyEquivalent = "\u{1b}"
-        let stack = NSStackView(views: [source, format, NSStackView(views: [system, mic]), info, NSStackView(views: [cancel, next])])
+        let stack = NSStackView(views: [source, format, camera, NSStackView(views: [mic, system, keys]), info, NSStackView(views: [cancel, next])])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -152,13 +202,15 @@ final class ScreenRecordController: NSObject {
         formatPicker = format
         systemButton = system
         micButton = mic
+        cameraPicker = camera
+        keysButton = keys
         infoLabel = info
         nextButton = next
         self.panel = panel
         updateFormat()
         panel.center()
-        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
 
         work = Task { [weak self] in
             do {
@@ -189,24 +241,49 @@ final class ScreenRecordController: NSObject {
         }
     }
 
+    private var chosenFormat: Format { formatPicker.flatMap { Format(rawValue: $0.indexOfSelectedItem) } ?? .studio }
+
     @objc private func updateFormat() {
-        let gif = formatPicker?.indexOfSelectedItem == 1
-        systemButton?.isEnabled = !gif
-        micButton?.isEnabled = !gif
-        infoLabel?.stringValue = gif
-            ? "GIF có thể rất nặng · tối đa \(ScreenRecordDimensions.gifMaxSeconds) giây, \(ScreenRecordDimensions.gifFPS) hình/giây, cạnh dài \(ScreenRecordDimensions.gifMaxEdge) px."
-            : "Khi chọn micro, hãy dừng quay trước khi dùng đọc chính tả."
+        let format = chosenFormat
+        systemButton?.isEnabled = format != .gif
+        micButton?.isEnabled = format != .gif
+        cameraPicker?.isEnabled = format == .studio && !cameras.isEmpty
+        keysButton?.isEnabled = format == .studio
+        infoLabel?.stringValue = format.info
     }
 
     @objc private func cancelSelection() { cancel() }
 
     @objc private func chooseSource() {
         guard state.phase == .selecting, let index = sourcePicker?.indexOfSelectedItem, sources.indices.contains(index) else { return }
-        let gif = formatPicker?.indexOfSelectedItem == 1
-        let choice = Selection(source: sources[index], gif: gif, systemAudio: !gif && systemButton?.state == .on,
-                               microphone: !gif && micButton?.state == .on)
+        let format = chosenFormat, cameraIndex = (cameraPicker?.indexOfSelectedItem ?? 0) - 1
+        let camera = cameras.indices.contains(cameraIndex) ? cameras[cameraIndex].uniqueID : nil
+        app.defaults.set(format.rawValue, forKey: Self.formatKey)
+        app.defaults.set(systemButton?.state == .on, forKey: Self.systemKey)
+        app.defaults.set(micButton?.state == .on, forKey: Self.micKey)
+        app.defaults.set(keysButton?.state == .on, forKey: Self.keysKey)
+        app.defaults.set(camera, forKey: Self.cameraKey)
+        let choice = Selection(source: sources[index], format: format, systemAudio: format != .gif && systemButton?.state == .on,
+                               microphone: format != .gif && micButton?.state == .on,
+                               camera: format == .studio ? camera : nil, keys: format == .studio && keysButton?.state == .on)
         if case .region(let display) = choice.source { pickRegion(display, choice: choice) }
-        else { chooseSaveLocation(choice) }
+        else { proceed(choice) }
+    }
+
+    private func proceed(_ choice: Selection) {
+        guard choice.format == .studio else { return chooseSaveLocation(choice) }
+        panel?.orderOut(nil)
+        panel = nil
+        do {
+            let folder = try StudioFolder.create(named: StudioFolder.dateName("Bản quay"))
+            try JSONEncoder().encode(StudioFolder.Recording(microphone: choice.microphone, systemAudio: choice.systemAudio)).write(to: folder.recording)
+            self.folder = folder
+            app.hideMainWindow()
+            begin(choice, destination: folder.screen)
+        } catch {
+            cancel()
+            app.setError("Không tạo được dự án quay: \(error.localizedDescription)", showOverlay: true)
+        }
     }
 
     private func pickRegion(_ display: ScreenRecordDisplay, choice: Selection) {
@@ -223,7 +300,7 @@ final class ScreenRecordController: NSObject {
         let region = ScreenRecordRegionView(frame: CGRect(origin: .zero, size: display.frame.size)) { [weak self] rect in
             var choice = choice
             choice.rect = ScreenRecordDimensions.sourceRect(selection: rect, display: display.frame)
-            if choice.rect != nil { self?.chooseSaveLocation(choice) }
+            if choice.rect != nil { self?.proceed(choice) }
         }
         let hint = NSTextField(labelWithString: "Kéo để chọn vùng quay · Esc để hủy")
         hint.backgroundColor = .black
@@ -288,6 +365,21 @@ final class ScreenRecordController: NSObject {
                     if permission == .notDetermined, PermissionKind.promptsEnabled { allowed = await AVCaptureDevice.requestAccess(for: .audio) }
                     guard allowed else { throw ScreenRecordIssue.message("Chưa cấp quyền Micro. Hãy cấp quyền hoặc quay không có micro.") }
                 }
+                if let deviceID = choice.camera {
+                    guard await ScreenRecordCamera.hasAccess() else { throw ScreenRecordIssue.message("Chưa cấp quyền Camera. Hãy bật vflow ở Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Camera, hoặc quay không có webcam.") }
+                    let camera = ScreenRecordCamera()
+                    self.camera = camera
+                    try await camera.start(deviceID: deviceID)
+                    guard !Task.isCancelled, self.activeID == id else { return }
+                    self.bubble = ScreenRecordCameraBubble(session: camera.session, on: (NSScreen.main ?? NSScreen.screens[0]).visibleFrame)
+                }
+                if choice.format == .studio {
+                    for seconds in [3, 2, 1] {
+                        self.clockLabel?.stringValue = "Bắt đầu sau \(seconds)…"
+                        try await Task.sleep(for: .seconds(1))
+                    }
+                    self.clockLabel?.stringValue = "Đang mở nguồn…"
+                }
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 guard !Task.isCancelled, self.activeID == id else { return }
                 let filter = try self.filter(choice.source, in: content)
@@ -297,10 +389,12 @@ final class ScreenRecordController: NSObject {
                                                               maxEdge: choice.gif ? ScreenRecordDimensions.gifMaxEdge : ScreenRecordDimensions.mp4MaxEdge) else {
                     throw ScreenRecordIssue.message("Vùng quay quá nhỏ hoặc không còn hợp lệ.")
                 }
-                let pending = Pending(id: id, destination: destination, gif: choice.gif)
-                let options = ScreenRecordCapture.Options(dimensions: dimensions, fps: choice.gif ? ScreenRecordDimensions.gifFPS : 30,
+                let studio = choice.format == .studio
+                let pending = Pending(id: id, destination: destination, gif: choice.gif, studio: studio)
+                let options = ScreenRecordCapture.Options(dimensions: dimensions, fps: choice.gif ? ScreenRecordDimensions.gifFPS : studio ? 60 : 30,
                                                           systemAudio: choice.systemAudio, microphone: choice.microphone,
-                                                          maxSeconds: choice.gif ? Double(ScreenRecordDimensions.gifMaxSeconds) : nil)
+                                                          maxSeconds: choice.gif ? Double(ScreenRecordDimensions.gifMaxSeconds) : nil,
+                                                          layered: studio, cameraURL: self.camera == nil ? nil : self.folder?.camera)
                 let capture = try ScreenRecordCapture(filter: filter, sourceRect: choice.rect, options: options, url: pending.movie,
                     onFirstFrame: { [weak self] time in Task { @MainActor in self?.receiveFirstFrame(at: time, id: id) } },
                     onIssue: { [weak self] error in Task { @MainActor in
@@ -309,6 +403,7 @@ final class ScreenRecordController: NSObject {
                 try self.remember(pending)
                 self.current = pending
                 self.capture = capture
+                if let camera = self.camera { capture.attach(camera) }
                 self.monitoringStartedAt = ScreenRecordCapture.now()
                 self.startMonitoring()
                 if choice.microphone { self.app.readAloud.stop() }
@@ -332,6 +427,19 @@ final class ScreenRecordController: NSObject {
         throw ScreenRecordIssue.message("Nguồn quay đã đóng, đổi kích thước hoặc bị ngắt kết nối.")
     }
 
+    /// Vùng đang quay theo toạ độ màn hình gốc trên-trái.
+    private func capturedArea(_ choice: Selection) -> CGRect? {
+        switch choice.source {
+        case .display(let screen): return CGDisplayBounds(screen.id)
+        case .region(let screen):
+            let bounds = CGDisplayBounds(screen.id)
+            return choice.rect.map { $0.offsetBy(dx: bounds.minX, dy: bounds.minY) }
+        case .window(let id, _):
+            let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[CFString: Any]])?.first?[kCGWindowBounds]
+            return (info as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        }
+    }
+
     private func showControls() {
         let panel = ScreenRecordPanel(contentRect: .zero, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Quay màn hình · vflow"
@@ -343,11 +451,20 @@ final class ScreenRecordController: NSObject {
         let pause = NSButton(title: "Tạm dừng", target: self, action: #selector(togglePause))
         pause.isEnabled = false
         let stop = NSButton(title: "Dừng và lưu", target: self, action: #selector(stopPressed))
-        let stack = NSStackView(views: [clock, pause, stop])
+        var views: [NSView] = [clock, pause, stop]
+        let studio = selection?.format == .studio
+        if studio {
+            stop.title = "Dừng và dựng"
+            views += [NSButton(title: "Làm lại từ đầu", target: self, action: #selector(restartPressed)), NSButton(title: "Bỏ", target: self, action: #selector(discardPressed))]
+        }
+        let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.spacing = 8
-        panel.place(stack, width: 378)
-        panel.center()
+        panel.place(stack, width: studio ? 590 : 378)
+        // Giữa mép dưới: đặt giữa màn hình thì che đúng chỗ người dùng định quay.
+        if let area = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: area.minY + 20))
+        }
         panel.orderFrontRegardless()
         self.panel = panel
         clockLabel = clock
@@ -358,6 +475,10 @@ final class ScreenRecordController: NSObject {
         guard activeID == id, state.apply(.ready) else { return }
         timeline = ScreenRecordTimeline(origin: time)
         pauseButton?.isEnabled = true
+        if let choice = selection, let folder {
+            inputRecorder = StudioInputRecorder(folder: folder, keys: choice.keys, area: { [weak self] in self?.capturedArea(choice) },
+                                                mediaTime: { [weak self] in self?.timeline?.mediaTime(for: $0) })
+        }
         tick()
     }
 
@@ -420,6 +541,16 @@ final class ScreenRecordController: NSObject {
 
     @objc private func stopPressed() { stop() }
 
+    @objc private func restartPressed() {
+        outcome = .restart
+        stop()
+    }
+
+    @objc private func discardPressed() {
+        outcome = .discard
+        stop()
+    }
+
     private func stop(reason: String? = nil) {
         guard let id = activeID, state.apply(.stop) else { return }
         timer?.invalidate()
@@ -430,6 +561,12 @@ final class ScreenRecordController: NSObject {
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver); self.sleepObserver = nil }
         clockLabel?.stringValue = "Đang chốt tệp…"
         pauseButton?.isEnabled = false
+        inputRecorder?.finish()
+        inputRecorder = nil
+        bubble?.close()
+        bubble = nil
+        camera?.stop()
+        camera = nil
         guard let capture, let pending = current else {
             if microphoneOwner == id { microphoneOwner = nil }
             finishUI(.init(url: nil, note: reason ?? "Đã dừng trước khi nhận được hình.", retainJournal: false))
@@ -456,8 +593,27 @@ final class ScreenRecordController: NSObject {
 
     private func finishUI(_ result: Publication) {
         guard state.apply(.close) else { return }
+        let folder = folder, outcome = outcome, choice = selection
         clearControls()
-        show(result)
+        if let folder {
+            let kept = outcome == .keep && result.url != nil
+            // Bỏ thì đưa vào Thùng rác, lỡ tay còn lấy lại được; thư mục chưa có hình thì xoá hẳn.
+            if !kept, !result.retainJournal {
+                if result.url == nil { try? FileManager.default.removeItem(at: folder.url) } else { NSWorkspace.shared.recycle([folder.url]) }
+            }
+            if outcome == .restart, let choice, !shuttingDown {
+                Task { [weak self] in
+                    // Micro đóng ở hàng đợi riêng; lượt mới phải chờ nó nhả hẳn.
+                    for _ in 0..<100 where self?.reservesMicrophone == true { try? await Task.sleep(for: .milliseconds(50)) }
+                    guard let self, !self.shuttingDown, self.state.apply(.select) else { return }
+                    self.activeID = UUID()
+                    self.proceed(choice)
+                }
+            } else if kept, !shuttingDown {
+                if let note = result.note { app.overlay.show(.notice(note)) }
+                app.openStudio(folder)
+            } else if outcome == .keep { show(result) }
+        } else { show(result) }
         let waiters = shutdownWaiters.values
         shutdownWaiters = [:]
         for waiter in waiters { waiter.resume() }
@@ -483,6 +639,11 @@ final class ScreenRecordController: NSObject {
         formatPicker = nil
         systemButton = nil
         micButton = nil
+        cameraPicker = nil
+        keysButton = nil
+        cameras = []
+        folder = nil
+        outcome = .keep
         nextButton = nil
         infoLabel = nil
     }
@@ -540,7 +701,7 @@ final class ScreenRecordController: NSObject {
             }
         }
         let target: URL
-        if reason != nil || staged.pathExtension != item.destination.pathExtension.lowercased() {
+        if item.studio != true, reason != nil || staged.pathExtension != item.destination.pathExtension.lowercased() {
             let root = item.destination.deletingPathExtension().lastPathComponent
             target = item.destination.deletingLastPathComponent()
                 .appendingPathComponent("\(root) (giữ lại \(item.id.uuidString.prefix(8))).\(staged.pathExtension)")

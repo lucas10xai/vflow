@@ -120,9 +120,10 @@ public struct MetricHistory: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func append(_ value: Double) {
-        if values.count == Self.capacity { values.removeFirst() }
-        values.append(value)
+    /// `points`: số điểm liên tiếp mà lần đo này đại diện.
+    public mutating func append(_ value: Double, points: Int = 1) {
+        values.append(contentsOf: repeatElement(value, count: points))
+        if values.count > Self.capacity { values.removeFirst(values.count - Self.capacity) }
     }
 }
 
@@ -136,8 +137,9 @@ public enum RunnerPace {
         clamp(clamp(cpu) + 0.4 * clamp((memory - usualMemory) / (1 - usualMemory)))
     }
 
-    /// Số vòng chân mỗi giây cho độ bận 0…1.
-    public static func strides(load: Double) -> Double { 0.5 + 4.5 * clamp(load) }
+    /// Số vòng chân mỗi giây cho độ bận 0…1. Mỗi vòng là 8 lần hệ thống vẽ lại thanh menu ở mọi màn hình, nên giữ dưới 25
+    /// lần mỗi giây kể cả khi máy bận hết cỡ.
+    public static func strides(load: Double) -> Double { 0.5 + 2.5 * clamp(load) }
 
     private static func clamp(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
 }

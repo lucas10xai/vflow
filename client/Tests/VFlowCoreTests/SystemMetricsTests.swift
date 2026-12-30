@@ -32,6 +32,14 @@ import Testing
         #expect(history.values.last == Double(MetricHistory.capacity + 4))
     }
 
+    @Test func aSampleTakenHalfAsOftenFillsTwoPointsSoTheTimeAxisStaysTrue() {
+        var history = MetricHistory()
+        history.append(1)
+        for i in 0..<MetricHistory.capacity { history.append(Double(i), points: 2) }
+        #expect(history.values.count == MetricHistory.capacity)
+        #expect(history.values.suffix(4) == [58, 58, 59, 59])
+    }
+
     @Test func goatRunsFasterWithEitherCPUOrMemoryButNeverStopsOrRunsAway() {
         func strides(_ cpu: Double, _ memory: Double) -> Double { RunnerPace.strides(load: RunnerPace.load(cpu: cpu, memory: memory)) }
         #expect(strides(0, 0) > 0)

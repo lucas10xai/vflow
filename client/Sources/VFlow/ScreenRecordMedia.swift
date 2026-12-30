@@ -14,13 +14,13 @@ struct ScreenRecordIssue: LocalizedError, Sendable {
 final class ScreenRecordMovieWriter: @unchecked Sendable {
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
-    private let audio: AVAssetWriterInput?
+    private let audio: [AVAssetWriterInput]
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private var lastFrame: CVPixelBuffer?
     private var lastFrameTime = CMTime.invalid
     private(set) var frameCount = 0
 
-    init(url: URL, dimensions: ScreenRecordDimensions, fps: Int, audio hasAudio: Bool) throws {
+    init(url: URL, dimensions: ScreenRecordDimensions, fps: Int, audioTracks: Int = 0) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         // Fragment tự chứa giúp giữ đoạn đã ghi khi hết đĩa hoặc ứng dụng bị tắt cưỡng bức.
         writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
@@ -28,6 +28,11 @@ final class ScreenRecordMovieWriter: @unchecked Sendable {
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: dimensions.width, AVVideoHeightKey: dimensions.height,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
             AVVideoCompressionPropertiesKey: [
                 AVVideoExpectedSourceFrameRateKey: fps,
                 AVVideoMaxKeyFrameIntervalKey: fps,
@@ -39,7 +44,7 @@ final class ScreenRecordMovieWriter: @unchecked Sendable {
         guard writer.canAdd(video) else { throw ScreenRecordIssue.message("Không tạo được luồng video H.264.") }
         writer.add(video)
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
-        if hasAudio {
+        audio = try (0..<audioTracks).map { [writer] _ in
             let track = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: ScreenRecordAudioMixer.sampleRate,
                 AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 128_000,
@@ -47,8 +52,8 @@ final class ScreenRecordMovieWriter: @unchecked Sendable {
             track.expectsMediaDataInRealTime = true
             guard writer.canAdd(track) else { throw ScreenRecordIssue.message("Không tạo được luồng âm thanh AAC.") }
             writer.add(track)
-            audio = track
-        } else { audio = nil }
+            return track
+        }
         guard writer.startWriting() else { throw failure }
         writer.startSession(atSourceTime: .zero)
     }
@@ -70,10 +75,10 @@ final class ScreenRecordMovieWriter: @unchecked Sendable {
         return try appendVideo(lastFrame, at: time)
     }
 
-    func appendAudio(_ sample: CMSampleBuffer) throws -> Bool {
+    func appendAudio(_ sample: CMSampleBuffer, track: Int) throws -> Bool {
         guard writer.status == .writing else { throw failure }
-        guard let audio, audio.isReadyForMoreMediaData else { return false }
-        guard audio.append(sample) else { throw failure }
+        guard audio[track].isReadyForMoreMediaData else { return false }
+        guard audio[track].append(sample) else { throw failure }
         return true
     }
 
@@ -91,7 +96,7 @@ final class ScreenRecordMovieWriter: @unchecked Sendable {
         guard writer.status == .writing else { completion(failure.localizedDescription); return }
         if end > lastFrameTime { writer.endSession(atSourceTime: end) }
         video.markAsFinished()
-        audio?.markAsFinished()
+        audio.forEach { $0.markAsFinished() }
         self.lastFrame = nil
         writer.finishWriting { [self] in completion(writer.status == .completed ? nil : failure.localizedDescription) }
     }

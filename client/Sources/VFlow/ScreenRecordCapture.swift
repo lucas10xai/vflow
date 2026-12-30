@@ -65,6 +65,10 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
         let systemAudio: Bool
         let microphone: Bool
         let maxSeconds: Double?
+        /// Quay để dựng: không nướng con trỏ vào hình, micro và tiếng máy ở hai track riêng (micro trước).
+        var layered = false
+        /// Nơi ghi hình webcam, nếu có.
+        var cameraURL: URL?
     }
 
     private let queue = DispatchQueue(label: "org.aios.vflow.screen-record.media", qos: .userInitiated)
@@ -79,7 +83,10 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
     private var micObservers: [NSObjectProtocol] = []
     private var micClock: CMClock?
     private var writer: ScreenRecordMovieWriter?
-    private var mixer: ScreenRecordAudioMixer?
+    /// Mỗi bộ trộn ứng với track tiếng cùng thứ tự.
+    private var mixers: [ScreenRecordAudioMixer] = []
+    private var cameraWriter: ScreenRecordMovieWriter?
+    private var cameraNote: String?
     private var timeline: ScreenRecordTimeline?
     private var holding = false
     private var stopping = false
@@ -106,7 +113,10 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(options.fps))
         cfg.queueDepth = 4
-        cfg.showsCursor = true
+        // Mặc định là hệ màu của màn hình (thường là Display P3), mà video H.264 được đọc như Rec. 709: màu đậm sẽ nhạt đi.
+        cfg.colorSpaceName = CGColorSpace.itur_709
+        cfg.showsCursor = !options.layered
+        cfg.ignoreShadowsSingleWindow = options.layered // bóng do bộ dựng vẽ; kèm bóng thì con trỏ lệch so với hình
         if let sourceRect { cfg.sourceRect = sourceRect }
         cfg.capturesAudio = options.systemAudio
         cfg.excludesCurrentProcessAudio = true
@@ -122,9 +132,10 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
             queue.async { [self] in
                 do {
                     guard !stopping else { throw CancellationError() }
-                    writer = try ScreenRecordMovieWriter(url: url, dimensions: options.dimensions, fps: options.fps,
-                                                         audio: options.systemAudio || options.microphone)
-                    if options.systemAudio || options.microphone { mixer = try ScreenRecordAudioMixer() }
+                    let sources = (options.systemAudio ? 1 : 0) + (options.microphone ? 1 : 0)
+                    let tracks = options.layered ? sources : min(1, sources)
+                    writer = try ScreenRecordMovieWriter(url: url, dimensions: options.dimensions, fps: options.fps, audioTracks: tracks)
+                    mixers = try (0..<tracks).map { _ in try ScreenRecordAudioMixer() }
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }
@@ -142,7 +153,7 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
             holding = value
             if value {
                 timeline?.pause(at: now)
-                if let timeline { mixer?.discard(after: timeline.elapsed(at: now)) }
+                if let timeline { mixers.forEach { $0.discard(after: timeline.elapsed(at: now)) } }
             } else {
                 resumedAt = now
                 timeline?.resume(at: now)
@@ -212,7 +223,7 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
     }
 
     private func receiveAudio(_ sample: CMSampleBuffer, microphone: Bool, timestamp: CMTime) throws {
-        guard let time = timeline?.mediaTime(for: timestamp.seconds), let mixer else { return }
+        guard let time = timeline?.mediaTime(for: timestamp.seconds), let mixer = microphone ? mixers.first : mixers.last else { return }
         try mixer.add(sample, at: time, microphone: microphone)
         if microphone { seenMic = true } else { seenSystem = true }
         try flushAudio(at: time)
@@ -220,7 +231,28 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
 
     private func flushAudio(at time: Double, final: Bool = false) throws {
         guard let writer else { return }
-        try mixer?.flush(upTo: time, final: final) { try writer.appendAudio($0) }
+        for (track, mixer) in mixers.enumerated() { try mixer.flush(upTo: time, final: final) { try writer.appendAudio($0, track: track) } }
+    }
+
+    /// Webcam hỏng giữa chừng thì bản quay màn hình vẫn đi tiếp.
+    func attach(_ camera: ScreenRecordCamera) {
+        camera.setFrameHandler { [weak self] sample, hostTime in
+            nonisolated(unsafe) let frame = sample
+            self?.queue.async { [weak self] in self?.receiveCamera(frame, at: hostTime) }
+        }
+    }
+
+    private func receiveCamera(_ sample: CMSampleBuffer, at hostTime: CMTime) {
+        guard !stopping, !holding, cameraNote == nil, let url = options.cameraURL, let pixels = sample.imageBuffer,
+              let time = timeline?.mediaTime(for: hostTime.seconds) else { return }
+        do {
+            if cameraWriter == nil {
+                guard let size = ScreenRecordDimensions(width: Double(CVPixelBufferGetWidth(pixels)), height: Double(CVPixelBufferGetHeight(pixels)),
+                                                        pointPixelScale: 1, maxEdge: 1920) else { return }
+                cameraWriter = try ScreenRecordMovieWriter(url: url, dimensions: size, fps: 30)
+            }
+            try cameraWriter?.appendVideo(pixels, at: CMTime(seconds: time, preferredTimescale: 60000))
+        } catch { cameraNote = "Webcam: \(error.localizedDescription)" }
     }
 
     private func report(_ reason: String) {
@@ -287,13 +319,21 @@ final class ScreenRecordCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVC
             catch { notes.append(error.localizedDescription) }
             if options.microphone, !seenMic { notes.append("Không nhận được tiếng micro.") }
             if options.systemAudio, !seenSystem { notes.append("Không nhận được âm thanh hệ thống.") }
-            if mixer?.hadBackpressure == true { notes.append("Một phần âm thanh không kịp mã hóa.") }
+            if mixers.contains(where: \.hadBackpressure) { notes.append("Một phần âm thanh không kịp mã hóa.") }
+            if let cameraNote { notes.append(cameraNote) }
+            else if options.cameraURL != nil, cameraWriter == nil { notes.append("Không nhận được hình từ webcam.") }
             let audioNotes = notes
             guard let writer else { completion("Chưa mở được bộ ghi."); return }
-            writer.finish(at: CMTime(seconds: end, preferredTimescale: 60000), holdLast: options.maxSeconds == nil) { reason in
-                let all = audioNotes + (reason.map { [$0] } ?? [])
-                completion(all.isEmpty ? nil : all.joined(separator: " "))
+            let time = CMTime(seconds: end, preferredTimescale: 60000), hold = options.maxSeconds == nil
+            let finishScreen: @Sendable (String?) -> Void = { [queue] cameraReason in
+                queue.async {
+                    writer.finish(at: time, holdLast: hold) { reason in
+                        let all = audioNotes + [cameraReason.map { "Webcam: \($0)" }, reason].compactMap { $0 }
+                        completion(all.isEmpty ? nil : all.joined(separator: " "))
+                    }
+                }
             }
+            if let cameraWriter { cameraWriter.finish(at: time, completion: finishScreen) } else { finishScreen(nil) }
         }
     }
 

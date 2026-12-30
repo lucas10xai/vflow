@@ -13,7 +13,7 @@ import VFlowCore
         let movie = directory.appendingPathComponent("tong-hop.mp4")
         let gif = directory.appendingPathComponent("tong-hop.gif")
         let dimensions = try #require(ScreenRecordDimensions(width: 64, height: 48, pointPixelScale: 2, maxEdge: 720))
-        let writer = try ScreenRecordMovieWriter(url: movie, dimensions: dimensions, fps: 10, audio: false)
+        let writer = try ScreenRecordMovieWriter(url: movie, dimensions: dimensions, fps: 10)
         for i in 0..<3 {
             let pixels = try makePixels(dimensions, red: i != 1)
             let submitted = try writer.appendVideo(pixels, at: CMTime(value: Int64(i), timescale: 10))
@@ -65,7 +65,7 @@ import VFlowCore
         defer { try? FileManager.default.removeItem(at: folder) }
         let movie = folder.appendingPathComponent("rong.mp4")
         let size = try #require(ScreenRecordDimensions(width: 128, height: 96, pointPixelScale: 1, maxEdge: 720))
-        let writer = try ScreenRecordMovieWriter(url: movie, dimensions: size, fps: 10, audio: false)
+        let writer = try ScreenRecordMovieWriter(url: movie, dimensions: size, fps: 10)
         let failure = await withCheckedContinuation { done in
             writer.finish(at: CMTime(value: 3, timescale: 10)) { done.resume(returning: $0) }
         }

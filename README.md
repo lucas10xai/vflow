@@ -6,7 +6,7 @@
 
 *English summary is at the [bottom of this page](#english-summary).*
 
-**Trạng thái:** phiên bản `0.1.0`, còn sớm. Dùng được hằng ngày nhưng có [những hạn chế đã biết](#hạn-chế-đã-biết) — đọc kỹ trước khi cài, đặc biệt phần **app chưa được Apple công chứng** và **giấy phép model chỉ cho dùng phi thương mại**.
+**Trạng thái:** còn sớm. Dùng được hằng ngày nhưng có [những hạn chế đã biết](#hạn-chế-đã-biết) — đọc kỹ trước khi cài, đặc biệt phần **app chưa được Apple công chứng** và **giấy phép model chỉ cho dùng phi thương mại**.
 
 ---
 
@@ -35,10 +35,12 @@
 - **Vừa nói vừa khoanh màn hình (⌃⌘X):** ra ảnh đánh số kèm lời nhắc để dán cho coding agent.
 - **Đọc tên tệp ⇒ `@đường/dẫn`** trong terminal, IDE và công cụ AI, với các thư mục dự án bạn chọn.
 - **Tệp âm thanh/video ra chữ, SRT, VTT; ghi chú cuộc họp** có tách người nói; **đọc to** đoạn đang chọn (⌃⌘S).
-- **Quay màn hình** ra MP4/GIF (⌃⌘E) và **chụp màn hình** có OCR, bảng, QR, nền đẹp, dịch đè, sửa lại sau.
+- **Quay rồi dựng màn hình** (⌃⌘E): tự zoom theo cú bấm, nền đẹp, con trỏ mượt, webcam, hiện phím tắt, che chỗ nhạy cảm, phụ đề, cắt và tua nhanh, xuất tới 4K hoặc GIF. Dựng ngay trên máy, bản quay gốc không bị sửa. Vẫn quay thẳng ra MP4/GIF được.
+- **Chụp màn hình** có OCR, bảng, QR, nền đẹp, dịch đè, sửa lại sau.
 - **Điều khiển từ ngoài:** `vflow://`, Phím tắt macOS, CLI và MCP cho Claude Code, Codex, Cursor.
-- **Đổi tệp bằng cách kéo:** đang kéo tệp thì chạm ⇧, một vòng chọn hiện quanh con trỏ; thả vào định dạng muốn đổi. Có cả nén, xoá nền ảnh, ghép PDF, tiếng ra phụ đề… Chạy trên máy, tệp gốc giữ nguyên (mặc định tắt, bật ở mục *Đổi tệp*).
+- **Đổi tệp bằng cách kéo:** đang kéo tệp thì chạm ⇧, một vòng chọn hiện quanh con trỏ; thả vào định dạng muốn đổi. Có cả nén, xoá nền ảnh, ghép PDF, cắt video, khung dọc 9:16, gắn phụ đề vào hình, công thức nhiều bước… Nhận cả ảnh kéo từ trình duyệt. Chạy trên máy, tệp gốc giữ nguyên (mặc định tắt, bật ở mục *Đổi tệp*).
 - **Tài nguyên máy:** xem CPU, bộ nhớ, mạng, ổ đĩa, pin; bật thêm chú dê chạy trên thanh menu, CPU và bộ nhớ dùng càng nhiều chạy càng nhanh (mặc định tắt).
+- **Hướng dẫn ngay trong app:** bấm **?** hoặc ⌘/ ở bất kỳ mục nào để mở đúng bài; có ô tìm kiếm.
 - **Thống kê** hoàn toàn cục bộ (số từ, chuỗi ngày, WPM, ứng dụng dùng nhiều) — chỉ là bộ đếm, không lưu nội dung; tắt/xoá được.
 - **Lưu âm thanh (tuỳ chọn, MẶC ĐỊNH TẮT):** nếu bạn bật, giọng được lưu trong thư mục dữ liệu trên máy, có giới hạn dung lượng và số ngày, nghe lại/xuất/xoá được.
 - Giao diện sáng/tối/theo hệ thống, chọn micro, thanh trạng thái ghi âm đặt dưới màn hình hoặc cạnh notch, lịch sử theo ngày, xuất/nhập dữ liệu.

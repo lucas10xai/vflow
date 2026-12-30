@@ -131,7 +131,7 @@ struct WelcomeView: View {
 
     private var footer: some View {
         HStack {
-            Button("Mở README") { viewModel.controller.openHelpDocument() }
+            Button("Xem hướng dẫn") { viewModel.controller.openGuide() }
             Spacer()
             Button("Bắt đầu dùng vflow") { viewModel.controller.closeWelcome() }
                 .keyboardShortcut(.defaultAction)

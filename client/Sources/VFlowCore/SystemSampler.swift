@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import IOKit.ps
+import os
 
 /// Đọc số liệu máy bằng API công khai của macOS. Không cần quyền, không chạy tiến trình con.
 public enum SystemSampler {
@@ -41,6 +42,19 @@ public enum SystemSampler {
                            pressure: read("kern.memorystatus_vm_pressure_level", into: &level) ? MemoryPressure(rawValue: Int(level)) : nil)
     }
 
+    /// `if_indextoname` đọc lại cả bảng cổng mạng mỗi lần gọi, tốn hơn mọi phép đo khác cộng lại. Số thứ tự của một cổng
+    /// không đổi cho tới khi khởi động lại máy nên chỉ cần hỏi một lần.
+    private static let ethernetPorts = OSAllocatedUnfairLock(initialState: [UInt16: Bool]())
+
+    private static func isEthernet(_ index: UInt16) -> Bool {
+        if let known = ethernetPorts.withLock({ $0[index] }) { return known }
+        var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+        guard if_indextoname(UInt32(index), &name) != nil else { return false }
+        let ethernet = name[0] == 101 && name[1] == 110 // "en"
+        ethernetPorts.withLock { $0[index] = ethernet }
+        return ethernet
+    }
+
     /// Chỉ cộng các cổng `en*` (Wi-Fi, Ethernet, chia sẻ qua USB): lưu lượng VPN đi qua chính các cổng này nên cộng thêm `utun*` sẽ thành hai lần.
     public static func network() -> NetworkCounters? {
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
@@ -57,8 +71,7 @@ public enum SystemSampler {
                 guard header.ifm_msglen > 0 else { break }
                 if Int32(header.ifm_type) == RTM_IFINFO2, offset + MemoryLayout<if_msghdr2>.size <= length {
                     let message = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
-                    var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-                    if if_indextoname(UInt32(message.ifm_index), &name) != nil, name[0] == 101, name[1] == 110 { // "en"
+                    if isEthernet(message.ifm_index) {
                         total.received += message.ifm_data.ifi_ibytes
                         total.sent += message.ifm_data.ifi_obytes
                     }

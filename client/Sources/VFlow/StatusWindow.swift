@@ -14,6 +14,8 @@ final class StatusWindowViewModel: ObservableObject {
     }
     /// Nhóm đang xem trong mục Cài đặt; giữ lại khi sang mục khác rồi quay về.
     @Published var settingsPane: SettingsCategory = .general
+    /// Bài đang đọc trong mục Hướng dẫn; `nil` là danh sách bài.
+    @Published var guideTopic: String?
     /// Trang con đang thay chỗ nội dung mục Cài đặt.
     @Published var settingsSubpage: SettingsSubpage?
     /// Cửa sổ chính đang mở (kể cả thu nhỏ); đóng thì `nil` để gỡ nội dung module khỏi bộ nhớ.
@@ -33,6 +35,29 @@ final class StatusWindowViewModel: ObservableObject {
 
     /// Module cuộc họp cần chỗ rộng hơn các mục có sẵn.
     var minSize: NSSize { controller.meetingModule == nil ? NSSize(width: 800, height: 560) : NSSize(width: 920, height: 600) }
+
+    /// Mở Hướng dẫn đúng bài của mục đang xem; đang ở Hướng dẫn thì về danh sách bài.
+    func openContextGuide() {
+        if selectedTab == .meetings, let module = controller.meetingModule {
+            guideTopic = GuideContent.modulePrefix + module.selectedItem
+        } else {
+            guideTopic = GuideContent.topicID(for: selectedTab)
+        }
+        selectedTab = .guide
+    }
+
+    func open(_ destination: GuideDestination) {
+        switch destination {
+        case .tab(let tab): selectedTab = tab
+        case .settings(let pane):
+            settingsPane = pane
+            selectedTab = .settings
+        case .calibration: controller.openCalibration()
+        case .moduleItem(let id):
+            controller.meetingModule?.selectedItem = id
+            selectedTab = .meetings
+        }
+    }
 
     private func attachModule() {
         controller.meetingModule?.attach(to: selectedTab == .meetings ? openWindow : nil)
@@ -61,20 +86,24 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     /// được cửa sổ THẬT — KHÔNG được gọi `makeKeyAndOrderFront`/`orderFront`/`NSApp.activate()` trên
     /// giá trị này từ nơi khác (xem `OffscreenRender`).
     let window: NSWindow
+    /// Chỉ dựng ở lần hiện đầu tiên. Đóng cửa sổ thì giữ lại: đã đo, tháo ra chỉ trả lại vài MB mà mất chữ đang gõ dở.
+    private let hosting: NSHostingView<MainWindowView?>
+    private(set) var isOnScreen = false
     private var permissionTimer: Timer?
     private var framePersistence: WindowFramePersistence?
 
-    init(controller: AppController, initialTab: MainTab = .overview) {
+    /// `mounted` `false`: chưa dựng giao diện cho tới lần hiện đầu tiên.
+    init(controller: AppController, initialTab: MainTab = .overview, mounted: Bool = true) {
         self.controller = controller
         AppearanceStore.shared.applyAtLaunch()
         self.viewModel = StatusWindowViewModel(controller: controller, selectedTab: initialTab)
-        let hosting = NSHostingView(rootView: MainWindowView(viewModel: viewModel))
+        hosting = NSHostingView(rootView: mounted ? MainWindowView(viewModel: viewModel) : nil)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                          backing: .buffered, defer: false)
         w.title = "vflow"
         w.minSize = viewModel.minSize
-        w.contentView = hosting
+        if mounted { w.contentView = hosting }
         w.isReleasedWhenClosed = false
         self.window = w
         super.init()
@@ -109,6 +138,12 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         present()
     }
 
+    /// `topic` `nil`: danh sách bài.
+    func showGuide(topic: String?) {
+        viewModel.guideTopic = topic
+        show(tab: .guide)
+    }
+
     func show(_ subpage: SettingsSubpage) {
         viewModel.selectedTab = .settings
         viewModel.settingsSubpage = subpage
@@ -117,9 +152,10 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
 
     private func present() {
         guard !OffscreenRender.enabled else { return }
+        mount()
         viewModel.openWindow = window
         window.makeKeyAndOrderFront(nil)
-        startPermissionPolling()
+        visibilityChanged()
     }
 
     /// `--render-offscreen`: chụp cửa sổ chính THẬT (`window`/`MainWindowView`, đúng
@@ -154,25 +190,45 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     /// toàn màn hình vì có dữ liệu cá nhân khác trên máy).
     var windowNumber: Int { window.windowNumber }
 
+    private func mount() {
+        guard window.contentView !== hosting else { return }
+        hosting.rootView = MainWindowView(viewModel: viewModel)
+        window.contentView = hosting
+    }
+
     func windowWillClose(_ notification: Notification) {
         viewModel.openWindow = nil
-        stopPermissionPolling()
     }
 
-    /// Mỗi 2 giây khi cửa sổ đang hiện: kiểm lại quyền thật (vd. sau khi bật trong System Settings).
-    private func startPermissionPolling() {
-        permissionTimer?.invalidate()
-        permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.window.occlusionState.contains(.visible) else { return }
-                self.controller.refreshUIIfChanged()
-            }
-        }
-    }
+    func windowDidChangeOcclusionState(_ notification: Notification) { visibilityChanged() }
 
-    private func stopPermissionPolling() {
+    private func visibilityChanged() {
+        let visible = window.isVisible && window.occlusionState.contains(.visible)
+        guard visible != isOnScreen else { return }
+        isOnScreen = visible
         permissionTimer?.invalidate()
         permissionTimer = nil
+        if visible {
+            controller.refreshUIIfChanged()
+            schedulePermissionCheck()
+        }
+        controller.mainWindowVisibilityChanged()
+    }
+
+    /// Chỉ khi có người nhìn thấy cửa sổ: kiểm lại quyền thật. Đang thiếu quyền thì hỏi dày, vì người dùng có thể vừa bật
+    /// trong Cài đặt hệ thống và đang chờ dấu tích.
+    private func schedulePermissionCheck() {
+        let interval: TimeInterval = controller.statusModel.missingPermissions.isEmpty ? 10 : 2
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isOnScreen else { return }
+                self.controller.refreshUIIfChanged()
+                self.schedulePermissionCheck()
+            }
+        }
+        timer.tolerance = interval / 5
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
     }
 }
 
@@ -250,6 +306,9 @@ struct MainWindowView: View {
                     TodayPillButton(text: text) { viewModel.selectedTab = .stats }
                 }
                 AppearanceMenu(store: appearance)
+                Button { viewModel.openContextGuide() } label: { Image(systemName: "questionmark.circle") }
+                    .help("Hướng dẫn cho mục đang xem (⌘/)")
+                    .accessibilityLabel("Hướng dẫn cho mục đang xem")
                 Button { viewModel.selectedTab = .settings } label: { Image(systemName: "gearshape") }
                     .help("Cài đặt (⌘,)")
                     .accessibilityLabel("Cài đặt")
@@ -271,13 +330,16 @@ struct MainWindowView: View {
     private var sidebar: some View {
         SidebarContent(selectedTab: viewModel.selectedTab, missingPermissionsCount: model.missingPermissions.count,
                        module: controller.meetingModule,
-                       onSelect: { viewModel.selectedTab = $0 })
+                       onSelect: {
+                           if $0 == .guide { viewModel.guideTopic = nil }
+                           viewModel.selectedTab = $0
+                       })
     }
 
-    /// ⌘1…⌘9, ⌘0 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
+    /// ⌘1…⌘9, ⌘0, ⌘R và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`); ⌘/ mở bài của mục đang xem.
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
-            Button("") { viewModel.selectedTab = tab }
+            Button("") { if tab == .guide { viewModel.openContextGuide() } else { viewModel.selectedTab = tab } }
                 .keyboardShortcut(KeyEquivalent(tab.shortcutKey), modifiers: .command)
                 .buttonStyle(.plain)
                 .frame(width: 0, height: 0)
@@ -291,12 +353,14 @@ struct MainWindowView: View {
         case .stats: StatsView(model: model, controller: controller)
         case .history: HistoryView(controller: controller)
         case .screenshot: ScreenshotView(model: model, controller: controller)
+        case .record: StudioView(app: controller, studio: controller.studio, library: controller.studio.library)
         case .dictionary: DictionaryView(model: model, controller: controller, debugOpenEditor: viewModel.debugOpenDictionaryEditor)
         case .snippets: SnippetsView(model: model, controller: controller)
         case .files: FileTranscribeView(app: controller)
         case .convert: FileConvertView(controller: controller, jobs: controller.fileJobs)
         case .meetings: MeetingsView(app: controller)
         case .system: SystemMonitorView(monitor: controller.systemMonitor, active: viewModel.openWindow != nil || OffscreenRender.enabled)
+        case .guide: GuideView(topics: GuideContent.topics(for: controller), selection: $viewModel.guideTopic) { viewModel.open($0) }
         case .settings:
             SettingsPage(model: model, controller: controller, pane: $viewModel.settingsPane, subpage: $viewModel.settingsSubpage)
         }
@@ -328,9 +392,11 @@ private struct SidebarContent: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Divider().padding(.horizontal, Theme.Spacing.sm)
+            SidebarRow(title: MainTab.guide.title, symbol: MainTab.guide.symbol, selected: selectedTab == .guide,
+                       badge: nil, shortcut: "⌘/") { onSelect(.guide) }
+                .padding(.top, 2)
             SidebarRow(title: MainTab.settings.title, symbol: MainTab.settings.symbol, selected: selectedTab == .settings,
                        badge: nil, shortcut: "⌘,") { onSelect(.settings) }
-                .padding(.top, 2)
         }
         .padding(.vertical, Theme.Spacing.sm)
         .frame(maxHeight: .infinity, alignment: .top)

@@ -311,6 +311,15 @@ private func makeSession(_ b: FakeBackend, chosen: String? = nil, events: Events
         #expect(buf.finish() == s1)
         #expect(buf.isEmpty)
     }
+
+    @Test func snapshotChỉLấyPhầnCuốiCủaBảnGhiDàiMàKhôngCắtBảnGhi() {
+        let buf = RecordingBuffer()
+        buf.append(mono: tone(48000, rate: 16000), inputRate: 16000)
+        let all = buf.snapshotData()
+        #expect(buf.snapshotData(lastSeconds: 2) == all.suffix(2 * 16000 * 2))
+        #expect(buf.snapshotData(lastSeconds: 20) == all, "bản ghi ngắn hơn thì lấy hết")
+        #expect(buf.finish() == all)
+    }
 }
 
 @Suite struct LastErrorPolicyTests {

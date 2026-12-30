@@ -404,7 +404,7 @@ public enum EngineAPI {
                            voiceCommands: records("voice_commands", as: VoiceCommand.self),
                            fileTags: obj["file_tags"] as? Bool ?? true, fileTagRoots: obj["file_tag_roots"] as? [String] ?? [],
                            hookEnabled: obj["hook_enabled"] as? Bool ?? false,
-                           modelIdleMinutes: obj["model_idle_minutes"] as? Int ?? 15,
+                           modelIdleMinutes: obj["model_idle_minutes"] as? Int ?? 5,
                            dictionaryFuzzy: obj["dictionary_fuzzy"] as? Bool ?? false,
                            voiceEdit: obj["voice_edit"] as? Bool ?? true,
                            cursorContext: obj["cursor_context"] as? Bool ?? false,

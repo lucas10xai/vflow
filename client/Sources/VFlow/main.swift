@@ -32,6 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        if args.contains(FileConvertCommand.flag) {
+            let c = AppController()
+            controller = c
+            Task { exit(await FileConvertCommand.run(Array(args.drop { $0 != FileConvertCommand.flag }.dropFirst()), app: c)) }
+            return
+        }
         if args.contains("--demo-icon") {
             runIconDemo(args: args)
             return
@@ -145,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Menu ứng dụng đầy đủ (app thường, không còn `.accessory`): "vflow" (Giới thiệu, Cài đặt…,
-    /// Ẩn, Thoát), Cửa sổ, Trợ giúp.
+    /// Ẩn, Thoát), Sửa, Cửa sổ, Trợ giúp.
     private func buildMainMenu(controller: AppController) {
         let main = NSMenu()
 
@@ -170,6 +176,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenuItem.submenu = appMenu
         main.addItem(appMenuItem)
 
+        // Ô nhập của AppKit/SwiftUI nhận ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z qua menu này; thiếu menu thì các phím đó không làm gì.
+        let editMenu = NSMenu(title: "Sửa")
+        editMenu.addItem(withTitle: "Hoàn tác", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Làm lại", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cắt", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Sao chép", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Dán", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Chọn tất cả", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editMenuItem = NSMenuItem()
+        editMenuItem.submenu = editMenu
+        main.addItem(editMenuItem)
+
         let windowMenu = NSMenu(title: "Cửa sổ")
         windowMenu.addItem(withTitle: "Thu nhỏ", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "Đóng", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -181,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windowsMenu = windowMenu
 
         let helpMenu = NSMenu(title: "Trợ giúp")
-        let help = NSMenuItem(title: "Trợ giúp vflow", action: #selector(AppDelegate.openHelp), keyEquivalent: "")
+        let help = NSMenuItem(title: "Hướng dẫn vflow", action: #selector(AppDelegate.openHelp), keyEquivalent: "?")
         help.target = self
         helpMenu.addItem(help)
         let welcome = NSMenuItem(title: "Xem hướng dẫn chào mừng…", action: #selector(AppDelegate.openWelcome), keyEquivalent: "")
@@ -201,9 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Mở lại Chào mừng lần đầu từ menu Trợ giúp bất kể đã xem/đã cấp đủ quyền hay chưa.
     @objc private func openWelcome() { controller?.openWelcome() }
 
-    /// "mở README hoặc hướng dẫn quyền": có README cạnh nhị phân (chạy từ repo) ⇒ mở; không có
-    /// (bản đóng gói sau này, hoặc chạy ở nơi khác) ⇒ mở cửa sổ chính (đã có hướng dẫn cấp quyền).
-    @objc private func openHelp() { controller?.openHelpDocument() }
+    @objc private func openHelp() { controller?.openGuide() }
 
     /// `--demo-overlay <ghi|khoa|dich-nghe|dich|xong|loi> [--demo-seconds N]`: chỉ hiện thanh trạng
     /// thái để chụp ảnh — đủ 6 trạng thái của HUD (xem U2 mục D; `dich-nghe` thêm ở V4/V5 — HUD
@@ -274,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let initialTab: MainTab = (target == "tudien:them-loi") ? .dictionary
             : (target == "tongquan:dich") ? .overview
             : target.hasPrefix("caidat") || target == "models" || target.hasPrefix("models:") || target == "hieuchinh" ? .settings
+            : target.hasPrefix("huongdan") ? .guide
             : (OffscreenRender.moduleItem != nil ? .meetings : MainTab(flag: target) ?? .overview)
         c.start(initialTab: initialTab)
 
@@ -295,6 +313,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let cat = parts.count > 1 ? (SettingsCategory(rawValue: String(parts[1])) ?? .general) : .general
                 c.openSettings(tab: cat)
                 await c.captureStatusWindowOffscreen(tab: .settings, to: outPath)
+            } else if target.hasPrefix("huongdan:") {
+                c.openGuide(topic: String(target.dropFirst("huongdan:".count)))
+                await c.captureStatusWindowOffscreen(tab: .guide, to: outPath)
             } else if target == "tudien:them-loi" {
                 c.openStatusWindow(tab: .dictionary)
                 c.captureDictionaryAddInvalidOffscreen(to: outPath)
@@ -310,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 c.openStatusWindow(tab: tab)
                 await c.captureStatusWindowOffscreen(tab: tab, to: outPath)
             } else {
-                FileHandle.standardError.write(Data("dùng: --render-offscreen tongquan|tongquan:dich|thongke|lichsu|tudien|tudien:them-loi|dich-sheet|snippet|caidat[:general|cloud|hotkeys|historyPrivacy|advanced]|welcome|models[:dangtai]|hieuchinh|modeldownload[:tiendo|loi|xong] --out <path.png>\n".utf8))
+                FileHandle.standardError.write(Data("dùng: --render-offscreen tongquan|tongquan:dich|thongke|lichsu|tudien|tudien:them-loi|dich-sheet|snippet|caidat[:general|cloud|hotkeys|historyPrivacy|advanced]|welcome|models[:dangtai]|hieuchinh|modeldownload[:tiendo|loi|xong]|huongdan[:<bài>] --out <path.png>\n".utf8))
                 exit(64)
             }
             OffscreenRender.assertNoOnScreenWindow()
@@ -364,7 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+// Lượt gọi từ dòng lệnh chạy cạnh app đang mở, không được hiện thêm biểu tượng Dock.
+app.setActivationPolicy(CommandLine.arguments.contains(FileConvertCommand.flag) ? .prohibited : .regular)
 // SIGTERM/SIGINT (vd. `kill`, đăng xuất) ⇒ đi qua đường thoát bình thường để đóng engine con.
 // Không gọi terminate trong khối main-queue: `.terminateLater` chờ một Task cũng chạy trên main-queue
 // ⇒ kẹt. Đẩy qua run loop chính thay vì main-queue.

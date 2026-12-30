@@ -241,7 +241,7 @@ Luôn gửi `"stream": false`. Model Claude (`claude-*`, có hoặc không có t
 | `voice_commands` | `[{phrase,action}]` ≤50 | `[]` | `action`: `{type:"key",combo}` hoặc `{type:"text",text}`; chỉ khớp ở CUỐI câu, cần `actions_enabled` |
 | `file_tags`, `file_tag_roots` | bool, `[đường dẫn]` ≤10 | `true`, `[]` | đọc tên tệp ⇒ `@đường/dẫn`; chỉ trong terminal/IDE/công cụ AI và chỉ khi khớp DUY NHẤT |
 | `hook_enabled` | bool | `false` | chạy `<home>/hooks/transcription`; `POST /v1/import` không bao giờ bật được |
-| `model_idle_minutes` | 0–240 | `15` | nhả model STT sau thời gian rảnh (kết thúc tiến trình con giữ model), 0 = giữ |
+| `model_idle_minutes` | 0–240 | `5` | nhả model STT sau thời gian rảnh (kết thúc tiến trình con giữ model), 0 = giữ |
 
 `mode=auto`: `site_rules` › `app_rules` › `auto.apps`. Thứ tự xử lý: snippet ⇒ lệnh thoại/enter ⇒ từ điển ⇒ thẻ tệp ⇒ số ⇒ ký hiệu ngữ cảnh ⇒ devspeech/dấu câu/làm sạch ⇒ LLM ⇒ chữ của lệnh thoại ⇒ hook.
 
@@ -268,7 +268,9 @@ Client ghi `mic.wav`/`system.wav` vào `<home>/meetings/<id>/`; chỉ engine ghi
 - `GET /v1/meetings/diarization`, `POST /v1/meetings/diarization/pull`. Thiếu model vẫn chép lời với một nhãn "Người khác".
 
 ### MCP và CLI
-`vflow mcp` (stdio): `search_history`, `get_recent_dictations`, `add_dictionary_term`, `list_dictionary`, `list_meetings`, `get_meeting`. Hỗ trợ spec 2026-07-28 (`server/discover`) và handshake cũ từ 2024-11-05. `vflow app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read|note>` mở `vflow://<lệnh>`; URL chỉ khởi động hành động người dùng nhìn thấy, không nhận chữ để dán và không đổi cài đặt. `vflow transcribe --srt|--vtt`.
+`vflow mcp` (stdio): `search_history`, `get_recent_dictations`, `add_dictionary_term`, `list_dictionary`, `list_meetings`, `get_meeting`, `list_conversions`, `convert_files`. Hỗ trợ spec 2026-07-28 (`server/discover`) và handshake cũ từ 2024-11-05. `vflow app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read|note>` mở `vflow://<lệnh>`; URL chỉ khởi động hành động người dùng nhìn thấy, không nhận chữ để dán và không đổi cài đặt. `vflow transcribe --srt|--vtt`.
+
+`vflow convert <tệp…> [--do <bước>]… [--to <đuôi>]` và hai công cụ `list_conversions`, `convert_files` chạy phần đổi tệp của app macOS (`VFlow --convert`, không hiện giao diện, không cần app đang mở trừ các việc cần nhận dạng hoặc dịch). Bước: `to:<đuôi>`, `edge:<px>`, `mb:<số>`, `trim:<giây>-<giây>`, `tool:<tên>`, `recipe:<tên công thức>`; chạy lần lượt, chỉ kết quả cuối nằm cạnh tệp gốc. Trả `{"results":[{"sources":[…],"output":"…"} | {"sources":[…],"error":"…"}]}`; mã thoát CLI 0 xong hết, 1 có tệp hỏng, 2 sai cú pháp.
 
 ## Mở rộng 2026-12-27
 

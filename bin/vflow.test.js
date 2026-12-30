@@ -36,6 +36,29 @@ test('sai cú pháp ⇒ mã 2 kèm hướng dẫn', () => {
   assert.equal(run(['--help']).code, 0);
 });
 
+test('convert gọi app với đường dẫn tuyệt đối và giữ mã thoát của app', () => {
+  const app = path.join(home, 'app gia');
+  const script = (body) => fs.writeFileSync(app, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  const convert = (...args) => {
+    const r = spawnSync(process.execPath, [CLI, 'convert', ...args], { cwd: home, env: { ...process.env, VFLOW_HOME: home, VFLOW_APP_BIN: app }, encoding: 'utf8', timeout: 30000 });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  script(`printf '%s\\n' "$@" > args; echo '{"results":[]}'`);
+  assert.equal(convert('ảnh 1.png', '--do', 'edge:1600', '--to', 'webp').code, 0);
+  assert.deepEqual(fs.readFileSync(path.join(home, 'args'), 'utf8').trim().split('\n'),
+    ['--convert', '--do', 'edge:1600', '--do', 'to:webp', '--', path.join(fs.realpathSync(home), 'ảnh 1.png')]);
+  script(`echo '{"results":[{"error":"hỏng"}]}'; exit 1`);
+  const failed = convert('a.png', '--to', 'jpg');
+  assert.equal(failed.code, 1);
+  assert.equal(JSON.parse(failed.out).results[0].error, 'hỏng');
+  script(`echo 'Bước lạ: to:x' >&2; exit 2`);
+  const usage = convert('a.png', '--to', 'x');
+  assert.equal(usage.code, 2);
+  assert.match(usage.err, /Bước lạ: to:x/);
+  assert.equal(convert('a.png').code, 2);
+  assert.equal(convert('--to', 'jpg').code, 2);
+});
+
 test('transcribe khi chưa có model ⇒ mã 1 và lý do model_unavailable/not_downloaded', () => {
   const wav = path.join(home, 'a.wav');
   fs.writeFileSync(wav, encodeWav(new Float32Array(1600).fill(0.1), 16000));

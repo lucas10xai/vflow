@@ -32,6 +32,9 @@ const USAGE = `Cách dùng: vflow <lệnh> [tuỳ chọn]
   serve [--port N]                             chạy HTTP cục bộ 127.0.0.1 (mặc định ${DEFAULT_PORT} hoặc VFLOW_PORT)
   mcp                                          máy chủ MCP stdio (kết nối engine đang chạy)
   app <start|stop|toggle|cancel|screenshot|draw|record|meeting|read|note>   điều khiển app macOS
+  convert <tệp...> [--do bước]... [--to đuôi]  đổi định dạng, xử lý tệp trên máy (cần app macOS); in JSON
+          bước: edge:1600 (cạnh dài ảnh), mb:25 (nén dưới cỡ), trim:1.5-10 (giây), tool:<tên>, recipe:<tên>
+  convert <tệp...> --list                      các bước hợp với tệp
   snippets list                                liệt kê snippets (~/.vflow/snippets.json)
   snippets add <trigger> <text...>             thêm/thay snippet (text là các từ còn lại, nối bằng dấu cách)
   snippets remove <trigger>                    xoá snippet theo trigger
@@ -206,6 +209,23 @@ async function cmdApp(args) {
   }
   if (process.platform !== 'darwin') throw new Error('Lệnh app chỉ hỗ trợ macOS.');
   await promisify(execFile)('/usr/bin/open', [`vflow://${args[0]}`]);
+}
+
+async function cmdConvert(args) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+    do: { type: 'string', multiple: true }, to: { type: 'string' }, list: { type: 'boolean' },
+  } });
+  const steps = [...(values.do ?? []), ...(values.to ? [`to:${values.to}`] : [])];
+  if (positionals.length === 0) throw new UsageError('convert cần ít nhất một tệp.');
+  if (!values.list && steps.length === 0) throw new UsageError('convert cần --to, --do hoặc --list.');
+  const { runConvert, ConvertUsageError } = await import('../engine/convert.js');
+  try {
+    const { report, failed } = await runConvert({ paths: positionals, steps, list: values.list });
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    if (failed) process.exitCode = 1;
+  } catch (e) {
+    throw e instanceof ConvertUsageError ? new UsageError(e.message) : e;
+  }
 }
 
 async function cmdSnippets(args) {
@@ -464,6 +484,7 @@ async function main(argv) {
     case 'serve': return cmdServe(args);
     case 'mcp': return cmdMcp(args);
     case 'app': return cmdApp(args);
+    case 'convert': return cmdConvert(args);
     case 'snippets': return cmdSnippets(args);
     case 'settings': return cmdSettings(args);
     case 'bench': return cmdBench(args);

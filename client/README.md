@@ -190,7 +190,9 @@ Luồng: (a) **lúc bắt đầu**, lấy đoạn đang chọn — thử Accessi
 
 ## Tài nguyên máy và dê trên thanh menu
 
-`SystemSampler` (VFlowCore) đọc CPU, bộ nhớ, mạng, ổ đĩa, pin bằng API công khai (`host_statistics`, `sysctl`, IOKit): không cần quyền, không chạy tiến trình con, không gửi hay lưu gì. `SystemMonitor` chỉ đọc (mỗi 2 giây) khi dê đang bật hoặc có người đang xem mục "Tài nguyên máy"/bảng của dê; màn hình ngủ thì dừng.
+`SystemSampler` (VFlowCore) đọc CPU, bộ nhớ, mạng, ổ đĩa, pin bằng API công khai (`host_statistics`, `sysctl`, IOKit): không cần quyền, không chạy tiến trình con, không gửi hay lưu gì. `SystemMonitor` chỉ đọc khi có người đang xem mục "Tài nguyên máy"/bảng của dê (mỗi 2 giây) hoặc khi dê đang bật (mỗi 4 giây); màn hình ngủ thì dừng.
+
+**Giữ app nhẹ khi rảnh:** `StatusWindowController` chỉ dựng giao diện ở lần hiện cửa sổ đầu tiên. Nhịp nền phải phụ thuộc vào `isOnScreen` hoặc có `tolerance`: engine hỏi mỗi 5 giây khi có người xem, 60 giây khi không. Số luồng của model nằm ở `threadsFor` (`engine/stt/local.js`).
 
 Dê (`RunnerArt`) vẽ bằng công thức, không có tệp ảnh. Vòng chạy là một `CAKeyframeAnimation` do hệ thống tự phát, app chỉ đổi `speed` khi có số liệu mới (độ bận = CPU + phần bộ nhớ vượt 70%, xem `RunnerPace`): đừng chuyển sang đổi `button.image` theo `Timer`, cách đó làm app thức dậy ở từng khung hình. Dê là một `NSStatusItem` riêng, không thay biểu tượng trạng thái của vflow. Bảng số liệu là `NSPanel` không kích hoạt app: `NSMenu`/`NSPopover` của app có biểu tượng Dock không hiện trên màn hình toàn màn hình của app khác (đã đo trên macOS 27; menu của biểu tượng vflow vượt qua việc này bằng `FullScreenMenuHost`). Lần bật đầu, dê được đặt cạnh các biểu tượng hệ thống qua khoá `NSStatusItem Preferred Position …` (không công khai, đã thử trên macOS 27); không đặt thì trên máy có notch hoặc thanh menu đầy, macOS giấu dê ngay từ đầu. macOS nhớ chỗ theo tên mục sau lần hiện đầu, nên khoá này chỉ có tác dụng một lần. Khoá `UserDefaults`: `menuBarRunnerEnabled` (mặc định tắt), `menuBarRunnerText` (`none`/`cpu`/`memory`).
 
@@ -200,7 +202,21 @@ Dê (`RunnerArt`) vẽ bằng công thức, không có tệp ảnh. Vòng chạy
 - **Xử lý** (`FileConverter`): ImageIO, PDFKit, AVFoundation, Vision, và công cụ có sẵn của macOS (`textutil`, `afconvert`, `tar`). ffmpeg không đóng kèm (dung lượng, giấy phép); chỉ dùng bản người dùng tự cài, và định dạng nào cần nó thì ẩn khi không có. Kết quả ghi vào thư mục tạm rồi mới chuyển ra: không ghi đè, không có tệp dở dang.
 - **Tiến trình con** chờ bằng `terminationHandler`. Đừng dùng `Process.waitUntilExit` ngoài luồng chính: đã đo thấy kẹt vĩnh viễn dù tiến trình con đã thoát.
 - **Vòng chọn** (`FileWheel`): chỉ nghe chuột trái và phím bổ trợ. Biết đang kéo tệp nhờ số lần đổi của bảng kéo thả so với lúc nhấn chuột, và chỉ đọc danh sách tệp khi con trỏ đã vào vòng. Chỉ ⇧ mở vòng vì ⌘ và ⌃ lúc kéo có nghĩa riêng trong Finder.
-- Khoá `UserDefaults`: `fileWheelEnabled` (mặc định tắt).
+- **Mọi việc là một chuỗi bước** (`FileOperation`, viết được thành chữ như `edge:1600`); công thức chỉ là chuỗi có tên. `FileRecipe.accepts` đoán loại tệp sau từng bước để ẩn công thức không hợp.
+- **Kéo từ ứng dụng khác** (`DraggedImport`): nguồn kéo chưa có tệp trên đĩa, nên phải xin ghi ra ngay trong lúc thả, rồi mới vào hàng đợi; kết quả ra Downloads.
+- **Kéo ra từ khay của chính vflow:** macOS không gửi sự kiện phím cho app đang làm nguồn kéo, nên khay tự đọc phím trong `draggingSession(_:movedTo:)`.
+- **Video** (`MediaExport`): khung dọc và phụ đề vẽ bằng bộ lọc Core Image trên từng khung, nên không cần ffmpeg và tự đúng chiều xoay.
+- **Dòng lệnh** (`FileConvertCommand`, `VFlow --convert`): chạy thành tiến trình riêng cạnh app đang mở; `engine/convert.js` là chỗ gọi chung của CLI và MCP.
+- Khoá `UserDefaults`: `fileWheelEnabled` (mặc định tắt), `fileConvert` (công thức và hai cỡ tự đặt, dạng JSON).
+
+## Quay rồi dựng màn hình
+
+- **Quay tách lớp** (`ScreenRecordCapture.Options.layered`): hình không có con trỏ, micro và tiếng máy ở hai track, webcam ở tệp riêng cùng một đồng hồ, con trỏ/cú bấm/phím tắt ở `thao-tac.json` (`StudioInputRecorder`). `StudioInput.keyLabel` là nơi duy nhất quyết định phím nào được ghi: chỉ phím tắt và phím điều khiển.
+- **Dự án** là thư mục `~/Movies/vflow/<tên>.vflowquay`; chỉ `du-an.json` thay đổi. Thiếu tệp này (vừa quay, hoặc app chết giữa chừng) thì `StudioFolder.load` tạo lại từ bản quay.
+- **Mọi đoạn phủ (zoom, che, chữ, bố cục, phụ đề) tính theo giờ bản quay gốc**, `StudioTimeline` đổi sang giờ bản dựng. Nhờ vậy cắt hay đổi tốc độ không làm chúng lệch cảnh.
+- **Chuyển động** (`StudioMotion`) tính sẵn cho cả bản quay và làm mượt nhìn cả trước lẫn sau, nên con trỏ không trễ so với cú bấm.
+- **Một đường vẽ duy nhất** (`StudioLook` qua `StudioCompositor`) cho cả xem trước lẫn xuất; pha màu trong sRGB. Xem trước chạy ở 720p.
+- `NSPanel` tự ẩn khi app không đứng trước: bảng nào gọi được bằng phím tắt toàn cục phải đặt `hidesOnDeactivate = false`.
 
 ## Chụp màn hình (kiểu Zalo)
 
@@ -246,7 +262,7 @@ Không cần để đọc chính tả: Ghi màn hình, Tự động hoá (Apple 
 - **Chữ ký**: TCC gắn quyền với chữ ký. Bản **ký ad-hoc** (`-s -`, khi chưa chạy `make-signing-identity.sh`) không có danh tính ổn định ⇒ mỗi lần chạy lại `build-app.sh` có thể tạo chữ ký mới ⇒ macOS có thể đòi cấp lại (bật/tắt lại vflow trong danh sách). Bản **ký ổn định** (danh tính tự ký "vflow Local Signing", xem mục Chữ ký bên dưới) giữ cùng một chứng chỉ qua các lần dựng ⇒ quyền thường được giữ nguyên (không đảm bảo tuyệt đối — macOS vẫn có thể đòi cấp lại nếu đổi `CFBundleIdentifier`/đường dẫn cài đặt). vflow không bao giờ tự sửa/xoá cơ sở dữ liệu TCC.
 
 ## Dock, menu ứng dụng, biểu tượng thanh menu
-Từ M4a, `NSApp.setActivationPolicy(.regular)`: có biểu tượng Dock, hiện trong ⌘-Tab, và có menu ứng dụng đầy đủ ("vflow" — Giới thiệu, Cài đặt… ⌘,, Ẩn ⌘H, Thoát ⌘Q; "Cửa sổ"; "Trợ giúp" mở `client/README.md` nếu chạy từ repo, không thì mở cửa sổ chính). Bấm biểu tượng Dock hoặc `open client/build/VFlow.app` lần nữa khi app đang chạy ⇒ **không** mở tiến trình thứ hai, chỉ đưa cửa sổ chính lên trước (`applicationShouldHandleReopen`).
+Từ M4a, `NSApp.setActivationPolicy(.regular)`: có biểu tượng Dock, hiện trong ⌘-Tab, và có menu ứng dụng đầy đủ ("vflow" — Giới thiệu, Cài đặt… ⌘,, Ẩn ⌘H, Thoát ⌘Q; "Cửa sổ"; "Trợ giúp › Hướng dẫn vflow" ⌘? mở mục Hướng dẫn). Bấm biểu tượng Dock hoặc `open client/build/VFlow.app` lần nữa khi app đang chạy ⇒ **không** mở tiến trình thứ hai, chỉ đưa cửa sổ chính lên trước (`applicationShouldHandleReopen`).
 
 Biểu tượng thanh menu (`org.aios.vflow`) vẫn còn nhưng giờ chỉ là PHỤ — có công tắc "Hiện biểu tượng trên thanh menu" ở Cài đặt › Chung (mặc định bật); ảnh TEMPLATE đơn sắc, macOS tự vẽ trắng/đen theo nền thanh menu (xem mục Logo). `item.autosaveName` được đặt cố định (`org.aios.vflow.statusItem`, từ U4) để macOS CÓ CƠ HỘI nhớ vị trí biểu tượng qua các lần chạy — KHÔNG tự đặt vị trí ưu tiên ban đầu (cơ chế "NSStatusItem Preferred Position" không công khai, chưa kiểm chứng được an toàn trong môi trường này nên bỏ, đúng như cho phép ở yêu cầu).
 
@@ -258,6 +274,8 @@ Cách điều khiển CHÍNH không phụ thuộc biểu tượng thanh menu: c�
 
 ## Cửa sổ chính "vflow"
 Một cửa sổ (`.titled`, đổi cỡ được, mặc định ≈960×680, tối thiểu ≈800×560, nhớ kích thước/vị trí — cô lập theo `VFLOW_HOME` từ U2, xem `VFlow.WindowFramePersistence`), tên mục nằm ở đầu nội dung (`PageHeader`: tên, dòng mô tả, nút thao tác), thanh công cụ không lặp lại; nhóm trong thanh bên gập được và được nhớ, thanh bên có logo+tên "vflow" ở đầu rồi 5 mục xếp 2 nhóm — **Sử dụng** (Tổng quan, Thống kê [V2], Lịch sử), **Cá nhân hoá** (Từ điển, Snippets). **Từ U2**: mục đang chọn ở thanh bên KHÔNG dùng `List(selection:)` nữa (`NavigationSplitView`/`listStyle(.sidebar)` luôn tô màu nhấn HỆ THỐNG, không có API đổi) — tự vẽ (`VFlow.SidebarRow`, nút phẳng + nền xám trung tính khi chọn, như Finder), vẫn điều khiển được bằng bàn phím (Tab/Space, ⌘1…⌘5)/VoiceOver, huy hiệu nhỏ ở "Tổng quan" khi có quyền macOS còn thiếu. Lần đầu mở, một thẻ nhỏ nhắc "Đóng cửa sổ không thoát vflow…" hiện một lần (đóng được, nhớ bằng `hasSeenCloseHint`) thay cho dòng chân trang cố định của U1. Phím tắt ⌘1…⌘5 chuyển mục (theo thứ tự trên); ⌘, mở mục Cài đặt ở chân thanh bên (xem bên dưới). Màu nhấn theo Cài đặt hệ thống › Giao diện của macOS (`Theme.accent`, `client/Sources/VFlow/Theme.swift`) dùng cho công tắc/mục chọn/nút chính; thẻ (`cardBackground()`) dùng `Theme.surface` + viền `separatorColor` mảnh (không còn `.regularMaterial` — không đủ phân biệt với nền cửa sổ ở giao diện TỐI, đã kiểm bằng ảnh chụp).
+
+**Hướng dẫn** — `GuideContent.swift` chứa toàn bộ bài, `GuideView.swift` hiển thị, `VFlowCore/Guide.swift` là mô hình và tìm kiếm. Thêm một `MainTab` thì trình biên dịch buộc khai `GuideContent.topicID(for:)` và `GuideTests` buộc có bài tương ứng. Phím tắt trong bài lấy từ `GuideKeys`, đừng viết cứng. Module cuộc họp tự khai bài của nó qua `MeetingModule.guide`. Chụp thử: `--render-offscreen huongdan[:<id bài>]`.
 
 **Tổng quan** — bảng điều khiển (U1), lấy từ CÙNG MỘT mô hình thuần `StatusModel` (VFlowCore) với menu thanh trạng thái nên hai nơi không bao giờ nói khác nhau; nội dung và chữ hiển thị quyết định bởi các hàm thuần có test trong `VFlowCore/DesignSystem.swift` (`HeroStatusDecision`, `ModelReasonText`, `PermissionsProgress`, `TodayStats`, `ModeCloudLabel`):
 - **Thẻ trạng thái lớn** đầu trang: "Sẵn sàng. Giữ ⌥ trái để nói", hoặc trạng thái vấn đề (thiếu quyền/đang khởi động engine/lỗi) kèm nút hành động phù hợp ("Cấp quyền…"/"Khởi động lại engine"/"Thử lại lần cuối"); từ U2 có biểu tượng + nền nhấn nhẹ THEO TRẠNG THÁI (trung tính với dấu tích xanh khi sẵn sàng, vàng khi thiếu quyền, đỏ khi lỗi); **cảnh báo xung đột phím** riêng nếu phát hiện ứng dụng đọc chính tả khác đang chạy (danh sách mặc định trong `VFlowCore.ConflictConfig`, đầu tiên là `com.sonpiaz.haynoi`/Haynoi); thẻ lỗi gần nhất có thể đóng.
@@ -410,8 +428,8 @@ sự kiện chung, không poll). Thẻ "Hôm nay" ở Tổng quan bấm vào m�
   đoán… (`GET /v1/diagnostics`, không bao giờ chứa khoá/token).
 
 **Xem chữ chạy trực tiếp**: khi `live_preview` bật, model trong máy đã tải, và đang ghi dictation
-(không phải Command Mode), `AppController` gửi `POST /v1/partial` (PCM đã ghi TỚI LÚC ĐÓ, qua
-`AudioRecorder.snapshotPCM()` — không dừng ghi) mỗi ~1 giây qua
+(không phải Command Mode), `AppController` gửi `POST /v1/partial` (tối đa 20 giây PCM CUỐI, qua
+`AudioRecorder.snapshotPCM(lastSeconds:)` — không dừng ghi; bỏ lượt nếu từ lần trước không có tiếng nói mới) mỗi ~1 giây qua
 `VFlowCore.LivePreviewCoordinator`/`LivePreviewTick` (TỐI ĐA một yêu cầu đang bay, bỏ qua lượt khi
 bận/429 `busy`, tạm dừng cho lượt ghi hiện tại sau 3 lỗi liên tiếp, huỷ khi dừng/huỷ ghi — có test
 dùng engine giả, gồm một kiểm tra concurrency thật bằng `Task` chồng lấn). HUD (`OverlayPanel.swift`)

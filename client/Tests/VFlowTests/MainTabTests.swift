@@ -8,8 +8,8 @@ import Testing
     }
 
     @Test func everyTabIsReachableByItsFlagAndFromTheSidebar() {
-        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "tudien", "snippet", "files", "meetings", "tainguyen", "doitep", "caidat"]
+        let flags = ["tongquan", "thongke", "lichsu", "chupmanhinh", "quaymanhinh", "tudien", "snippet", "files", "meetings", "tainguyen", "doitep", "huongdan", "caidat"]
         #expect(Set(flags.compactMap { MainTab(flag: $0) }) == Set(MainTab.allCases))
-        #expect(MainTab.allCases.filter { $0.group == nil } == [.settings], "chỉ Cài đặt nằm ngoài nhóm, ở chân thanh bên")
+        #expect(MainTab.allCases.filter { $0.group == nil } == [.guide, .settings], "chỉ Hướng dẫn và Cài đặt nằm ngoài nhóm, ở chân thanh bên")
     }
 }

@@ -69,7 +69,7 @@ test('MCP stdio hiện đại không cần engine; dò sai bản rồi dùng han
   assert.ok(Number.isInteger(discovery.ttlMs));
   assert.equal(discovery._meta['io.modelcontextprotocol/serverInfo'].name, 'vflow');
   assert.deepEqual(discovery.capabilities.tools, {});
-  assert.equal((await client.request('tools/list', modern())).result.tools.length, 6);
+  assert.equal((await client.request('tools/list', modern())).result.tools.length, 8);
   const legacy = (await client.request('initialize', init('2024-11-05'))).result;
   assert.equal(legacy.protocolVersion, '2024-11-05');
   assert.equal(legacy.serverInfo.name, 'vflow');

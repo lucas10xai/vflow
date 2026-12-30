@@ -5,7 +5,7 @@ import Testing
 @Suite struct FileConversionTests {
     private func urls(_ names: String...) -> [URL] { names.map { URL(fileURLWithPath: "/tmp/\($0)") } }
     private let bare = ConversionCapabilities()
-    private let full = ConversionCapabilities(encoders: ["libmp3lame", "libopus", "libvpx-vp9", "libwebp", "libx264"], writesAVIF: true)
+    private let full = ConversionCapabilities(encoders: ["libmp3lame", "libopus", "libvpx-vp9", "libx264"], writesAVIF: true, writesWebP: true, translates: true)
 
     @Test func wheelNeverOffersWhatThisMacCannotProduce() {
         #expect(ConvertTarget.available(for: urls("a.HEIC"), capabilities: bare) == [.jpg, .png, .tiff, .gif, .bmp, .pdf])
@@ -24,6 +24,54 @@ import Testing
         #expect(!FileTool.available(for: urls("a.pdf"), capabilities: bare).contains(.mergePDF))
         #expect(FileTool.available(for: urls("a.pdf", "b.pdf"), capabilities: bare).contains(.mergePDF))
         #expect(ConvertTarget.available(for: urls("a.tar.gz"), capabilities: bare) == [.zip])
+    }
+
+    @Test func toolsThatNeedOneFileOrATranslatorStayHidden() {
+        let video = FileTool.available(for: urls("a.mp4"), capabilities: bare)
+        #expect(video.contains(.trim) && video.contains(.subtitle) && !video.contains(.subtitleEnglish), "chưa có bộ dịch")
+        #expect(!FileTool.available(for: urls("a.mp4", "b.mp4"), capabilities: full).contains(.trim))
+        #expect(!FileTool.available(for: urls("a.png", "b.png"), capabilities: full).contains(.edit))
+        #expect(FileTool.available(for: urls("a.srt", "a.mp4"), capabilities: bare) == [.subtitle, .zip])
+        #expect(FileTool.available(for: urls("a.mkv", "a.srt"), capabilities: bare) == [.zip])
+    }
+
+    @Test func recipeOnlyFitsFilesEveryStepCanHandle() throws {
+        let web = FileRecipe(name: "web", steps: [.fit(edge: 1600), .tool(.stripMetadata), .convert(.webp)])
+        #expect(web.accepts(urls("a.heic", "b.webp"), capabilities: full))
+        #expect(!web.accepts(urls("a.heic"), capabilities: bare), "máy không ghi được WebP")
+        #expect(!web.accepts(urls("a.mp4"), capabilities: full))
+        #expect(FileRecipe(name: "", steps: [.tool(.snapshot), .convert(.jpg)]).accepts(urls("a.mp4"), capabilities: bare), "bước sau nhận ảnh do bước trước tạo ra")
+        #expect(!FileRecipe(name: "", steps: [.convert(.txt), .tool(.compress)]).accepts(urls("a.pdf"), capabilities: full))
+        #expect(!FileRecipe(.convert(.jpg)).accepts(urls("a.jpeg"), capabilities: full))
+        #expect(!FileRecipe(name: "", steps: []).accepts(urls("a.png"), capabilities: full))
+        var preferences = FileConvertPreferences()
+        preferences.recipes = [web]
+        #expect(try JSONDecoder().decode(FileConvertPreferences.self, from: JSONEncoder().encode(preferences)) == preferences)
+    }
+
+    @Test func stepsAreReadFromTextStrictly() {
+        for step in [FileOperation.convert(.targz), .tool(.removeBackground), .fit(edge: 1600), .limit(megabytes: 25), .trim(start: 1.5, end: 10)] {
+            #expect(FileOperation(spec: step.spec) == step)
+        }
+        #expect(FileOperation(spec: "to:JPEG") == .convert(.jpg))
+        for bad in ["", "to:", "to:exe", "webp", "tool:edit", "tool:fit", "tool:trim", "edge:0", "edge:-5", "mb:x", "trim:10-1", "trim:5", "trim:-1-3", "trim:nan-3"] {
+            #expect(FileOperation(spec: bad) == nil, "\(bad)")
+        }
+    }
+
+    @Test func longSubtitlesSplitWithoutLosingWordsOrTime() {
+        let text = (1...40).map { "từ\($0)" }.joined(separator: " ")
+        let parts = SubtitleText.split([TranscriptCue(startMs: 1_000, endMs: 9_000, text: text)], maxCharacters: 44)
+        #expect(parts.allSatisfy { $0.text.count <= 44 && $0.startMs < $0.endMs })
+        #expect(parts.map(\.text).joined(separator: " ") == text)
+        #expect(parts.first?.startMs == 1_000 && parts.last?.endMs == 9_000)
+        #expect(zip(parts, parts.dropFirst()).allSatisfy { $0.endMs == $1.startMs })
+        let chinese = String(repeating: "你好世界", count: 30)
+        let cut = SubtitleText.split([TranscriptCue(startMs: 0, endMs: 5_000, text: chinese)], maxCharacters: 44)
+        #expect(cut.map(\.text).joined() == chinese && cut.allSatisfy { $0.text.count <= 44 })
+        let sentence = "Hôm nay tôi thử gắn phụ đề, còn phần này là câu thứ hai cho đủ dài."
+        #expect(SubtitleText.split([TranscriptCue(startMs: 0, endMs: 5_000, text: sentence)], maxCharacters: 44).first?.text == "Hôm nay tôi thử gắn phụ đề,")
+        #expect(SubtitleText.split([TranscriptCue(startMs: 0, endMs: 1, text: " \n ")], maxCharacters: 44).isEmpty)
     }
 
     @Test func wheelPicksTheSliceUnderThePointer() {

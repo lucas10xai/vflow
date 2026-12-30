@@ -30,10 +30,15 @@ public struct ConversionCapabilities: Equatable, Sendable {
     /// Bộ mã hoá của ffmpeg người dùng tự cài; rỗng khi không có ffmpeg.
     public var encoders: Set<String>
     public var writesAVIF: Bool
+    public var writesWebP: Bool
+    /// Có bộ dịch dùng được (đám mây đang bật, hoặc model trong máy đã tải).
+    public var translates: Bool
 
-    public init(encoders: Set<String> = [], writesAVIF: Bool = false) {
+    public init(encoders: Set<String> = [], writesAVIF: Bool = false, writesWebP: Bool = false, translates: Bool = false) {
         self.encoders = encoders
         self.writesAVIF = writesAVIF
+        self.writesWebP = writesWebP
+        self.translates = translates
     }
 
     public var hasFFmpeg: Bool { !encoders.isEmpty }
@@ -70,13 +75,13 @@ public enum ConvertTarget: String, Sendable, CaseIterable {
         }
     }
 
-    func matches(_ url: URL) -> Bool {
+    public func matches(_ url: URL) -> Bool {
         aliases.contains(url.pathExtension.lowercased()) || self == .targz && url.lastPathComponent.lowercased().hasSuffix(".tar.gz")
     }
 
     fileprivate func isAvailable(_ capabilities: ConversionCapabilities) -> Bool {
         switch self {
-        case .webp: capabilities.encoders.contains("libwebp")
+        case .webp: capabilities.writesWebP
         case .avif: capabilities.writesAVIF
         case .mp3: capabilities.encoders.contains("libmp3lame")
         case .opus: capabilities.encoders.contains("libopus")
@@ -99,26 +104,34 @@ public enum ConvertTarget: String, Sendable, CaseIterable {
         }
     }
 
-    /// Định dạng dùng được cho mọi tệp trong lượt kéo; tệp khác loại không có điểm chung thì còn cách gói lại.
-    public static func available(for urls: [URL], capabilities: ConversionCapabilities) -> [ConvertTarget] {
+    /// Định dạng ghi được từ mọi tệp trong lượt, kể cả định dạng chúng đang có.
+    static func producible(from urls: [URL], capabilities: ConversionCapabilities) -> [ConvertTarget] {
         guard let first = urls.first else { return [] }
         if !capabilities.hasFFmpeg, urls.contains(where: FileKind.needsFFmpeg) { return [] }
         let kinds = Set(urls.map(FileKind.of))
-        let common = all(for: FileKind.of(first)).filter { target in
-            target.isAvailable(capabilities) && kinds.allSatisfy { all(for: $0).contains(target) } && !urls.allSatisfy(target.matches)
+        return all(for: FileKind.of(first)).filter { target in
+            target.isAvailable(capabilities) && kinds.allSatisfy { all(for: $0).contains(target) }
         }
-        return common.isEmpty && kinds.count > 1 ? [.zip] : common
+    }
+
+    /// Định dạng đáng mời cho lượt kéo; tệp khác loại không có điểm chung thì còn cách gói lại.
+    public static func available(for urls: [URL], capabilities: ConversionCapabilities) -> [ConvertTarget] {
+        let common = producible(from: urls, capabilities: capabilities).filter { !urls.allSatisfy($0.matches) }
+        let foreign = !capabilities.hasFFmpeg && urls.contains(where: FileKind.needsFFmpeg)
+        return common.isEmpty && !foreign && Set(urls.map(FileKind.of)).count > 1 ? [.zip] : common
     }
 }
 
 public enum FileTool: String, Sendable, CaseIterable {
-    case compress, half, rotate, removeBackground, stripMetadata, readText, readCode, mergePDF, splitPDF
-    case mute, snapshot, normalize, join, unzip, zip
+    case edit, compress, limit, fit, rotate, removeBackground, stripMetadata, readText, readCode, mergePDF, splitPDF
+    case trim, subtitle, subtitleEnglish, subtitleChinese, vertical, mute, snapshot, normalize, join, unzip, zip
 
     public var title: String {
         switch self {
+        case .edit: "Sửa ảnh"
         case .compress: "Nén"
-        case .half: "Thu nhỏ 50%"
+        case .limit: "Nén theo cỡ"
+        case .fit: "Thu nhỏ"
         case .rotate: "Xoay phải"
         case .removeBackground: "Xoá nền"
         case .stripMetadata: "Xoá thông tin ẩn"
@@ -126,6 +139,11 @@ public enum FileTool: String, Sendable, CaseIterable {
         case .readCode: "Đọc mã QR"
         case .mergePDF: "Ghép PDF"
         case .splitPDF: "Tách trang"
+        case .trim: "Cắt đoạn"
+        case .subtitle: "Gắn phụ đề"
+        case .subtitleEnglish: "Phụ đề Anh"
+        case .subtitleChinese: "Phụ đề Trung"
+        case .vertical: "Khung dọc 9:16"
         case .mute: "Bỏ tiếng"
         case .snapshot: "Lấy ảnh"
         case .normalize: "Cân âm lượng"
@@ -137,8 +155,10 @@ public enum FileTool: String, Sendable, CaseIterable {
 
     public var symbol: String {
         switch self {
+        case .edit: "pencil.and.outline"
         case .compress: "arrow.down.right.and.arrow.up.left"
-        case .half: "arrow.down.forward.square"
+        case .limit: "gauge.with.dots.needle.33percent"
+        case .fit: "arrow.down.forward.square"
         case .rotate: "rotate.right"
         case .removeBackground: "person.and.background.dotted"
         case .stripMetadata: "eye.slash"
@@ -146,6 +166,9 @@ public enum FileTool: String, Sendable, CaseIterable {
         case .readCode: "qrcode"
         case .mergePDF: "doc.on.doc"
         case .splitPDF: "square.split.1x2"
+        case .trim: "scissors"
+        case .subtitle, .subtitleEnglish, .subtitleChinese: "captions.bubble"
+        case .vertical: "crop"
         case .mute: "speaker.slash"
         case .snapshot: "photo"
         case .normalize: "waveform"
@@ -157,9 +180,9 @@ public enum FileTool: String, Sendable, CaseIterable {
 
     private static func all(for kind: FileKind) -> [FileTool] {
         switch kind {
-        case .image: [.compress, .half, .rotate, .removeBackground, .stripMetadata, .readText, .readCode, .mergePDF, .zip]
-        case .video: [.compress, .mute, .snapshot, .join, .zip]
-        case .audio: [.compress, .normalize, .join, .zip]
+        case .image: [.edit, .compress, .limit, .fit, .rotate, .removeBackground, .stripMetadata, .readText, .readCode, .mergePDF, .zip]
+        case .video: [.trim, .subtitle, .subtitleEnglish, .subtitleChinese, .vertical, .compress, .limit, .mute, .snapshot, .join, .zip]
+        case .audio: [.trim, .compress, .limit, .normalize, .join, .zip]
         case .pdf: [.compress, .rotate, .splitPDF, .mergePDF, .zip]
         case .archive: [.unzip]
         case .document, .subtitle, .other: [.zip]
@@ -170,6 +193,10 @@ public enum FileTool: String, Sendable, CaseIterable {
         guard let first = urls.first else { return [] }
         let kinds = Set(urls.map(FileKind.of))
         let foreign = urls.contains(where: FileKind.needsFFmpeg)
+        // Một video kèm một tệp phụ đề: gắn đúng phụ đề đó vào hình.
+        if urls.count == 2, kinds == [.video, .subtitle] {
+            return (capabilities.translates ? [.subtitle, .subtitleEnglish, .subtitleChinese] : [.subtitle]).filter { _ in !foreign || capabilities.hasFFmpeg } + [.zip]
+        }
         let common = all(for: FileKind.of(first)).filter { tool in
             guard kinds.allSatisfy({ all(for: $0).contains(tool) }) else { return false }
             switch tool {
@@ -177,11 +204,24 @@ public enum FileTool: String, Sendable, CaseIterable {
             case .join: return urls.count > 1 && !foreign
             case .normalize: return capabilities.hasFFmpeg
             case .mute, .snapshot: return !foreign
-            case .compress: return !foreign || capabilities.hasFFmpeg
+            case .edit: return urls.count == 1
+            case .trim: return urls.count == 1 && !foreign
+            case .subtitleEnglish, .subtitleChinese: return capabilities.translates && (!foreign || capabilities.hasFFmpeg)
+            case .compress, .limit, .subtitle, .vertical: return !foreign || capabilities.hasFFmpeg
             default: return true
             }
         }
         return common.isEmpty ? [.zip] : common
+    }
+
+    /// Việc chạy thẳng được; `nil` khi phải mở màn hình cho người dùng làm tiếp.
+    public func operation(_ preferences: FileConvertPreferences) -> FileOperation? {
+        switch self {
+        case .edit, .trim: nil
+        case .fit: .fit(edge: preferences.edge)
+        case .limit: .limit(megabytes: preferences.megabytes)
+        default: .tool(self)
+        }
     }
 }
 
@@ -213,15 +253,146 @@ public enum FileAction: String, Sendable, CaseIterable {
     }
 }
 
-public enum FileOperation: Hashable, Sendable {
+/// Một bước xử lý. Viết được thành chữ ("to:webp", "edge:1600") để lưu trong công thức và gọi từ dòng lệnh.
+public enum FileOperation: Hashable, Sendable, Codable {
     case convert(ConvertTarget), tool(FileTool)
+    /// Thu ảnh cho cạnh dài không quá `edge` điểm ảnh.
+    case fit(edge: Int)
+    case limit(megabytes: Int)
+    /// Giữ đoạn từ `start` tới `end`, tính bằng giây.
+    case trim(start: Double, end: Double)
+
+    public static let edges = 16...16_000
+    public static let megabytes = 1...4_000
 
     public var title: String {
         switch self {
         case .convert(let target): "Đổi sang \(target.title)"
         case .tool(let tool): tool.title
+        case .fit(let edge): "Cạnh \(edge) px"
+        case .limit(let megabytes): "Dưới \(megabytes) MB"
+        case .trim: FileTool.trim.title
         }
     }
+
+    public var spec: String {
+        switch self {
+        case .convert(let target): "to:\(target.rawValue)"
+        case .tool(let tool): "tool:\(tool.rawValue)"
+        case .fit(let edge): "edge:\(edge)"
+        case .limit(let megabytes): "mb:\(megabytes)"
+        case .trim(let start, let end): "trim:\(start)-\(end)"
+        }
+    }
+
+    public init?(spec: String) {
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        switch parts[0] {
+        case "to":
+            let name = parts[1].lowercased()
+            guard let target = ConvertTarget(rawValue: name) ?? ConvertTarget.allCases.first(where: { $0.aliases.contains(name) }) else { return nil }
+            self = .convert(target)
+        case "tool":
+            guard let tool = FileTool(rawValue: parts[1]), tool.operation(.init()) == .tool(tool) else { return nil }
+            self = .tool(tool)
+        case "edge":
+            guard let edge = Int(parts[1]), Self.edges.contains(edge) else { return nil }
+            self = .fit(edge: edge)
+        case "mb":
+            guard let megabytes = Int(parts[1]), Self.megabytes.contains(megabytes) else { return nil }
+            self = .limit(megabytes: megabytes)
+        case "trim":
+            let ends = parts[1].split(separator: "-", omittingEmptySubsequences: false).map { Double($0) }
+            guard ends.count == 2, let start = ends[0], let end = ends[1], start.isFinite, end.isFinite, start < end else { return nil }
+            self = .trim(start: start, end: end)
+        default: return nil
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer(), text = try container.decode(String.self)
+        guard let operation = Self(spec: text) else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "bước lạ: \(text)") }
+        self = operation
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(spec)
+    }
+
+    func accepts(_ urls: [URL], capabilities: ConversionCapabilities) -> Bool {
+        switch self {
+        case .convert(let target): ConvertTarget.producible(from: urls, capabilities: capabilities).contains(target)
+        case .tool(let tool): FileTool.available(for: urls, capabilities: capabilities).contains(tool)
+        case .fit: FileTool.available(for: urls, capabilities: capabilities).contains(.fit)
+        case .limit: FileTool.available(for: urls, capabilities: capabilities).contains(.limit)
+        case .trim: FileTool.available(for: urls, capabilities: capabilities).contains(.trim)
+        }
+    }
+
+    /// Loại tệp sẽ ra, đủ để biết bước kế tiếp có làm được không.
+    fileprivate func predicted(_ url: URL) -> URL {
+        func to(_ ext: String) -> URL { url.deletingPathExtension().appendingPathExtension(ext) }
+        let kind = FileKind.of(url)
+        switch self {
+        case .convert(let target): return to(target.rawValue)
+        case .tool(.readText), .tool(.readCode): return to("txt")
+        case .tool(.mergePDF): return to("pdf")
+        case .tool(.removeBackground), .tool(.snapshot): return to("png")
+        case .tool(.zip): return to("zip")
+        case .tool(.splitPDF), .tool(.unzip): return url.deletingPathExtension()
+        default: return kind == .video ? to("mp4") : kind == .audio ? to("m4a") : url
+        }
+    }
+
+    /// Những bước đưa được vào công thức: mỗi tệp vào cho một tệp ra.
+    public static func chainable(after steps: [FileOperation], capabilities: ConversionCapabilities, preferences: FileConvertPreferences) -> [FileOperation] {
+        let tools: [FileTool] = [.fit, .limit, .compress, .stripMetadata, .removeBackground, .rotate, .readText, .vertical, .subtitle, .subtitleEnglish, .subtitleChinese, .mute, .normalize]
+        let targets: [ConvertTarget] = [.jpg, .png, .heic, .webp, .avif, .pdf, .mp4, .gif, .mp3, .m4a, .wav, .srt, .txt, .docx]
+        return (tools.compactMap { $0.operation(preferences) } + targets.map(FileOperation.convert)).filter { step in
+            guard !steps.contains(step) else { return false }
+            let recipe = FileRecipe(name: "", steps: steps + [step])
+            return ["a.png", "a.mp4", "a.wav", "a.pdf", "a.docx"].contains { recipe.accepts([URL(fileURLWithPath: "/\($0)")], capabilities: capabilities) }
+        }
+    }
+}
+
+/// Một chuỗi bước có tên; một định dạng hay công cụ đơn lẻ cũng chạy như chuỗi một bước.
+public struct FileRecipe: Hashable, Sendable, Codable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var steps: [FileOperation]
+
+    public init(id: UUID = UUID(), name: String, steps: [FileOperation]) {
+        self.id = id
+        self.name = name
+        self.steps = steps
+    }
+
+    public init(_ operation: FileOperation) { self.init(name: operation.title, steps: [operation]) }
+
+    public func accepts(_ urls: [URL], capabilities: ConversionCapabilities) -> Bool {
+        guard !steps.isEmpty, !urls.isEmpty else { return false }
+        var current = urls, useful = false
+        for step in steps {
+            guard step.accepts(current, capabilities: capabilities) else { return false }
+            if case .convert(let target) = step { useful = useful || !current.allSatisfy(target.matches) } else { useful = true }
+            current = current.map(step.predicted)
+        }
+        return useful
+    }
+}
+
+/// Lựa chọn của người dùng cho mục Đổi tệp.
+public struct FileConvertPreferences: Equatable, Sendable, Codable {
+    /// Số công thức hiện trong vòng: nhiều hơn thì các ô quá hẹp để thả trúng.
+    public static let wheelRecipes = 3
+    public var edge = 1600
+    public var megabytes = 25
+    public var recipes = [FileRecipe(name: "Ảnh cho web", steps: [.fit(edge: 1600), .tool(.stripMetadata), .convert(.webp)])]
+
+    public init() {}
 }
 
 /// Vòng chọn: các ô chia đều, ô đầu ở giữa phía trên, đi theo chiều kim đồng hồ.
@@ -266,6 +437,40 @@ public enum OutputName {
 
 /// SRT ↔ VTT ↔ chữ thuần.
 public enum SubtitleText {
+    /// Chia câu dài thành nhiều lần hiện, mỗi lần tối đa `maxCharacters` chữ; thời gian chia theo độ dài chữ.
+    public static func split(_ cues: [TranscriptCue], maxCharacters: Int) -> [TranscriptCue] {
+        cues.flatMap { cue -> [TranscriptCue] in
+            let text = cue.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard text.count > maxCharacters else { return text.isEmpty ? [] : [TranscriptCue(startMs: cue.startMs, endMs: cue.endMs, text: text)] }
+            // Các phần gần bằng nhau, không để phần cuối còn một hai chữ. Tiếng Trung, Nhật không có dấu cách thì cắt theo chữ.
+            let share = Int((Double(text.count) / (Double(text.count) / Double(maxCharacters)).rounded(.up)).rounded(.up))
+            func ends(_ character: Character?) -> Bool { character.map { ".!?;,。！？；，".contains($0) } ?? false }
+            var parts: [String] = []
+            for word in text.split(separator: " ") {
+                // Đã được nửa phần mà gặp dấu câu thì ngắt luôn ở đó, đọc xuôi hơn ngắt giữa ý.
+                if let last = parts.last, last.count < share, last.count + 1 + word.count <= maxCharacters, !(ends(last.last) && last.count * 2 >= share) {
+                    parts[parts.count - 1] = last + " " + word
+                    continue
+                }
+                var rest = word[...]
+                while rest.count > maxCharacters {
+                    let piece = rest.prefix(share)
+                    let stop = piece.lastIndex(where: ends).map { piece.distance(from: piece.startIndex, to: $0) + 1 }
+                    let length = stop.flatMap { $0 * 2 >= share ? $0 : nil } ?? share
+                    parts.append(String(rest.prefix(length)))
+                    rest = rest.dropFirst(length)
+                }
+                parts.append(String(rest))
+            }
+            let total = parts.reduce(0) { $0 + $1.count }, length = Double(cue.endMs - cue.startMs)
+            var passed = 0
+            return parts.map { part in
+                let start = cue.startMs + Int(length * Double(passed) / Double(total))
+                passed += part.count
+                return TranscriptCue(startMs: start, endMs: cue.startMs + Int(length * Double(passed) / Double(total)), text: part)
+            }
+        }
+    }
     public static func cues(_ text: String) -> [TranscriptCue] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         return normalized.components(separatedBy: "\n\n").compactMap { block in

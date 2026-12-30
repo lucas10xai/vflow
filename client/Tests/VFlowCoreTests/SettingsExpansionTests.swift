@@ -32,7 +32,7 @@ import Testing
         #expect(value.fileTags && value.fileTagRoots.isEmpty)
         #expect(value.llmProvider == .remote && value.localLlmModel == nil)
         #expect(value.customModes.isEmpty && value.siteRules.isEmpty && value.voiceCommands.isEmpty)
-        #expect(!value.hookEnabled && value.modelIdleMinutes == 15)
+        #expect(!value.hookEnabled && value.modelIdleMinutes == 5)
     }
 
     @Test func patchEncodesNullDistinctFromOmissionAndPreservesWireShape() throws {

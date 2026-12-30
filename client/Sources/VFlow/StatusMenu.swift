@@ -224,7 +224,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             })
         }
         menu.addItem(action("Mở thư mục dữ liệu (~/.vflow)", symbol: "folder") { [weak controller] in controller?.openDataFolder() })
-        menu.addItem(action("Hướng dẫn cấp quyền…", symbol: "questionmark.circle") { [weak controller] in controller?.openStatusWindow() })
+        menu.addItem(action("Hướng dẫn sử dụng…", symbol: "questionmark.circle") { [weak controller] in controller?.openGuide() })
         menu.addItem(.separator())
         menu.addItem(action("Thoát vflow", symbol: "power", key: "q") { NSApp.terminate(nil) })
     }

@@ -292,7 +292,7 @@ enum ScreenshotRenderer {
         return ctx.makeImage()
     }
 
-    private static func drawBackground(_ fill: ScreenshotBackdrop.Fill, size: CGSize, space: CGColorSpace, ctx: CGContext) {
+    static func drawBackground(_ fill: ScreenshotBackdrop.Fill, size: CGSize, space: CGColorSpace, ctx: CGContext) {
         func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
         let colors: [CGColor] = switch fill {
         case .dusk: [rgb(0.23, 0.16, 0.54), rgb(0.65, 0.34, 0.68)]

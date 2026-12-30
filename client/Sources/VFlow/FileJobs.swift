@@ -9,10 +9,14 @@ final class FileJobs: ObservableObject {
         enum Phase { case waiting, running, finished, cancelled }
 
         let id = UUID()
-        let operation: FileOperation
+        let recipe: FileRecipe
         let sources: [URL]
+        /// Thư mục chứa ảnh nhận từ trình duyệt, Photos…: kết quả ra Downloads, xong thì xoá thư mục này.
+        var imported: URL?
         var phase = Phase.waiting
         var done = 0
+        /// Phần đã xong của tệp đang làm, 0…1; 0 là chưa biết.
+        var fraction = 0.0
         var results: [URL] = []
         var problems: [String] = []
 
@@ -21,7 +25,9 @@ final class FileJobs: ObservableObject {
         var status: String {
             switch phase {
             case .waiting: return "Đang chờ"
-            case .running: return sources.count > 1 ? "Đang làm \(min(done + 1, sources.count))/\(sources.count)" : "Đang làm…"
+            case .running:
+                let percent = fraction >= 0.01 ? " · \(Int(fraction * 100))%" : ""
+                return (sources.count > 1 ? "Đang làm \(min(done + 1, sources.count))/\(sources.count)" : "Đang làm") + (percent.isEmpty ? "…" : percent)
             case .cancelled: return "Đã huỷ"
             case .finished:
                 guard let problem = problems.first else { return results.count == 1 ? results[0].lastPathComponent : "Xong \(results.count) tệp" }
@@ -31,19 +37,51 @@ final class FileJobs: ObservableObject {
     }
 
     private static let kept = 20
+    private static let preferencesKey = "fileConvert"
     @Published private(set) var jobs: [Job] = [] // mới nhất đứng đầu
-    private(set) var capabilities = ConversionCapabilities()
+    @Published var preferences: FileConvertPreferences {
+        didSet { if let data = try? JSONEncoder().encode(preferences) { UserDefaults.standard.set(data, forKey: Self.preferencesKey) } }
+    }
+    /// Tệp đang mở ở khung cắt đoạn trong mục "Đổi tệp".
+    @Published var trimming: URL?
+    private var detected = ConversionCapabilities()
     private unowned let app: AppController
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var last: Task<Void, Never>?
     private lazy var toast = FileJobToast(jobs: self)
 
-    init(app: AppController) { self.app = app }
+    init(app: AppController) {
+        self.app = app
+        preferences = UserDefaults.standard.data(forKey: Self.preferencesKey)
+            .flatMap { try? JSONDecoder().decode(FileConvertPreferences.self, from: $0) } ?? .init()
+    }
 
-    func detectCapabilities() async { capabilities = await FileConverter.detected.value }
+    var capabilities: ConversionCapabilities {
+        var result = detected
+        result.translates = app.canTranslate
+        return result
+    }
 
-    func run(_ operation: FileOperation, on urls: [URL]) {
-        let job = Job(operation: operation, sources: urls)
+    func detectCapabilities() async { detected = await FileConverter.detected.value }
+
+    /// Công cụ phải mở màn hình cho người dùng làm tiếp.
+    func open(_ tool: FileTool, _ url: URL) {
+        if tool == .edit { return app.screenshot.openImage(url, fromHistory: false) }
+        trimming = url
+        app.openStatusWindow(tab: .convert)
+    }
+
+    /// Báo một việc hỏng trước khi kịp vào hàng đợi.
+    func report(_ recipe: FileRecipe, _ urls: [URL], problem: String) {
+        var job = Job(recipe: recipe, sources: urls)
+        job.phase = .finished
+        job.problems = [problem]
+        jobs.insert(job, at: 0)
+        toast.show(job.id)
+    }
+
+    func run(_ recipe: FileRecipe, on urls: [URL], imported: URL? = nil) {
+        let job = Job(recipe: recipe, sources: urls, imported: imported)
         jobs.insert(job, at: 0)
         if jobs.count > Self.kept, let old = jobs.lastIndex(where: { !$0.isActive }) { jobs.remove(at: old) }
         let previous = last
@@ -65,25 +103,53 @@ final class FileJobs: ObservableObject {
 
     func reveal(_ job: Job) { NSWorkspace.shared.activateFileViewerSelecting(job.results) }
 
+    private func makeConverter() -> FileConverter {
+        FileConverter(capabilities: capabilities, transcribe: { [weak self] url, progress in
+            guard let self else { throw CancellationError() }
+            return try await transcribe(url, progress)
+        }, translate: { [weak self] cues, language in
+            guard let self else { throw CancellationError() }
+            return try await translate(cues, to: language)
+        })
+    }
+
+    /// Chạy ngay, không qua hàng đợi và thẻ báo: đường của dòng lệnh.
+    func convert(_ steps: [FileOperation], _ urls: [URL]) async -> [(sources: [URL], result: Result<URL, any Error>)] {
+        let converter = makeConverter()
+        var results: [(sources: [URL], result: Result<URL, any Error>)] = []
+        for batch in FileConverter.batches(steps, urls) {
+            do { results.append((batch, .success(try await converter.perform(steps, on: batch)))) }
+            catch { results.append((batch, .failure(error))) }
+        }
+        return results
+    }
+
     private func perform(_ job: Job) async {
-        defer { tasks[job.id] = nil }
+        defer {
+            tasks[job.id] = nil
+            if let imported = job.imported { try? FileManager.default.removeItem(at: imported) }
+        }
         guard !Task.isCancelled else { return update(job.id) { $0.phase = .cancelled } }
         update(job.id) { $0.phase = .running }
-        let converter = FileConverter(capabilities: capabilities) { [weak self] url in
-            guard let self else { throw CancellationError() }
-            return try await transcribe(url)
+        var converter = makeConverter()
+        converter.progress = { [weak self] value in
+            Task { @MainActor in
+                guard let self, let job = self.jobs.first(where: { $0.id == job.id }), abs(job.fraction - value) >= 0.01 else { return }
+                self.update(job.id) { $0.fraction = min(max(value, 0), 1) }
+            }
         }
-        let batches = FileConverter.isBatch(job.operation, count: job.sources.count) ? [job.sources] : job.sources.map { [$0] }
+        let destination = job.imported.map { _ in FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+        let batches = FileConverter.batches(job.recipe.steps, job.sources)
         for batch in batches {
             do {
-                let result = try await converter.perform(job.operation, on: batch)
+                let result = try await converter.perform(job.recipe.steps, on: batch, into: destination)
                 update(job.id) { $0.results.append(result) }
             } catch {
                 if Task.isCancelled { return update(job.id) { $0.phase = .cancelled } }
                 let reason = FileTranscribeExport.errorText(error)
                 update(job.id) { $0.problems.append(batches.count > 1 ? "\(batch[0].lastPathComponent): \(reason)" : reason) }
             }
-            update(job.id) { $0.done += 1 }
+            update(job.id) { ($0.done, $0.fraction) = ($0.done + 1, 0) }
         }
         update(job.id) { $0.phase = .finished }
     }
@@ -94,13 +160,14 @@ final class FileJobs: ObservableObject {
     }
 
     /// Đi chung hàng đợi với mục Tệp âm thanh để model không phải chép hai tệp cùng lúc.
-    private func transcribe(_ url: URL) async throws -> [TranscriptCue] {
+    func transcribe(_ url: URL, _ progress: FileConverter.Progress) async throws -> [TranscriptCue] {
         let queue = app.fileTranscriptions
         guard let id = queue.enqueue([url]) else { throw ConvertFailure("Không mở được tệp.") }
         defer { queue.remove(id) }
         while true {
             try await Task.sleep(for: .milliseconds(300))
             guard let item = queue.items.first(where: { $0.id == id }) else { throw CancellationError() }
+            progress(item.progress ?? 0)
             switch item.phase {
             case .done: return item.cues
             case .failed(let reason): throw ConvertFailure(reason)
@@ -108,6 +175,26 @@ final class FileJobs: ObservableObject {
             case .queued, .running: break
             }
         }
+    }
+
+    /// Dịch từng câu, bốn câu một lúc. Một câu hỏng là hỏng cả lượt: phụ đề lẫn hai thứ tiếng còn tệ hơn không có.
+    func translate(_ cues: [TranscriptCue], to language: TranslationTarget) async throws -> [TranscriptCue] {
+        let formality = app.cachedSettings.translateFormality
+        var result = cues, next = 0
+        try await withThrowingTaskGroup(of: (Int, String).self) { group in
+            while next < min(4, cues.count) { start(next); next += 1 }
+            while let (index, text) = try await group.next() {
+                result[index].text = text
+                if next < cues.count { start(next); next += 1 }
+            }
+            func start(_ index: Int) {
+                group.addTask { [app] in
+                    try Task.checkCancellation()
+                    return (index, try await app.translateHistory(text: cues[index].text, target: language.rawValue, formality: formality).get().text)
+                }
+            }
+        }
+        return result
     }
 }
 
@@ -188,8 +275,9 @@ struct FileJobRow: View {
             }
             .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(job.operation.title): \(job.subject)").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                Text(job.status).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Text("\(job.recipe.name): \(job.subject)").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Text(job.status).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if job.phase == .running, job.fraction >= 0.01 { ProgressView(value: job.fraction).controlSize(.mini) }
             }
             Spacer(minLength: Theme.Spacing.sm)
             if job.isActive {

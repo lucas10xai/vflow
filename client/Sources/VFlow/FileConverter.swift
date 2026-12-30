@@ -9,45 +9,122 @@ import VFlowCore
 
 struct ConvertFailure: LocalizedError, Sendable {
     let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
+    let alreadySmall: Bool
+    init(_ text: String, alreadySmall: Bool = false) {
+        errorDescription = text
+        self.alreadySmall = alreadySmall
+    }
 }
 
 /// Đổi định dạng và xử lý tệp, tất cả trên máy. Kết quả ghi vào chỗ tạm rồi mới chuyển ra cạnh tệp gốc: không bao giờ có tệp
 /// dở dang, không ghi đè, không sửa tệp gốc.
 struct FileConverter: Sendable {
+    /// Phần đã xong của việc đang làm, 0…1.
+    typealias Progress = @Sendable (Double) -> Void
+
     let capabilities: ConversionCapabilities
     /// Chép lời một tệp macOS đọc được, dùng model nhận dạng đang chọn.
-    let transcribe: @Sendable (URL) async throws -> [TranscriptCue]
+    let transcribe: @Sendable (URL, @escaping Progress) async throws -> [TranscriptCue]
+    /// Dịch lời sang ngôn ngữ có mã đã cho, giữ nguyên mốc thời gian.
+    let translate: @Sendable ([TranscriptCue], TranslationTarget) async throws -> [TranscriptCue]
+    var progress: Progress = { _ in }
+
+    /// Bản chỉ chiếm phần `range` của thanh tiến độ.
+    private func part(_ range: ClosedRange<Double>) -> FileConverter {
+        var copy = self
+        let whole = progress
+        copy.progress = { whole(range.lowerBound + min(max($0, 0), 1) * (range.upperBound - range.lowerBound)) }
+        return copy
+    }
 
     /// Đo một lần mỗi lần mở app.
     static let detected: Task<ConversionCapabilities, Never> = Task.detached(priority: .utility) {
         let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
         let encoders = await (try? CommandLineTool.ffmpeg?.run(["-hide_banner", "-encoders"])) ?? ""
-        return ConversionCapabilities(encoders: ConversionCapabilities.parseEncoders(encoders), writesAVIF: types.contains("public.avif"))
+        let parsed = ConversionCapabilities.parseEncoders(encoders)
+        return ConversionCapabilities(encoders: parsed, writesAVIF: types.contains("public.avif"),
+                                      writesWebP: CommandLineTool.cwebp != nil || parsed.contains("libwebp"))
     }
 
     // MARK: Điều phối
 
     /// Công cụ gộp nhiều tệp thành một; còn lại xử lý từng tệp.
-    static func isBatch(_ operation: FileOperation, count: Int) -> Bool {
-        switch operation {
+    static func batches(_ steps: [FileOperation], _ urls: [URL]) -> [[URL]] {
+        let together = switch steps.first {
         case .tool(.mergePDF), .tool(.join), .tool(.zip): true
-        case .convert(.zip): count > 1
+        case .convert(.zip): urls.count > 1
+        case .tool(.subtitle), .tool(.subtitleEnglish), .tool(.subtitleChinese): urls.count == 2 && urls.contains { FileKind.of($0) == .subtitle }
         default: false
         }
+        return together ? [urls] : urls.map { [$0] }
     }
 
-    func perform(_ operation: FileOperation, on urls: [URL]) async throws -> URL {
+    func perform(_ operation: FileOperation, on urls: [URL]) async throws -> URL { try await perform([operation], on: urls) }
+
+    /// Chạy lần lượt các bước, chỉ kết quả cuối ra khỏi chỗ tạm. `directory`: nơi đặt kết quả, mặc định cạnh tệp gốc.
+    func perform(_ steps: [FileOperation], on urls: [URL], into directory: URL? = nil) async throws -> URL {
         guard let first = urls.first else { throw ConvertFailure("Không có tệp nào.") }
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("vflow-convert-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
-        let output: Output = switch operation {
-        case .convert(let target): try await convert(urls, to: target, in: work)
-        case .tool(let tool): try await apply(tool, to: urls, in: work)
+        var current = urls, output: Output?
+        for (index, step) in steps.enumerated() {
+            if try current.allSatisfy({ try isDone(step, $0) }) { continue }
+            let stage = work.appendingPathComponent("\(index)", isDirectory: true)
+            try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+            let share = part(Double(index) / Double(steps.count)...Double(index + 1) / Double(steps.count))
+            do {
+                output = try await share.apply(step, to: current, in: stage)
+            } catch let failure as ConvertFailure where failure.alreadySmall && steps.count > 1 {
+                continue // nén không gọn thêm thì các bước sau vẫn làm tiếp
+            }
+            try Task.checkCancellation()
+            if let file = output?.file, index < steps.count - 1 {
+                // Bước sau đặt tên các tệp con theo tên tệp vào, nên trả lại tên gốc cho tệp trung gian.
+                let folder = stage.appendingPathComponent("ten", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                let named = folder.appendingPathComponent(OutputName.base(of: first) + (file.pathExtension.isEmpty ? "" : ".\(file.pathExtension)"))
+                try FileManager.default.moveItem(at: file, to: named)
+                output?.file = named
+                current = [named]
+            }
         }
-        try Task.checkCancellation()
-        return try publish(output, beside: first)
+        guard var output else { throw ConvertFailure("Tệp đã đạt sẵn yêu cầu này.") }
+        if steps.count > 1 { output.name = OutputName.base(of: first) }
+        return try publish(output, into: directory ?? first.deletingLastPathComponent())
+    }
+
+    /// Bước này không còn gì để làm với tệp.
+    private func isDone(_ step: FileOperation, _ url: URL) throws -> Bool {
+        switch step {
+        case .convert(let target): target.matches(url)
+        case .limit(let megabytes): try size(url) <= megabytes * 1_000_000
+        case .fit(let edge): ImageFile.longEdge(url).map { $0 <= edge } ?? false
+        default: false
+        }
+    }
+
+    private func apply(_ step: FileOperation, to urls: [URL], in work: URL) async throws -> Output {
+        let source = urls[0], name = OutputName.base(of: source)
+        switch step {
+        case .convert(let target): return try await convert(urls, to: target, in: work)
+        case .tool(let tool): return try await apply(tool, to: urls, in: work)
+        case .fit(let edge):
+            let output = work.appendingPathComponent("ra.\(ImageFile.writableExtension(for: source))")
+            try await Blocking.run {
+                let image = try ImageFile(source)
+                try image.scaled(min(1, Double(edge) / Double(max(image.image.width, image.image.height)))).write(to: output)
+            }
+            return Output(output, name: "\(name) nhỏ")
+        case .limit(let megabytes):
+            let output = try await shrink(source, under: megabytes * 1_000_000, in: work)
+            guard try size(output) <= megabytes * 1_000_000 else { throw ConvertFailure("Không nén được xuống dưới \(megabytes) MB.") }
+            return Output(output, name: "\(name) \(megabytes) MB")
+        case .trim(let start, let end):
+            let output = work.appendingPathComponent(FileKind.of(source) == .audio ? "ra.m4a" : "ra.mp4")
+            try await MediaExport.trim(try await readable(source, in: work), from: start, to: end, output: output, progress: progress)
+            return Output(output, name: "\(name) cắt")
+        }
     }
 
     /// Kết quả nằm trong thư mục tạm. `ext` rỗng: một thư mục nhiều tệp.
@@ -62,9 +139,9 @@ struct FileConverter: Sendable {
         }
     }
 
-    private func publish(_ output: Output, beside source: URL) throws -> URL {
+    private func publish(_ output: Output, into preferred: URL) throws -> URL {
         let files = FileManager.default
-        var directory = source.deletingLastPathComponent()
+        var directory = preferred
         if !files.isWritableFile(atPath: directory.path) {
             directory = files.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         }
@@ -80,7 +157,11 @@ struct FileConverter: Sendable {
         case .image where target == .webp: // macOS đọc được WebP nhưng không ghi được
             let png = work.appendingPathComponent("nguon.png")
             try await Blocking.run { try ImageFile(source).write(to: png) }
-            try await ffmpeg(["-i", png.path, "-c:v", "libwebp", "-quality", "85", file.path])
+            if let cwebp = CommandLineTool.cwebp {
+                _ = try await cwebp.run(["-quiet", "-q", "85", "-m", "6", png.path, "-o", file.path])
+            } else {
+                try await ffmpeg(["-i", png.path, "-c:v", "libwebp", "-quality", "85", file.path])
+            }
         case .image:
             try await Blocking.run { try ImageFile(source).write(to: file) }
         case .video, .audio:
@@ -120,12 +201,8 @@ struct FileConverter: Sendable {
         case .unzip: return Output(try await unpack(source, in: work), name: name, ext: "")
         case .compress:
             let output = try await compress(source, kind: kind, in: work)
-            guard try size(output) < size(source) else { throw ConvertFailure("Tệp đã gọn sẵn, nén thêm không nhỏ hơn.") }
+            guard try size(output) < size(source) else { throw ConvertFailure("Tệp đã gọn sẵn, nén thêm không nhỏ hơn.", alreadySmall: true) }
             return Output(output, name: "\(name) nén")
-        case .half:
-            let output = file(ImageFile.writableExtension(for: source))
-            try await Blocking.run { try ImageFile(source).scaled(0.5).write(to: output) }
-            return Output(output, name: "\(name) nhỏ")
         case .rotate where kind == .pdf:
             let output = file("pdf")
             try await Blocking.run {
@@ -185,8 +262,28 @@ struct FileConverter: Sendable {
             return Output(folder, name: "\(name) tách trang", ext: "")
         case .mute:
             let output = file("mp4")
-            try await MediaExport.silent(source, to: output)
+            try await MediaExport.silent(source, to: output, progress: progress)
             return Output(output, name: "\(name) không tiếng")
+        case .vertical:
+            let output = file("mp4")
+            try await MediaExport.vertical(try await readable(source, in: work), to: output, progress: progress)
+            return Output(output, name: "\(name) dọc")
+        case .subtitle, .subtitleEnglish, .subtitleChinese:
+            guard let video = urls.first(where: { FileKind.of($0) == .video }) else { throw ConvertFailure("Cần một video để gắn phụ đề.") }
+            let movie = try await readable(video, in: work)
+            var cues: [TranscriptCue]
+            if let given = urls.first(where: { FileKind.of($0) == .subtitle }) {
+                cues = SubtitleText.cues(try String(contentsOf: given, encoding: .utf8))
+                guard !cues.isEmpty else { throw ConvertFailure("Không thấy phụ đề nào trong tệp.") }
+            } else {
+                cues = try await transcribe(movie, part(0...0.4).progress)
+                guard !cues.isEmpty else { throw ConvertFailure("Không nghe thấy lời nói nào.") }
+            }
+            if tool != .subtitle { cues = try await translate(cues, tool == .subtitleEnglish ? .english : .chinese) }
+            let output = file("mp4")
+            try await MediaExport.burn(cues, into: movie, to: output, progress: part(0.5...1).progress)
+            let suffix = tool == .subtitle ? "phụ đề" : tool == .subtitleEnglish ? "phụ đề Anh" : "phụ đề Trung"
+            return Output(output, name: "\(OutputName.base(of: video)) \(suffix)")
         case .snapshot:
             let output = file("png")
             let frame = try await MediaExport.middleFrame(source)
@@ -198,8 +295,10 @@ struct FileConverter: Sendable {
             return Output(output, name: "\(name) cân âm lượng")
         case .join:
             let output = file(kind == .audio ? "m4a" : "mp4")
-            try await MediaExport.join(urls, to: output, audioOnly: kind == .audio)
+            try await MediaExport.join(urls, to: output, audioOnly: kind == .audio, progress: progress)
             return Output(output, name: "\(name) nối")
+        case .edit, .fit, .limit, .trim: // có đường riêng, xem `FileTool.operation`
+            throw ConvertFailure("\(tool.title) không chạy trực tiếp được.")
         }
     }
 
@@ -207,13 +306,27 @@ struct FileConverter: Sendable {
         ConvertFailure("Chưa đổi được \(source.pathExtension.uppercased()) sang \(target.title).")
     }
 
-    private func size(_ url: URL) throws -> Int { try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 }
+    /// Không dùng `resourceValues`: `URL` nhớ giá trị cũ, ghi lại cùng tệp thì vẫn thấy cỡ lần trước.
+    private func size(_ url: URL) throws -> Int { try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0 }
 
     // MARK: Tiếng và hình động
 
-    private func ffmpeg(_ arguments: [String]) async throws {
+    /// `source`: tệp tiếng hoặc video đang xử lý, để biết đã xong bao nhiêu phần.
+    private func ffmpeg(_ arguments: [String], source: URL? = nil) async throws {
         guard let tool = CommandLineTool.ffmpeg else { throw ConvertFailure("Cần cài ffmpeg cho định dạng này.") }
-        _ = try await tool.run(["-v", "error", "-nostdin", "-y"] + arguments)
+        let common = ["-v", "error", "-nostdin", "-y"]
+        guard let source, let seconds = await duration(source) else { return _ = try await tool.run(common + arguments) }
+        _ = try await tool.run(common + ["-nostats", "-progress", "pipe:1"] + arguments) { [progress] text in
+            guard let line = text.split(separator: "\n").last(where: { $0.hasPrefix("out_time_us=") }), let done = Double(line.dropFirst(12)) else { return }
+            progress(done / 1_000_000 / seconds)
+        }
+    }
+
+    private func duration(_ url: URL) async -> Double? {
+        if !FileKind.needsFFmpeg(url), let seconds = try? await AVURLAsset(url: url).load(.duration).seconds, seconds > 0 { return seconds }
+        guard let text = try? await CommandLineTool.ffprobe?.run(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", url.path]),
+              let seconds = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), seconds > 0 else { return nil }
+        return seconds
     }
 
     private func convertMedia(_ source: URL, to target: ConvertTarget, output: URL, in work: URL) async throws {
@@ -221,19 +334,19 @@ struct FileConverter: Sendable {
         switch target {
         case .mp4, .mov:
             if foreign {
-                try await ffmpeg(["-i", source.path, "-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", output.path])
+                try await ffmpeg(["-i", source.path, "-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", output.path], source: source)
             } else {
-                try await MediaExport.rewrap(source, to: output)
+                try await MediaExport.rewrap(source, to: output, progress: progress)
             }
         case .gif:
-            try await MediaExport.gif(try await readable(source, in: work), to: output)
-        case .webm: try await ffmpeg(["-i", source.path, "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-cpu-used", "4", "-c:a", "libopus", output.path])
-        case .mkv: try await ffmpeg(["-i", source.path, "-map", "0:v?", "-map", "0:a?", "-c", "copy", output.path])
-        case .mp3: try await ffmpeg(["-i", source.path, "-vn", "-c:a", "libmp3lame", "-q:a", "2", output.path])
-        case .opus: try await ffmpeg(["-i", source.path, "-vn", "-c:a", "libopus", "-b:a", "128k", output.path])
+            try await MediaExport.gif(try await readable(source, in: work), to: output, progress: progress)
+        case .webm: try await ffmpeg(["-i", source.path, "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-cpu-used", "4", "-c:a", "libopus", output.path], source: source)
+        case .mkv: try await ffmpeg(["-i", source.path, "-map", "0:v?", "-map", "0:a?", "-c", "copy", output.path], source: source)
+        case .mp3: try await ffmpeg(["-i", source.path, "-vn", "-c:a", "libmp3lame", "-q:a", "2", output.path], source: source)
+        case .opus: try await ffmpeg(["-i", source.path, "-vn", "-c:a", "libopus", "-b:a", "128k", output.path], source: source)
         case .m4a, .wav, .flac, .aiff:
             if foreign {
-                try await ffmpeg(["-i", source.path, "-vn"] + (target == .m4a ? ["-c:a", "aac", "-b:a", "192k"] : []) + [output.path])
+                try await ffmpeg(["-i", source.path, "-vn"] + (target == .m4a ? ["-c:a", "aac", "-b:a", "192k"] : []) + [output.path], source: source)
             } else {
                 let format = switch target {
                 case .m4a: ["-f", "m4af", "-d", "aac", "-b", "192000"]
@@ -244,7 +357,7 @@ struct FileConverter: Sendable {
                 _ = try await CommandLineTool.afconvert.run(format + [try await audioOnly(source, in: work).path, output.path])
             }
         case .srt, .txt:
-            let cues = try await transcribe(try await readable(source, in: work))
+            let cues = try await transcribe(try await readable(source, in: work), progress)
             guard !cues.isEmpty else { throw ConvertFailure("Không nghe thấy lời nói nào.") }
             try (target == .srt ? TranscriptFormat.srt : .txt).render(cues).write(to: output, atomically: true, encoding: .utf8)
         default: throw unsupported(source, target)
@@ -255,7 +368,7 @@ struct FileConverter: Sendable {
     private func readable(_ source: URL, in work: URL) async throws -> URL {
         guard FileKind.needsFFmpeg(source) else { return source }
         let copy = work.appendingPathComponent(FileKind.of(source) == .audio ? "doc-duoc.wav" : "doc-duoc.mp4")
-        try await ffmpeg(["-i", source.path] + (copy.pathExtension == "wav" ? [] : ["-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p", "-c:a", "aac"]) + [copy.path])
+        try await ffmpeg(["-i", source.path] + (copy.pathExtension == "wav" ? [] : ["-c:v", "h264_videotoolbox", "-q:v", "65", "-pix_fmt", "yuv420p", "-c:a", "aac"]) + [copy.path], source: source)
         return copy
     }
 
@@ -263,8 +376,58 @@ struct FileConverter: Sendable {
     private func audioOnly(_ source: URL, in work: URL) async throws -> URL {
         guard FileKind.of(source) == .video else { return source }
         let audio = work.appendingPathComponent("tieng.m4a")
-        try await MediaExport.audio(source, to: audio)
+        try await MediaExport.audio(source, to: audio, progress: progress)
         return audio
+    }
+
+    /// Nén cho lọt dưới `bytes`: hạ chất lượng trước, chỉ thu nhỏ hình khi chưa đủ.
+    private func shrink(_ source: URL, under bytes: Int, in work: URL) async throws -> URL {
+        let kind = FileKind.of(source)
+        if kind == .image {
+            return try await Blocking.run {
+                let image = try ImageFile(source)
+                let ext = image.isTransparent || ["heic", "heif"].contains(source.pathExtension.lowercased()) ? "heic" : "jpg"
+                let output = work.appendingPathComponent("ra.\(ext)")
+                for scale in [1, 0.75, 0.5, 0.35, 0.2] {
+                    let smaller = scale == 1 ? image : try image.scaled(scale)
+                    for quality in [0.85, 0.7, 0.5, 0.35] {
+                        try smaller.write(to: output, quality: quality)
+                        if try size(output) <= bytes { return output }
+                    }
+                }
+                return output
+            }
+        }
+        guard let seconds = await duration(source) else { throw ConvertFailure("Không đọc được độ dài của tệp.") }
+        let budget = Double(bytes) * 8 * 0.96 / seconds // bit mỗi giây, chừa phần cho vỏ tệp
+        if kind == .audio {
+            let output = work.appendingPathComponent("ra.m4a")
+            guard let rate = [192, 160, 128, 96, 64, 48, 32].first(where: { Double($0) * 1000 <= budget }) else { throw ConvertFailure("Tệp quá dài để nén xuống cỡ này.") }
+            if FileKind.needsFFmpeg(source) {
+                try await ffmpeg(["-i", source.path, "-vn", "-c:a", "aac", "-b:a", "\(rate)k"] + (rate <= 64 ? ["-ac", "1"] : []) + [output.path], source: source)
+            } else {
+                _ = try await CommandLineTool.afconvert.run(["-f", "m4af", "-d", "aac", "-b", "\(rate * 1000)"] + (rate <= 64 ? ["-c", "1"] : []) + [source.path, output.path])
+            }
+            return output
+        }
+        let output = work.appendingPathComponent("ra.mp4")
+        guard capabilities.encoders.contains("libx264") else {
+            // Bộ xuất của macOS không nhận tốc độ bit: thử từ cỡ lớn xuống tới khi lọt.
+            for preset in [AVAssetExportPreset1920x1080, AVAssetExportPreset1280x720, AVAssetExportPreset960x540, AVAssetExportPreset640x480] {
+                try? FileManager.default.removeItem(at: output)
+                try await MediaExport.export(AVURLAsset(url: source), preset: preset, to: output, progress: progress)
+                if try size(output) <= bytes { break }
+            }
+            return output
+        }
+        let sound = budget > 800_000 ? 128_000.0 : 64_000.0, picture = budget - sound
+        guard picture >= 80_000 else { throw ConvertFailure("Video quá dài để nén xuống cỡ này.") }
+        let edge = picture > 2_500_000 ? 1920 : picture > 900_000 ? 1280 : 854
+        let video = ["-i", source.path, "-vf", "scale='if(gte(iw,ih),min(\(edge),iw),-2)':'if(gte(iw,ih),-2,min(\(edge),ih))'", "-c:v", "libx264", "-preset", "fast",
+                     "-b:v", "\(Int(picture))", "-pix_fmt", "yuv420p", "-passlogfile", work.appendingPathComponent("luot").path]
+        try await part(0...0.4).ffmpeg(video + ["-pass", "1", "-an", "-f", "null", "/dev/null"], source: source)
+        try await part(0.4...1).ffmpeg(video + ["-pass", "2", "-c:a", "aac", "-b:a", "\(Int(sound))", "-movflags", "+faststart", output.path], source: source)
+        return output
     }
 
     private func compress(_ source: URL, kind: FileKind, in work: URL) async throws -> URL {
@@ -288,7 +451,7 @@ struct FileConverter: Sendable {
         case .audio:
             let output = work.appendingPathComponent("ra.m4a")
             if FileKind.needsFFmpeg(source) {
-                try await ffmpeg(["-i", source.path, "-vn", "-c:a", "aac", "-b:a", "96k", output.path])
+                try await ffmpeg(["-i", source.path, "-vn", "-c:a", "aac", "-b:a", "96k", output.path], source: source)
             } else {
                 _ = try await CommandLineTool.afconvert.run(["-f", "m4af", "-d", "aac", "-b", "96000", source.path, output.path])
             }
@@ -297,9 +460,9 @@ struct FileConverter: Sendable {
             let output = work.appendingPathComponent("ra.mp4")
             if capabilities.encoders.contains("libx264") {
                 try await ffmpeg(["-i", source.path, "-vf", "scale='min(1920,iw)':-2", "-c:v", "libx264", "-crf", "28", "-preset", "fast",
-                                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output.path])
+                                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output.path], source: source)
             } else {
-                try await MediaExport.export(AVURLAsset(url: source), preset: AVAssetExportPreset1280x720, to: output)
+                try await MediaExport.export(AVURLAsset(url: source), preset: AVAssetExportPreset1280x720, to: output, progress: progress)
             }
             return output
         }
@@ -425,7 +588,7 @@ enum Blocking {
     }
 }
 
-/// Công cụ dòng lệnh có sẵn của macOS, và ffmpeg nếu người dùng tự cài.
+/// Công cụ dòng lệnh có sẵn của macOS, và ffmpeg, cwebp nếu người dùng tự cài.
 struct CommandLineTool: Sendable {
     let path: String
 
@@ -433,11 +596,15 @@ struct CommandLineTool: Sendable {
     static let textutil = CommandLineTool(path: "/usr/bin/textutil")
     static let tar = CommandLineTool(path: "/usr/bin/tar")
     static let gunzip = CommandLineTool(path: "/usr/bin/gunzip")
-    static let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"]
-        .first(where: FileManager.default.isExecutableFile).map(CommandLineTool.init)
+    static let ffmpeg = installed("ffmpeg"), ffprobe = installed("ffprobe"), cwebp = installed("cwebp")
 
-    /// Trả đầu ra; huỷ tác vụ thì dừng tiến trình.
-    func run(_ arguments: [String]) async throws -> String {
+    private static func installed(_ name: String) -> CommandLineTool? {
+        ["/opt/homebrew/bin/", "/usr/local/bin/", "/opt/local/bin/"].map { $0 + name }
+            .first(where: FileManager.default.isExecutableFile).map(CommandLineTool.init)
+    }
+
+    /// Trả đầu ra; huỷ tác vụ thì dừng tiến trình. `onOutput`: từng mẩu đầu ra ngay khi có.
+    func run(_ arguments: [String], onOutput: (@Sendable (String) -> Void)? = nil) async throws -> String {
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -453,12 +620,21 @@ struct CommandLineTool: Sendable {
         try Task.checkCancellation()
         try process.run()
         return try await withTaskCancellationHandler {
-            let text = try await Blocking.run { String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
+            let text = try await Blocking.run {
+                var data = Data()
+                while true {
+                    let piece = pipe.fileHandleForReading.availableData
+                    if piece.isEmpty { return String(decoding: data, as: UTF8.self) }
+                    data.append(piece)
+                    onOutput?(String(decoding: piece, as: UTF8.self))
+                }
+            }
             var status: Int32 = -1
             for await code in exits { status = code }
             try Task.checkCancellation()
             guard status == 0 else {
-                let reason = text.split(separator: "\n").last.map(String.init) ?? "mã \(status)"
+                // Bỏ các dòng tiến độ "khoá=giá trị" của ffmpeg.
+                let reason = text.split(separator: "\n").last { $0.range(of: "^[a-z_0-9]+=", options: .regularExpression) == nil }.map(String.init) ?? "mã \(status)"
                 throw ConvertFailure("\((path as NSString).lastPathComponent): \(reason.prefix(160))")
             }
             return text
@@ -508,6 +684,14 @@ struct ImageFile: @unchecked Sendable { // CGImage và từ điển thuộc tín
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         guard let data = context.data else { return false }
         return UnsafeRawBufferPointer(start: data, count: image.width * image.height).contains { $0 < 255 }
+    }
+
+    /// Cạnh dài theo điểm ảnh, đọc từ phần đầu tệp nên không phải giải mã cả ảnh.
+    static func longEdge(_ url: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return max(width, height)
     }
 
     static func canvas(_ size: CGSize, opaque: Bool = true) -> CGContext? {
@@ -605,97 +789,6 @@ struct ImageFile: @unchecked Sendable { // CGImage và từ điển thuộc tín
         context.draw(image, in: frame)
         guard let result = context.makeImage() else { throw ConvertFailure("Không ghép được nền trắng.") }
         return result
-    }
-}
-
-/// Các lượt xuất bằng AVFoundation.
-private enum MediaExport {
-    static func export(_ asset: AVAsset, preset: String, to output: URL) async throws {
-        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { throw ConvertFailure("macOS không đọc được tệp này.") }
-        session.outputURL = output
-        session.outputFileType = output.pathExtension == "mov" ? .mov : output.pathExtension == "m4a" ? .m4a : .mp4
-        session.shouldOptimizeForNetworkUse = true
-        nonisolated(unsafe) let running = session
-        await withTaskCancellationHandler { await running.export() } onCancel: { running.cancelExport() }
-        try Task.checkCancellation()
-        guard session.status == .completed else { throw session.error ?? ConvertFailure("macOS không xuất được tệp này.") }
-    }
-
-    /// Đổi vỏ, giữ nguyên hình và tiếng khi định dạng đích chứa được; không thì mã hoá lại ở chất lượng cao nhất.
-    static func rewrap(_ source: URL, to output: URL) async throws {
-        let asset = AVURLAsset(url: source)
-        let fits = await AVAssetExportSession.compatibility(ofExportPreset: AVAssetExportPresetPassthrough, with: asset,
-                                                            outputFileType: output.pathExtension == "mov" ? .mov : .mp4)
-        try await export(asset, preset: fits ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality, to: output)
-    }
-
-    static func audio(_ source: URL, to output: URL) async throws {
-        let asset = AVURLAsset(url: source)
-        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw ConvertFailure("Video không có tiếng.") }
-        try await export(asset, preset: AVAssetExportPresetAppleM4A, to: output)
-    }
-
-    static func silent(_ source: URL, to output: URL) async throws {
-        let asset = AVURLAsset(url: source), composition = AVMutableComposition()
-        guard let video = try await asset.loadTracks(withMediaType: .video).first,
-              let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw ConvertFailure("Tệp không có hình.") }
-        let (range, transform) = try await video.load(.timeRange, .preferredTransform)
-        try track.insertTimeRange(range, of: video, at: .zero)
-        track.preferredTransform = transform
-        try await export(composition, preset: AVAssetExportPresetPassthrough, to: output)
-    }
-
-    static func join(_ urls: [URL], to output: URL, audioOnly: Bool) async throws {
-        let composition = AVMutableComposition()
-        let video = audioOnly ? nil : composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-        let audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-        var cursor = CMTime.zero, shape: (size: CGSize, transform: CGAffineTransform)?
-        for url in urls {
-            let asset = AVURLAsset(url: url), range = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
-            if let video {
-                guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ConvertFailure("\(url.lastPathComponent) không có hình.") }
-                let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
-                if let shape, shape.size != size || shape.transform != transform { throw ConvertFailure("Các video khác cỡ hoặc khác chiều, chưa nối được.") }
-                shape = (size, transform)
-                try video.insertTimeRange(range, of: track, at: cursor)
-                video.preferredTransform = transform
-            }
-            if let track = try await asset.loadTracks(withMediaType: .audio).first { try audio?.insertTimeRange(range, of: track, at: cursor) }
-            cursor = cursor + range.duration
-        }
-        if let audio, audio.segments.isEmpty { composition.removeTrack(audio) }
-        try await export(composition, preset: audioOnly ? AVAssetExportPresetAppleM4A : AVAssetExportPresetHighestQuality, to: output)
-    }
-
-    private static func generator(_ asset: AVAsset, maxEdge: CGFloat) -> AVAssetImageGenerator {
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxEdge, height: maxEdge)
-        return generator
-    }
-
-    static func middleFrame(_ source: URL) async throws -> CGImage {
-        let asset = AVURLAsset(url: source)
-        let middle = CMTimeMultiplyByRatio(try await asset.load(.duration), multiplier: 1, divisor: 2)
-        return try await generator(asset, maxEdge: 0).image(at: middle).image
-    }
-
-    /// 12 khung mỗi giây, cạnh dài 640: GIF lớn hơn thì nặng hơn cả video gốc.
-    static func gif(_ source: URL, to output: URL) async throws {
-        let asset = AVURLAsset(url: source), seconds = try await asset.load(.duration).seconds
-        guard seconds <= 60 else { throw ConvertFailure("Video dài hơn 60 giây, GIF sẽ quá nặng.") }
-        let count = max(1, Int(seconds * 12)), frames = generator(asset, maxEdge: 640)
-        let tolerance = CMTime(value: 1, timescale: 24)
-        frames.requestedTimeToleranceBefore = tolerance
-        frames.requestedTimeToleranceAfter = tolerance
-        guard let gif = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, count, nil) else { throw ConvertFailure("Không ghi được GIF.") }
-        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        for index in 0..<count {
-            try Task.checkCancellation()
-            let frame = try await frames.image(at: CMTime(value: CMTimeValue(index), timescale: 12)).image
-            CGImageDestinationAddImage(gif, frame, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / 12]] as CFDictionary)
-        }
-        guard CGImageDestinationFinalize(gif) else { throw ConvertFailure("Không ghi được GIF.") }
     }
 }
 

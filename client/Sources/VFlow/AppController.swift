@@ -19,6 +19,7 @@ final class AppController: NSObject {
     private let inPlaceCorrections = InPlaceCorrectionObserver()
     lazy var talkDraw = TalkDrawController(app: self)
     lazy var screenRecord = ScreenRecordController(app: self)
+    private(set) lazy var studio = StudioController(app: self)
     lazy var meeting = MeetingController(app: self)
     /// Có ⇒ mọi lối vào "Cuộc họp" (thanh bên, menu, phím tắt, URL) chuyển sang module này.
     let meetingModule = OffscreenRender.enabled && OffscreenRender.moduleItem == nil ? nil : LocalModules.makeMeetingModule()
@@ -40,6 +41,11 @@ final class AppController: NSObject {
     private var welcomeWindow: WelcomeWindowController!
     private var tickTimer: Timer?
     private var healthTimer: Timer?
+    /// Thanh ghi âm chỉ hiện vài dòng cuối, nên chữ chạy trực tiếp chỉ cần nhận dạng đoạn cuối này.
+    private static let previewSeconds = 20
+    private var previewVoice = VoiceActivityDetector()
+    /// Có tiếng nói mới từ lần xem trước gần nhất.
+    private var previewHasSpeech = false
     private var hotkeyRetryTimer: Timer?
     private var inflight: Task<Void, Never>?
     private var shuttingDown = false
@@ -401,6 +407,19 @@ final class AppController: NSObject {
         screenshot.chooseImageToEdit()
     }
 
+    /// Có bộ dịch dùng được ngay (đám mây đang bật, hoặc model trong máy đã tải).
+    var canTranslate: Bool {
+        ModeAvailability.disabledReason(.translate, provider: cachedSettings.llmProvider, cloudLlm: cachedSettings.cloudLlm,
+                                        localModelInstalled: selectedLocalLlmInstalled) == nil
+    }
+
+    /// Lấy cổng engine và cài đặt cho `--convert` mà không bật giao diện, phím tắt hay engine.
+    func prepareForCommandLine() async {
+        if case .success(let spec) = ClientConfig.resolve(home: home, vflowHome: vflowHome, bundlePath: Bundle.main.bundlePath, fs: .live) { engineSpec = spec }
+        _ = await fetchSettings()
+        await fileJobs.detectCapabilities()
+    }
+
     // MARK: ảnh ghim, vùng gần nhất
 
     var pinnedScreenshotCount: Int { screenshot.pins.count }
@@ -478,6 +497,15 @@ final class AppController: NSObject {
     /// Cửa sổ chính của vflow nằm trên màn hình nên sẽ lọt vào ảnh nếu bấm chụp từ chính nó.
     private func hideAppWindowsForCapture() {
         statusWindow.window.orderOut(nil)
+    }
+
+    /// Quay để dựng: cửa sổ vflow không lọt vào hình nhưng che mất thứ người dùng định quay.
+    func hideMainWindow() { statusWindow.window.orderOut(nil) }
+
+    /// Mở một dự án quay màn hình trong trình dựng.
+    func openStudio(_ folder: StudioFolder) {
+        studio.open(folder)
+        openStatusWindow(tab: .record)
     }
 
     /// Chụp có hẹn giờ: đếm ngược trên HUD, thu HUD về hẳn rồi mới chụp (để HUD không lọt vào ảnh) — dùng để chụp menu,
@@ -712,9 +740,14 @@ final class AppController: NSObject {
         menu.setVisible(showMenuBarIcon)
         systemMonitor.start { [weak self] in self?.openStatusWindow(tab: .system) }
         if !OffscreenRender.enabled { fileWheel.enabled = defaults.bool(forKey: Self.fileWheelKey) }
-        statusWindow = StatusWindowController(controller: self, initialTab: initialTab)
+        statusWindow = StatusWindowController(controller: self, initialTab: initialTab, mounted: OffscreenRender.enabled)
         welcomeWindow = WelcomeWindowController(controller: self)
-        recorder.onLevel = { [weak self] l in self?.overlay.setLevel(l); self?.processVoiceActivity(level: l) }
+        recorder.onLevel = { [weak self] l in
+            guard let self else { return }
+            overlay.setLevel(l)
+            processVoiceActivity(level: l)
+            if livePreview != nil, previewVoice.process(level: l, chunkSeconds: 0) { previewHasSpeech = true }
+        }
         recorder.onEvent = { [weak self] event in self?.micEvent(event) }
         // Khung âm thanh đầu tiên của lượt (luồng audio, mốc đơn điệu) ⇒ chốt mẫu đo độ trễ bắt đầu ghi.
         recorder.onFirstBuffer = { arrivedAt in RecordingLatencyStore.shared.firstBufferReceived(at: arrivedAt) }
@@ -763,9 +796,7 @@ final class AppController: NSObject {
             sup.onStateChange = { [weak self] s in self?.engineStateChanged(s) }
             supervisor = sup
             Task { await sup.start() }
-            healthTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { if let s = self?.supervisor { Task { await s.refresh() } } }
-            }
+            scheduleHealthCheck()
             Task { _ = await self.fetchSettings() } // best-effort; cachedSettings giữ mặc định nếu lỗi
         }
         // Màn hình/menu thay đổi (cắm/rút màn hình ngoài, đổi độ phân giải…) ⇒ dò lại ngay xem
@@ -815,13 +846,11 @@ final class AppController: NSObject {
         hasSeenWelcome = true
     }
 
-    /// "Mở README hoặc hướng dẫn quyền" — dùng chung cho menu Trợ giúp và nút trong tờ Chào mừng.
-    func openHelpDocument() {
-        if let repo = repoPathForHelp(), FileManager.default.fileExists(atPath: repo + "/client/README.md") {
-            NSWorkspace.shared.open(URL(fileURLWithPath: repo + "/client/README.md"))
-        } else {
-            openStatusWindow(tab: .overview)
-        }
+    /// Mở mục Hướng dẫn; `topic` `nil` là danh sách bài.
+    func openGuide(topic: String? = nil) {
+        refreshUI()
+        statusWindow.showGuide(topic: topic)
+        if !OffscreenRender.enabled { NSApp.activate() }
     }
 
     private func shutdownMeetingModule() async { await meetingModule?.shutdown() }
@@ -904,9 +933,6 @@ final class AppController: NSObject {
     func openDataFolder() {
         NSWorkspace.shared.open(URL(fileURLWithPath: vflowHome))
     }
-
-    /// Trợ giúp (menu ứng dụng): repo của engine đang dùng, nếu đã biết (để tìm README cạnh đó).
-    func repoPathForHelp() -> String? { supervisor?.spec.repo }
 
     /// CHỈ dùng cho test hồi quy bố cục & công cụ `--snapshot` (U3) — truy cập cửa sổ chính THẬT
     /// (cùng `StatusWindowController` sản phẩm dùng) mà không qua `show()`/`openStatusWindow()`.
@@ -1083,6 +1109,33 @@ final class AppController: NSObject {
         } catch {
             return .unreachable
         }
+    }
+
+    /// Engine con chết thì `onExit` báo ngay, nên nhịp này chỉ để làm mới danh sách model: dày khi có người xem cửa sổ,
+    /// thưa khi không. Engine chạy sẵn bên ngoài không có `onExit` nên luôn phải hỏi dày.
+    private func scheduleHealthCheck() {
+        healthTimer?.invalidate()
+        let interval: TimeInterval = statusWindow.isOnScreen || !engineOwned ? 5 : 60
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkEngine() }
+        }
+        timer.tolerance = interval / 5
+        RunLoop.main.add(timer, forMode: .common)
+        healthTimer = timer
+    }
+
+    private func checkEngine() {
+        guard !shuttingDown, let supervisor else { return }
+        Task {
+            await supervisor.refresh()
+            if !shuttingDown { scheduleHealthCheck() }
+        }
+    }
+
+    /// Cửa sổ chính vừa hiện ra hoặc vừa khuất: hiện thì làm mới ngay để không ai thấy số liệu cũ.
+    func mainWindowVisibilityChanged() {
+        guard supervisor != nil, !shuttingDown else { return }
+        if statusWindow.isOnScreen { checkEngine() } else { scheduleHealthCheck() }
     }
 
     private func engineStateChanged(_ s: EngineState) {
@@ -1491,6 +1544,8 @@ final class AppController: NSObject {
         guard cachedSettings.livePreview, localModelAvailable else { return }
         let coordinator = LivePreviewCoordinator()
         livePreview = coordinator
+        previewVoice = VoiceActivityDetector(voiceMargin: 0.04)
+        previewHasSpeech = true
         overlay.setLivePreviewText(nil)
         livePreviewTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = Task { await self?.tickLivePreview(coordinator) } }
@@ -1512,9 +1567,12 @@ final class AppController: NSObject {
     }
 
     private func tickLivePreview(_ coordinator: LivePreviewCoordinator) async {
-        guard machine.isRecording, livePreview === coordinator else { return }
-        let pcm = recorder.snapshotPCM()
+        // Đang nghỉ giữa câu thì chữ không đổi, không nhận dạng lại. Nói thầm dễ bị coi là im lặng nên luôn nhận dạng.
+        guard machine.isRecording, livePreview === coordinator, !coordinator.hasInFlightRequest,
+              previewHasSpeech || cachedSettings.whisperMode else { return }
+        let pcm = recorder.snapshotPCM(lastSeconds: Self.previewSeconds)
         guard !pcm.isEmpty, case .success(let port) = resolvedPort(), case .success(let token) = readToken() else { return }
+        previewHasSpeech = false
         let session = self.session
         let model = selectedModelID
         let result = await LivePreviewTick.attempt(coordinator, pcm: pcm) { pcm in

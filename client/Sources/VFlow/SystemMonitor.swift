@@ -6,6 +6,9 @@ import VFlowCore
 @MainActor
 final class SystemMonitor: ObservableObject {
     static let interval: TimeInterval = 2
+    /// Không ai xem bảng, chỉ còn dê chạy: đo thưa gấp đôi, mỗi lần đo lấp hai điểm của đồ thị để trục thời gian vẫn đúng.
+    private static let unwatchedPoints = 2
+    private var pointsPerSample: Int { watchers > 0 ? 1 : Self.unwatchedPoints }
     /// Ổ đĩa và pin đổi chậm, đọc thưa hơn và ngoài luồng chính.
     private static let slowEvery = 15
 
@@ -110,37 +113,40 @@ final class SystemMonitor: ObservableObject {
             sentHistory = MetricHistory()
             return
         }
-        guard timer == nil else {
+        let interval = Self.interval * Double(pointsPerSample)
+        guard timer?.timeInterval != interval else {
             if watchers > 0, ticksUntilSlow == 0 { readSlow() }
             return
         }
-        let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
+        self.timer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
-        timer.tolerance = Self.interval / 5
+        timer.tolerance = interval / 4
         RunLoop.main.add(timer, forMode: .common) // vẫn chạy khi menu đang mở
         self.timer = timer
         sample()
     }
 
     private func sample() {
+        let points = pointsPerSample
         if let ticks = SystemSampler.cpuTicks() {
             if let load = lastTicks.flatMap(ticks.load(since:)) {
                 cpu = load
-                cpuHistory.append(load.total)
+                cpuHistory.append(load.total, points: points)
             }
             lastTicks = ticks
         }
         if let usage = SystemSampler.memory() {
             memory = usage
-            memoryHistory.append(usage.fraction)
+            memoryHistory.append(usage.fraction, points: points)
         }
         if let counters = SystemSampler.network() {
             let now = ProcessInfo.processInfo.systemUptime
             if let rate = lastNetwork.flatMap({ counters.rate(since: $0.counters, seconds: now - $0.at) }) {
                 network = rate
-                receivedHistory.append(rate.received)
-                sentHistory.append(rate.sent)
+                receivedHistory.append(rate.received, points: points)
+                sentHistory.append(rate.sent, points: points)
             }
             lastNetwork = (counters, now)
         }
@@ -176,7 +182,14 @@ private final class RunnerItem: NSObject, NSWindowDelegate {
     private let runner = RunnerView(scale: 1)
     private unowned let monitor: SystemMonitor
     private let openApp: @MainActor () -> Void
-    private lazy var panel = RunnerPanel(delegate: self)
+    /// `nil` cho tới lần bấm đầu. Không dùng `lazy`: `deinit` chạm vào sẽ dựng bảng với `delegate` là chính đối tượng đang huỷ, và app sập.
+    private var openedPanel: RunnerPanel?
+    private var panel: RunnerPanel {
+        if let openedPanel { return openedPanel }
+        let panel = RunnerPanel(delegate: self)
+        openedPanel = panel
+        return panel
+    }
     private var panelClosedAt: TimeInterval = 0
     private var shownText: String?
     private var shownLabel: String?
@@ -202,7 +215,7 @@ private final class RunnerItem: NSObject, NSWindowDelegate {
     }
 
     isolated deinit {
-        panel.close()
+        openedPanel?.close()
         NSStatusBar.system.removeStatusItem(item)
     }
 
@@ -388,7 +401,8 @@ final class RunnerView: NSView {
 
     /// Đổi tốc độ mà không giật khung: neo lại mốc thời gian của lớp đúng chỗ đang chạy.
     func setPace(load: Double) {
-        let speed = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Float(RunnerPace.strides(load: load))
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+        let speed = still ? 0 : Float(RunnerPace.strides(load: load))
         guard abs(speed - runner.speed) > 0.05 || speed == 0 && runner.speed != 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

@@ -284,7 +284,7 @@ public struct AppSettings: Equatable, Sendable {
                 sttLanguage: SpeechLanguage = .vietnamese, translateTarget: String = "en", translateFormality: Tone = .neutral,
                 numberFormat: Bool = true, llmProvider: LlmProvider = .remote, localLlmModel: String? = nil,
                 customModes: [CustomMode] = [], siteRules: [String: String] = [:], voiceCommands: [VoiceCommand] = [],
-                fileTags: Bool = true, fileTagRoots: [String] = [], hookEnabled: Bool = false, modelIdleMinutes: Int = 15,
+                fileTags: Bool = true, fileTagRoots: [String] = [], hookEnabled: Bool = false, modelIdleMinutes: Int = 5,
                 dictionaryFuzzy: Bool = false, voiceEdit: Bool = true, cursorContext: Bool = false, agentApps: [String] = [],
                 noteVault: String? = nil, noteFolder: String? = nil, noteHeading: String = "Ghi nhanh") {
         self.dictionaryFuzzy = dictionaryFuzzy

@@ -137,6 +137,9 @@ for appearance in light dark; do
   capture "$HOME_FULL"  granted snippet             "$appearance" "snippets_$appearance"
   capture "$HOME_FULL"  granted tainguyen           "$appearance" "system_$appearance"
   capture "$HOME_FULL"  granted doitep              "$appearance" "convert_$appearance"
+  capture "$HOME_FULL"  granted quaymanhinh         "$appearance" "record_$appearance"
+  capture "$HOME_FULL"  granted huongdan            "$appearance" "guide_$appearance"
+  capture "$HOME_FULL"  granted "huongdan:quay"     "$appearance" "guide_article_$appearance"
   capture "$HOME_FULL"  granted "tudien:them-loi"   "$appearance" "dictionary_add-invalid_$appearance"
   # Cài đặt: 5 mục sau khi gộp (cũ: hotkeys→voice, cloud→advanced, historyPrivacy→data).
   capture "$HOME_FULL"  granted "caidat:general"        "$appearance" "settings_general_$appearance"

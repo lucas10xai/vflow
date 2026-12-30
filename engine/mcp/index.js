@@ -1,7 +1,8 @@
 import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { runConvert } from '../convert.js';
 import { MEETING_ID_RE } from '../meeting/index.js';
 import { fold } from '../post/text.js';
 
@@ -19,6 +20,7 @@ const tool = (name, description, inputSchema, readOnly = true) => ({
   name, description, inputSchema,
   annotations: { readOnlyHint: readOnly, destructiveHint: false, idempotentHint: readOnly, openWorldHint: false },
 });
+const filesField = { type: 'array', minItems: 1, maxItems: 100, items: textField(4096), description: 'Đường dẫn tuyệt đối.' };
 const tools = [
   tool('search_history', 'Tìm văn bản đọc chính tả trong lịch sử cục bộ; mới nhất trước.', schema({ query: textField(256), limit: limitField }, ['query'])),
   tool('get_recent_dictations', 'Đọc các mục đọc chính tả gần nhất đã lưu trên máy.', schema({ limit: limitField })),
@@ -26,6 +28,8 @@ const tools = [
   tool('list_dictionary', 'Liệt kê từ điển vflow đang dùng.', schema()),
   tool('list_meetings', 'Liệt kê các cuộc họp cục bộ.', schema()),
   tool('get_meeting', 'Đọc bản chép lời và tóm tắt đã lưu của một cuộc họp.', schema({ id: { type: 'string', pattern: MEETING_ID_RE.source } }, ['id'])),
+  tool('list_conversions', 'Liệt kê các bước đổi định dạng và xử lý hợp với các tệp này, dùng cho convert_files.', schema({ paths: filesField }, ['paths'])),
+  tool('convert_files', 'Đổi định dạng, nén, cắt, gắn phụ đề, chép lời tệp ngay trên máy (riêng subtitleEnglish, subtitleChinese gửi lời thoại qua bộ dịch đang chọn); kết quả là tệp mới cạnh tệp gốc, không ghi đè. Các bước chạy lần lượt, ví dụ ["edge:1600","tool:stripMetadata","to:webp"].', schema({ paths: filesField, steps: { type: 'array', minItems: 1, maxItems: 20, items: textField(200) } }, ['paths', 'steps']), false),
 ];
 const schemas = new Map(tools.map(({ name, inputSchema }) => [name, inputSchema]));
 
@@ -47,6 +51,13 @@ function toolArgs(name, args) {
   if (!definition) throw new RpcError(-32602, 'Không có công cụ MCP này.');
   if (!isRecord(args) || definition.required.some((key) => !Object.hasOwn(args, key)) || Object.entries(args).some(([key, val]) => !Object.hasOwn(definition.properties, key) || !matches(val, definition.properties[key]))) throw invalidParams();
   return args;
+}
+
+/** Tiến trình MCP không biết thư mục làm việc của người gọi, nên đường dẫn tương đối là mơ hồ. */
+function absolute(paths) {
+  const relative = paths.find((path) => !isAbsolute(path));
+  if (relative !== undefined) throw new Error(`Cần đường dẫn tuyệt đối: ${relative}`);
+  return paths;
 }
 
 async function history(home, { query, limit = limitField.default }, signal) {
@@ -128,6 +139,8 @@ export async function serveMcp({ home, port, version, input = process.stdin, out
       case 'list_dictionary': return request('/v1/dictionary', signal);
       case 'list_meetings': return request('/v1/meetings', signal);
       case 'get_meeting': return request(`/v1/meetings/${args.id}`, signal);
+      case 'list_conversions': return (await runConvert({ paths: absolute(args.paths), list: true, signal })).report;
+      case 'convert_files': return (await runConvert({ paths: absolute(args.paths), steps: args.steps, signal })).report;
     }
   }
 

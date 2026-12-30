@@ -8,6 +8,9 @@ import SwiftUI
 protocol MeetingModule: AnyObject {
     /// `group`: tên nhóm ở thanh bên; thứ tự nhóm theo mục đầu tiên. `badge`: số việc, hoặc "!" khi chỉ cần chú ý.
     typealias Item = (id: String, group: String, title: String, symbol: String, badge: String?)
+    /// Bài hướng dẫn cho một mục trong `items` (`item` là id của mục); chữ dùng markdown một dòng như `GuideTopic`.
+    typealias Guide = (item: String, summary: String, steps: [String], points: [String])
+    var guide: [Guide] { get }
     var isRecording: Bool { get }
     var items: [Item] { get }
     var selectedItem: String { get set }

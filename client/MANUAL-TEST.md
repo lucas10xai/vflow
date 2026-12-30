@@ -23,7 +23,7 @@ Chuẩn bị: `client/scripts/build-app.sh`; model `zipformer-vi-30m` đã có t
 5b. Đóng cửa sổ "vflow" bằng nút đóng đỏ (không phải ⌘Q/nút Thoát). Thử giữ ⌥ trái đọc chính tả một câu khi cửa sổ đang đóng.
    **Dự kiến:** app vẫn chạy (`pgrep -fl "VFlow.app/Contents/MacOS/VFlow"` còn, vẫn còn trong Dock/⌘-Tab); engine con vẫn sống; **phím nóng vẫn hoạt động bình thường** (chữ vẫn chèn được) — đóng cửa sổ không tắt tính năng chính. Menu › “Mở cửa sổ vflow” (mục đầu menu), bấm biểu tượng Dock, hoặc `open client/build/VFlow.app` đều đưa cửa sổ lại (giữ nguyên tab đang chọn lúc đóng).
 5c. (Chỉ nếu có cài [Haynoi](https://github.com/sonpiaz/haynoi) hoặc ứng dụng đọc chính tả khác cùng danh sách xung đột) Mở Haynoi, rồi mở lại cửa sổ "vflow".
-   **Dự kiến:** cửa sổ (và menu) hiện cảnh báo đỏ “Haynoi đang chạy: cả hai sẽ phản ứng khi giữ ⌥ trái. Hãy thoát một trong hai.”; vflow không tự thoát Haynoi. Thoát Haynoi ⇒ trong ~2 s cảnh báo biến mất.
+   **Dự kiến:** cửa sổ (và menu) hiện cảnh báo đỏ “Haynoi đang chạy: cả hai sẽ phản ứng khi giữ ⌥ trái. Hãy thoát một trong hai.”; vflow không tự thoát Haynoi. Thoát Haynoi ⇒ trong ~10 s cảnh báo biến mất.
 
 ## B. Đọc chính tả
 6. Mở Terminal, bấm vào dòng lệnh. Giữ ⌥ trái, chờ thấy “Đang nghe” (thanh mức âm nhảy theo giọng), nói “kiểm tra trạng thái git rồi commit”, nhả.
@@ -304,6 +304,20 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
 3. Kéo nhiều ảnh ⇒ đổi hết; kéo ảnh lẫn nhạc ⇒ chỉ còn ZIP. Kéo tệp mà không chạm ⇧ ⇒ Finder hoạt động như thường, kể cả giữ ⌘ hoặc ⌥.
 4. Kéo một tệp ghi âm, thả vào SRT ⇒ có phụ đề. "Để tạm" ⇒ khay nổi, kéo ra chỗ khác thì khay đóng. AirDrop, Chép tới…, Terminal.
 5. Làm lại bước 1 khi một app đang toàn màn hình.
+6. Kéo một ảnh từ Safari/Chrome và từ Photos, chạm ⇧, thả vào một định dạng ⇒ tệp mới ở Downloads.
+7. Vòng công cụ: ảnh → Sửa ảnh ⇒ mở bộ chú thích; video và tệp tiếng → Cắt đoạn ⇒ mục Đổi tệp mở kèm khung cắt, kéo hai đầu rồi bấm Cắt ngắn ⇒ tệp mới đúng đoạn.
+8. Video có người nói: Gắn phụ đề, Phụ đề Anh, Khung dọc 9:16 (mặt người nằm giữa). Thẻ tiến độ có phần trăm.
+9. Thêm một công thức hai bước ở cuối trang ⇒ nó đứng đầu vòng khi kéo đúng loại tệp.
+10. Bật dê, không bấm vào nó, thoát vflow ⇒ không có báo cáo sập, không còn tiến trình engine.
+
+**L4a3. Quay rồi dựng màn hình** — cần quyền Ghi màn hình; webcam và micro nếu chọn
+1. Từ một app khác bấm ⌃⌘E ⇒ bảng chọn hiện lên. Chọn "Quay rồi dựng", một cửa sổ, webcam, micro, tiếng máy ⇒ bong bóng webcam ở góc, đếm 3 giây rồi quay. Bảng điều khiển và bong bóng không lọt vào hình.
+2. Bấm vài chỗ, bấm ⌘S, gõ vài chữ thường, tạm dừng rồi tiếp tục, dừng ⇒ trình dựng mở, zoom nằm đúng các cú bấm, ⌘S hiện lên hình, chữ gõ thường không có trong `thao-tac.json`.
+3. Hình, webcam và hai tiếng khớp nhau, kể cả sau chỗ tạm dừng. Đổi âm lượng từng nguồn.
+4. Cắt đôi, xoá, đổi tốc độ 2× ⇒ zoom và phụ đề vẫn đúng cảnh, giọng không đổi cao độ. ⌘Z hoàn tác.
+5. Kéo mép và kéo cả đoạn zoom, vùng che, chữ; hai zoom không chồng lên nhau. Đang gõ trong ô chữ thì phím cách và S vẫn gõ ra chữ.
+6. "Làm lại từ đầu" ⇒ quay lại ngay với cùng lựa chọn, bản cũ vào Thùng rác. "Bỏ" ⇒ vào Thùng rác.
+7. Quay màn hình ngoài, một vùng, một app toàn màn hình. Xuất 4K 60 hình/giây và GIF.
 
 **L4b. Chụp màn hình (kiểu Zalo)** — cần quyền Ghi màn hình; thử trên màn hình thật (không có công cụ chụp ngoài màn hình cho đường chụp thật)
 1. Mở một cửa sổ có chữ (Notes/Safari). Bấm **⌃⌘A**. Lần đầu: hộp thoại hệ thống xin quyền Ghi màn hình ⇒ bật vflow ở Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Ghi màn hình, **thoát hẳn và mở lại vflow**, bấm lại ⌃⌘A. (Hoặc menu thanh trạng thái › "Chụp màn hình".)
@@ -335,6 +349,11 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
 3. Đổi System Settings › Giao diện của macOS sang Sáng/Tối trong lúc vflow đang ở "Sáng" rồi ở "Hệ thống".
    **KỲ VỌNG:** đổi NGAY cho mọi cửa sổ vflow (kể cả đang mở), không cần mở lại; chữ đọc rõ, thẻ/viền tách khỏi nền ở cả hai kiểu; lựa chọn được nhớ sau khi mở lại; ở "Sáng"/"Tối" cố định thì đổi macOS KHÔNG làm vflow đổi theo, ở "Hệ thống" thì đổi theo macOS; không ứng dụng nào khác bị đổi giao diện.
    **DẤU HIỆU SAI:** chỉ một cửa sổ đổi, cửa sổ kia giữ nguyên; chữ xám nhạt khó đọc/thẻ gần biến mất ở Tối; chọn "Sáng" nhưng vẫn theo macOS; mở lại app quên lựa chọn; nhấp nháy sáng-tối khi đổi.
+
+**L4b. Hướng dẫn trong app**
+1. Ở vài mục bất kỳ, bấm **?** trên thanh công cụ hoặc ⌘/ ⇒ mở đúng bài của mục đó; nút xanh trong bài đưa về đúng tính năng; ⌘[ về danh sách bài.
+2. Gõ "phu de" vào ô tìm ⇒ ra các bài có "phụ đề"; Return mở bài đầu tiên.
+3. Đổi phím giữ để nói và tắt phím tắt quay màn hình ở Cài đặt › Giọng nói ⇒ các bài nói phím mới, bài quay màn hình chỉ chỗ bật phím tắt.
 
 **L5. Xem viên "Hôm nay"**
 1. Dùng một thư mục dữ liệu trống để thấy trạng thái đầu: `VFLOW_HOME=/tmp/vflow-nhomA ./client/build/VFlow.app/Contents/MacOS/VFlow` (hoặc dùng ngày chưa nói câu nào). Nhìn góc thanh công cụ cửa sổ chính.

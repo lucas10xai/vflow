@@ -298,9 +298,11 @@ public final class RecordingBuffer: @unchecked Sendable {
     }
 
     /// Ảnh chụp PCM LE đã thu, không dừng/không mất mẫu.
-    public func snapshotData() -> Data {
+    /// `lastSeconds`: chỉ phần cuối, để bản ghi dài không bị chép lại toàn bộ mỗi lần xem trước.
+    public func snapshotData(lastSeconds: Int? = nil) -> Data {
         lock.lock(); defer { lock.unlock() }
-        return AudioMath.littleEndianData(samples)
+        guard let lastSeconds, samples.count > PCM16Converter.targetRate * lastSeconds else { return AudioMath.littleEndianData(samples) }
+        return AudioMath.littleEndianData(Array(samples.suffix(PCM16Converter.targetRate * lastSeconds)))
     }
 
     /// Kết thúc lượt: xả đuôi bộ chuyển, trả PCM LE rồi xoá.

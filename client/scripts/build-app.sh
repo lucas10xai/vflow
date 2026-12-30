@@ -88,6 +88,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   </array>
   <key>NSMicrophoneUsageDescription</key>
   <string>vflow dùng micro để nhận dạng giọng nói, quay màn hình có lời nói hoặc ghi cuộc họp khi bạn yêu cầu.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>vflow quay webcam kèm màn hình khi bạn chọn webcam trong bảng quay màn hình. Hình chỉ lưu trên máy.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>vflow thu âm thanh đang phát trên máy khi bạn chọn ghi cuộc họp hoặc ghi âm thanh khi quay màn hình.</string>
   <key>NSDesktopFolderUsageDescription</key>

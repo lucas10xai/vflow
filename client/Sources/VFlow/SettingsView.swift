@@ -212,7 +212,7 @@ struct AdvancedSettingsTab: View {
     @State private var timeoutSeconds = 8
     @State private var saveError: String?
     @State private var settings: AppSettings?
-    @State private var idleMinutes = 15
+    @State private var idleMinutes = 5
 
     var body: some View {
         Form {
@@ -231,7 +231,7 @@ struct AdvancedSettingsTab: View {
                         Button("Lưu") { Task { await save(.init(modelIdleMinutes: idleMinutes)) } }
                             .disabled(!(0...240).contains(idleMinutes) || idleMinutes == settings.modelIdleMinutes)
                     }
-                    Text("Đặt 0 để giữ model đã nạp trong bộ nhớ. Mặc định 15 phút.")
+                    Text("Model tự nạp lại ngay khi bạn bấm phím nói. Đặt 0 để luôn giữ trong bộ nhớ. Mặc định 5 phút.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 SettingsLocalLlmSection(controller: controller, settings: settings) { patch in await save(patch) }
