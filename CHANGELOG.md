@@ -4,6 +4,17 @@
 
 ## [Chưa phát hành]
 
+### Thêm
+- **Đổi tệp bằng cách kéo** (thanh bên › Công cụ › Đổi tệp, ⌘0; mặc định tắt): đang kéo tệp ở bất cứ đâu, chạm ⇧ để hiện vòng chọn quanh con trỏ rồi thả vào định dạng muốn đổi. Tệp mới nằm cạnh tệp gốc, tệp gốc giữ nguyên, tất cả chạy trên máy.
+  - **Định dạng:** ảnh (JPG, PNG, HEIC, AVIF, TIFF, GIF, BMP, PDF; đọc cả RAW, WebP, SVG), video (MP4, MOV, GIF, tách tiếng), âm thanh (M4A, WAV, FLAC, AIFF), PDF (ảnh từng trang, chữ, DOCX), tài liệu (PDF, DOCX, RTF, ODT, HTML, TXT; đọc cả Markdown), phụ đề (SRT, VTT, TXT), gói nén (ZIP, TAR.GZ; đọc cả RAR, 7Z).
+  - **Tiếng và video ra phụ đề SRT hoặc chữ** bằng model nhận dạng đang chọn.
+  - **Chạm ⌘ khi vòng đang mở để đổi sang công cụ:** nén, thu nhỏ, xoay, xoá nền ảnh, xoá thông tin ẩn (vị trí chụp…), lấy chữ, đọc mã QR, ghép và tách PDF, bỏ tiếng, lấy ảnh từ video, nối, giải nén.
+  - **Chạm ⌃ để đổi sang thao tác:** AirDrop, để tạm trong khay nổi, chép tệp, chép đường dẫn, chép/chuyển tới thư mục, mở Terminal tại đó.
+  - Máy có sẵn ffmpeg thì có thêm MP3, WebP, WebM, MKV, Opus, cân âm lượng và đọc MKV, WebM, AVI, WMV, OGG.
+
+### Đã biết
+- Đổi PDF sang DOCX chỉ giữ chữ, không giữ cách dàn trang. Chưa có trình sửa ảnh/PDF, cắt video, và chưa đọc bảng tính, trình chiếu, Pages, EPUB.
+
 ## [0.5.0] - 2026-12-30
 
 ### Thêm

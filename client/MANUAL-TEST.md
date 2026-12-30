@@ -298,6 +298,13 @@ Chuẩn bị: đã dựng và mở bản mới (`client/scripts/build-app.sh`, r
 5. Bật Cài đặt hệ thống › Trợ năng › Giảm chuyển động ⇒ dê đứng yên.
 6. Cho một app khác toàn màn hình, đưa chuột lên mép trên: bấm dê ⇒ có bảng số liệu; bấm biểu tượng vflow ⇒ có menu, cả menu con "Chụp màn hình hẹn giờ".
 
+**L4a2. Đổi tệp bằng cách kéo** (bật ở mục Đổi tệp, ⌘0)
+1. Kéo một ảnh trong Finder, đang kéo thì chạm ⇧ ⇒ vòng định dạng hiện quanh con trỏ và ở lại khi nhả ⇧. Thả vào JPG ⇒ thẻ tiến độ ở góc dưới phải, tệp JPG nằm cạnh ảnh gốc. Lần đầu ở Desktop/Documents/Downloads macOS có thể hỏi quyền.
+2. Vòng đang mở: chạm ⌘ ⇒ công cụ, ⌃ ⇒ thao tác, ⇧ ⇒ quay lại. Thả ở lõi giữa hoặc ra ngoài ⇒ không có gì xảy ra.
+3. Kéo nhiều ảnh ⇒ đổi hết; kéo ảnh lẫn nhạc ⇒ chỉ còn ZIP. Kéo tệp mà không chạm ⇧ ⇒ Finder hoạt động như thường, kể cả giữ ⌘ hoặc ⌥.
+4. Kéo một tệp ghi âm, thả vào SRT ⇒ có phụ đề. "Để tạm" ⇒ khay nổi, kéo ra chỗ khác thì khay đóng. AirDrop, Chép tới…, Terminal.
+5. Làm lại bước 1 khi một app đang toàn màn hình.
+
 **L4b. Chụp màn hình (kiểu Zalo)** — cần quyền Ghi màn hình; thử trên màn hình thật (không có công cụ chụp ngoài màn hình cho đường chụp thật)
 1. Mở một cửa sổ có chữ (Notes/Safari). Bấm **⌃⌘A**. Lần đầu: hộp thoại hệ thống xin quyền Ghi màn hình ⇒ bật vflow ở Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Ghi màn hình, **thoát hẳn và mở lại vflow**, bấm lại ⌃⌘A. (Hoặc menu thanh trạng thái › "Chụp màn hình".)
 2. Rê chuột qua các cửa sổ (chưa bấm): từng cửa sổ có viền xanh sáng. **Bấm** một cửa sổ ⇒ chọn cả cửa sổ. Esc, chụp lại, lần này **kéo** chọn một vùng bất kỳ (thử kéo ngược chiều).

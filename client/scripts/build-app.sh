@@ -90,6 +90,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <string>vflow dùng micro để nhận dạng giọng nói, quay màn hình có lời nói hoặc ghi cuộc họp khi bạn yêu cầu.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>vflow thu âm thanh đang phát trên máy khi bạn chọn ghi cuộc họp hoặc ghi âm thanh khi quay màn hình.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>vflow đọc tệp bạn thả vào để đổi định dạng và đặt tệp mới ngay cạnh tệp gốc.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>vflow đọc tệp bạn thả vào để đổi định dạng và đặt tệp mới ngay cạnh tệp gốc.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>vflow đọc tệp bạn thả vào để đổi định dạng và đặt tệp mới ngay cạnh tệp gốc.</string>
   <key>NSRemindersFullAccessUsageDescription</key>
   <string>vflow tạo Lời nhắc khi câu ghi nhanh của bạn có hẹn giờ. vflow không đọc các lời nhắc khác.</string>
 </dict>

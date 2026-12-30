@@ -2,9 +2,9 @@ import Foundation
 
 /// Các mục của cửa sổ chính “vflow”. `flag` khớp `--open-tab`.
 enum MainTab: String, CaseIterable, Identifiable {
-    case overview, stats, history, screenshot, dictionary, snippets, files, meetings, system, settings
+    case overview, stats, history, screenshot, dictionary, snippets, files, convert, meetings, system, settings
 
-    static let openTabUsage = "dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|meetings|tainguyen|caidat\n"
+    static let openTabUsage = "dùng: --open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|doitep|meetings|tainguyen|caidat\n"
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .dictionary: "Từ điển"
         case .snippets: "Snippets"
         case .files: "Tệp âm thanh"
+        case .convert: "Đổi tệp"
         case .meetings: "Cuộc họp"
         case .system: "Tài nguyên máy"
         case .settings: "Cài đặt"
@@ -32,13 +33,14 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .dictionary: "book.closed"
         case .snippets: "text.badge.plus"
         case .files: "waveform"
+        case .convert: "arrow.triangle.2.circlepath"
         case .meetings: "person.2"
         case .system: "waveform.path.ecg"
         case .settings: "gearshape"
         }
     }
 
-    /// Nhóm thanh bên: "Sử dụng" (Tổng quan, Thống kê, Lịch sử), "Công cụ" (Chụp màn hình, Tệp âm thanh, Cuộc họp, Tài nguyên máy), "Cá nhân hoá" (Từ điển, Snippets).
+    /// Nhóm thanh bên: "Sử dụng" (Tổng quan, Thống kê, Lịch sử), "Công cụ" (Chụp màn hình, Tệp âm thanh, Đổi tệp, Cuộc họp, Tài nguyên máy), "Cá nhân hoá" (Từ điển, Snippets).
     enum Group: String, CaseIterable, Identifiable {
         case usage = "Sử dụng"
         case tools = "Công cụ"
@@ -50,7 +52,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var group: Group? {
         switch self {
         case .overview, .stats, .history: .usage
-        case .screenshot, .files, .meetings, .system: .tools
+        case .screenshot, .files, .convert, .meetings, .system: .tools
         case .dictionary, .snippets: .personalization
         case .settings: nil
         }
@@ -68,6 +70,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .files: "7"
         case .meetings: "8"
         case .system: "9"
+        case .convert: "0"
         case .settings: ","
         }
     }
@@ -76,7 +79,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var scrollsItself: Bool {
         switch self {
         case .history, .dictionary, .snippets, .files, .meetings, .settings: true
-        case .overview, .stats, .screenshot, .system: false
+        case .overview, .stats, .screenshot, .convert, .system: false
         }
     }
 
@@ -91,6 +94,7 @@ enum MainTab: String, CaseIterable, Identifiable {
         case "files", "tepamthanh": self = .files
         case "meetings", "cuochop": self = .meetings
         case "tainguyen": self = .system
+        case "doitep": self = .convert
         case "caidat": self = .settings
         default: return nil
         }

@@ -177,7 +177,7 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
 }
 
 /// Cửa sổ chính: thanh bên có logo+tên ở đầu, các mục xếp theo nhóm (`MainTab.Group`), Cài đặt cố định ở
-/// chân + nội dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘9 chuyển mục, ⌘, mở Cài đặt.
+/// chân + nội dung bên phải, thanh công cụ thống nhất, phím tắt ⌘1…⌘9, ⌘0 chuyển mục, ⌘, mở Cài đặt.
 struct MainWindowView: View {
     @ObservedObject var viewModel: StatusWindowViewModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -274,7 +274,7 @@ struct MainWindowView: View {
                        onSelect: { viewModel.selectedTab = $0 })
     }
 
-    /// ⌘1…⌘9 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
+    /// ⌘1…⌘9, ⌘0 và ⌘, chuyển mục (nút ẩn — `MainTab.shortcutKey`).
     private var keyboardShortcuts: some View {
         ForEach(MainTab.allCases) { tab in
             Button("") { viewModel.selectedTab = tab }
@@ -294,6 +294,7 @@ struct MainWindowView: View {
         case .dictionary: DictionaryView(model: model, controller: controller, debugOpenEditor: viewModel.debugOpenDictionaryEditor)
         case .snippets: SnippetsView(model: model, controller: controller)
         case .files: FileTranscribeView(app: controller)
+        case .convert: FileConvertView(controller: controller, jobs: controller.fileJobs)
         case .meetings: MeetingsView(app: controller)
         case .system: SystemMonitorView(monitor: controller.systemMonitor, active: viewModel.openWindow != nil || OffscreenRender.enabled)
         case .settings:

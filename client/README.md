@@ -20,7 +20,7 @@ cd client && swift test                # test logic thuần (VFlowCore)
 Yêu cầu: macOS 14+, Xcode/Swift 6. Cờ dòng lệnh của nhị phân `VFlow.app/Contents/MacOS/VFlow`:
 - `--demo-overlay ghi|khoa|dich-nghe|dich|xong|loi [--demo-seconds N] [--demo-preview "<chữ>"]`: chỉ hiện thanh trạng thái ở một trong 6 trạng thái (để chụp ảnh; `dich-nghe` thêm ở V5 — HUD lúc ĐANG GHI ở chế độ Dịch), không chạy engine/phím nóng.
 - `--no-prompt`: không bật hộp thoại xin quyền (dùng khi chạy thử tự động); vẫn kiểm và báo trạng thái quyền.
-- `--open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|meetings|tainguyen|caidat`: mở cửa sổ chính thẳng vào mục đó (`thongke` = tab Thống kê, V2; `caidat` = Cài đặt) — dùng để chụp ảnh.
+- `--open-tab tongquan|thongke|lichsu|chupmanhinh|tudien|snippet|files|doitep|meetings|tainguyen|caidat`: mở cửa sổ chính thẳng vào mục đó (`thongke` = tab Thống kê, V2; `caidat` = Cài đặt) — dùng để chụp ảnh.
 - `--open-settings-tab general|voice|apps|cloud|data|hotkeys|historyPrivacy|advanced`: mở mục Cài đặt thẳng vào nhóm đó (chụp ảnh). `voice`/`apps`/`data` là 3 mục mới ở V2 (xem mục "V2" bên dưới).
 - `--appearance light|dark`: ép giao diện sáng/tối (chỉ để chụp ảnh nhất quán, không đổi cài đặt hệ thống).
 - `--no-welcome`: không tự hiện tờ Chào mừng lần đầu dù chưa đủ quyền/chưa từng xem (dùng khi chụp ảnh các cửa sổ khác để tờ Chào mừng không che mất).
@@ -193,6 +193,14 @@ Luồng: (a) **lúc bắt đầu**, lấy đoạn đang chọn — thử Accessi
 `SystemSampler` (VFlowCore) đọc CPU, bộ nhớ, mạng, ổ đĩa, pin bằng API công khai (`host_statistics`, `sysctl`, IOKit): không cần quyền, không chạy tiến trình con, không gửi hay lưu gì. `SystemMonitor` chỉ đọc (mỗi 2 giây) khi dê đang bật hoặc có người đang xem mục "Tài nguyên máy"/bảng của dê; màn hình ngủ thì dừng.
 
 Dê (`RunnerArt`) vẽ bằng công thức, không có tệp ảnh. Vòng chạy là một `CAKeyframeAnimation` do hệ thống tự phát, app chỉ đổi `speed` khi có số liệu mới (độ bận = CPU + phần bộ nhớ vượt 70%, xem `RunnerPace`): đừng chuyển sang đổi `button.image` theo `Timer`, cách đó làm app thức dậy ở từng khung hình. Dê là một `NSStatusItem` riêng, không thay biểu tượng trạng thái của vflow. Bảng số liệu là `NSPanel` không kích hoạt app: `NSMenu`/`NSPopover` của app có biểu tượng Dock không hiện trên màn hình toàn màn hình của app khác (đã đo trên macOS 27; menu của biểu tượng vflow vượt qua việc này bằng `FullScreenMenuHost`). Lần bật đầu, dê được đặt cạnh các biểu tượng hệ thống qua khoá `NSStatusItem Preferred Position …` (không công khai, đã thử trên macOS 27); không đặt thì trên máy có notch hoặc thanh menu đầy, macOS giấu dê ngay từ đầu. macOS nhớ chỗ theo tên mục sau lần hiện đầu, nên khoá này chỉ có tác dụng một lần. Khoá `UserDefaults`: `menuBarRunnerEnabled` (mặc định tắt), `menuBarRunnerText` (`none`/`cpu`/`memory`).
+
+## Đổi tệp bằng cách kéo
+
+- **Luật** (loại tệp, định dạng, công cụ nào hiện ra, hình học vòng, đặt tên) nằm ở `VFlowCore/FileConversion.swift`, thuần và có test. Thêm định dạng: khai ở `ConvertTarget`, rồi xử lý ở `FileConverter`.
+- **Xử lý** (`FileConverter`): ImageIO, PDFKit, AVFoundation, Vision, và công cụ có sẵn của macOS (`textutil`, `afconvert`, `tar`). ffmpeg không đóng kèm (dung lượng, giấy phép); chỉ dùng bản người dùng tự cài, và định dạng nào cần nó thì ẩn khi không có. Kết quả ghi vào thư mục tạm rồi mới chuyển ra: không ghi đè, không có tệp dở dang.
+- **Tiến trình con** chờ bằng `terminationHandler`. Đừng dùng `Process.waitUntilExit` ngoài luồng chính: đã đo thấy kẹt vĩnh viễn dù tiến trình con đã thoát.
+- **Vòng chọn** (`FileWheel`): chỉ nghe chuột trái và phím bổ trợ. Biết đang kéo tệp nhờ số lần đổi của bảng kéo thả so với lúc nhấn chuột, và chỉ đọc danh sách tệp khi con trỏ đã vào vòng. Chỉ ⇧ mở vòng vì ⌘ và ⌃ lúc kéo có nghĩa riêng trong Finder.
+- Khoá `UserDefaults`: `fileWheelEnabled` (mặc định tắt).
 
 ## Chụp màn hình (kiểu Zalo)
 

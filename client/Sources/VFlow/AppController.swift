@@ -27,6 +27,10 @@ final class AppController: NSObject {
     lazy var urlCommandRouter = UrlCommandRouter(app: self)
     lazy var updateChecker = UpdateChecker(app: self)
     private(set) lazy var systemMonitor = SystemMonitor(defaults: defaults)
+    private(set) lazy var fileJobs = FileJobs(app: self)
+    private(set) lazy var fileWheel = FileWheel(jobs: fileJobs)
+    /// Vòng chọn khi kéo tệp, mặc định tắt.
+    static let fileWheelKey = "fileWheelEnabled"
     private var supervisor: EngineSupervisor?
     /// Spec engine đã resolve (nếu thành công) — nguồn duy nhất cho cổng thật, tách khỏi
     /// `supervisor` để `resolvedPort()` không bao giờ suy đoán cổng mặc định (xem `EnginePortResolution`).
@@ -707,6 +711,7 @@ final class AppController: NSObject {
         menu = StatusMenu(controller: self)
         menu.setVisible(showMenuBarIcon)
         systemMonitor.start { [weak self] in self?.openStatusWindow(tab: .system) }
+        if !OffscreenRender.enabled { fileWheel.enabled = defaults.bool(forKey: Self.fileWheelKey) }
         statusWindow = StatusWindowController(controller: self, initialTab: initialTab)
         welcomeWindow = WelcomeWindowController(controller: self)
         recorder.onLevel = { [weak self] l in self?.overlay.setLevel(l); self?.processVoiceActivity(level: l) }
@@ -825,6 +830,8 @@ final class AppController: NSObject {
     func shutdown() async {
         shuttingDown = true
         systemMonitor.stop()
+        fileWheel.enabled = false
+        fileJobs.cancelAll()
         hotkeys.stop()
         hotkeyRetryTimer?.invalidate()
         tickTimer?.invalidate()
