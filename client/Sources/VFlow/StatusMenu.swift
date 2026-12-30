@@ -7,6 +7,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private unowned let controller: AppController
     private let menu = NSMenu()
+    private lazy var fullScreenHost = FullScreenMenuHost()
     private var shownLabel: String?
     private var model = StatusModel.build(engineState: .stopped, configError: nil, lastError: nil,
                                           permissions: PermissionKind.allCases.map { PermissionItem(kind: $0, granted: false) },
@@ -70,11 +71,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return ("mic.slash", .warning, "vflow: engine chưa sẵn sàng")
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { rebuild() }
+    // Các hàm dưới cũng nhận sự kiện của menu con.
+    func menuNeedsUpdate(_ menu: NSMenu) { if menu === self.menu { rebuild() } }
+    func menuWillOpen(_ menu: NSMenu) { if let anchor = itemWindowFrame { fullScreenHost.adoptOpeningMenu(at: anchor) } }
+    func menuDidClose(_ menu: NSMenu) { if menu === self.menu { fullScreenHost.release() } }
 
     private func rebuild() {
         menu.removeAllItems()
         Self.populate(menu, model: model, controller: controller)
+        for case let submenu? in menu.items.map(\.submenu) { submenu.delegate = self }
     }
 
     /// Nội dung menu — dùng CHUNG cho biểu tượng thanh menu VÀ menu Dock (`applicationDockMenu`,
@@ -248,6 +253,44 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let it = ClosureMenuItem(title: title, keyEquivalent: key, run: run)
         if let symbol { it.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         return it
+    }
+}
+
+/// Cho menu của biểu tượng thanh menu hiện được khi app khác đang toàn màn hình.
+///
+/// macOS (đo trên bản 27) không đưa cửa sổ `NSMenu` của app có biểu tượng Dock sang màn hình toàn màn hình của app khác:
+/// biểu tượng sáng lên nhưng không thấy menu. `NSPanel` không kích hoạt app thì sang được, và cửa sổ con đi theo cửa sổ
+/// cha, nên gắn cửa sổ menu làm con của một panel vô hình.
+@MainActor
+private final class FullScreenMenuHost {
+    private let panel: NSPanel = {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }()
+
+    /// Gọi từ `menuWillOpen`. Cửa sổ menu chỉ có mặt ở vòng lặp kế tiếp, lúc đó vòng lặp đang ở chế độ theo dõi menu.
+    func adoptOpeningMenu(at anchor: NSRect) {
+        panel.setFrame(NSRect(x: anchor.minX, y: anchor.minY, width: anchor.width, height: 1), display: false)
+        panel.orderFrontRegardless()
+        RunLoop.main.perform(inModes: [.eventTracking, .common]) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible else { return }
+                for window in NSApp.windows where window.level == .popUpMenu && window.isVisible && window.parent == nil && !(window is NSPanel) {
+                    self.panel.addChildWindow(window, ordered: .above)
+                }
+            }
+        }
+    }
+
+    func release() {
+        panel.childWindows?.forEach(panel.removeChildWindow)
+        panel.orderOut(nil)
     }
 }
 
