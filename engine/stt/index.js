@@ -34,7 +34,7 @@ function checkLanguage(id, language) {
  *   `isolate`: mỗi model cục bộ chạy trong một tiến trình con, nên nhả model là trả hết RAM cho máy.
  */
 export function createStt({ home, config = {}, env = process.env, fetchImpl, sherpa = loadSherpa,
-  numThreads, providerFactory, idleMinutes = () => 15, isolate = false, clock = realClock }) {
+  numThreads, providerFactory, idleMinutes = () => 5, isolate = false, clock = realClock }) {
   /** @type {Map<string, any>} */
   const providers = new Map();
   /** @type {Map<string, Promise<any>>} */

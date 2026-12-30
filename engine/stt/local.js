@@ -46,7 +46,14 @@ export function normalizeModelText(text, rawTransducer = true) {
   return rawTransducer ? t.toLocaleLowerCase('vi') : t;
 }
 
-const defaultThreads = () => Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
+/**
+ * Transducer nhỏ gần như không nhanh hơn khi thêm luồng: câu 10 giây trên máy 8 nhân lớn mất 87 ms và 0,37 s CPU với 4
+ * luồng, 108 ms và 0,22 s CPU với 2 luồng. Model lớn (Whisper…) thì 4 luồng rút thời gian chờ rõ rệt.
+ * @param {string} engine
+ */
+export const threadsFor = (engine, cores = os.availableParallelism()) => (
+  Math.max(1, Math.min(engine.endsWith('transducer') ? 2 : 4, Math.floor(cores / 2)))
+);
 
 /** @param {Float32Array|Int16Array} pcm @param {number} sampleRate */
 function prepare(pcm, sampleRate) {
@@ -60,7 +67,7 @@ function prepare(pcm, sampleRate) {
 /**
  * @param {{ home: string, numThreads?: number, sherpa?: () => any }} opts
  */
-export function createLocalProvider({ home, numThreads = defaultThreads(), sherpa = loadSherpa }) {
+export function createLocalProvider({ home, numThreads, sherpa = loadSherpa }) {
   /** @type {any} */ let recognizer = null;
   /** @type {import('./registry.js').LocalModelSpec|null} */ let spec = null;
   /** @type {number|null} */ let loadMs = null;
@@ -80,7 +87,7 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
    */
   async function buildWhisperRecognizer(language) {
     const modelConfig = {
-      tokens: whisperFiles.tokens, numThreads, provider: 'cpu', debug: 0,
+      tokens: whisperFiles.tokens, numThreads: numThreads ?? threadsFor('whisper'), provider: 'cpu', debug: 0,
       whisper: { encoder: whisperFiles.encoder, decoder: whisperFiles.decoder, language, task: 'transcribe' },
     };
     const featConfig = { sampleRate: TARGET_RATE, featureDim: 80 };
@@ -152,7 +159,7 @@ export function createLocalProvider({ home, numThreads = defaultThreads(), sherp
       const lib = sherpa();
       const t0 = performance.now();
       /** @type {any} */
-      const modelConfig = { tokens: files.tokens, numThreads, provider: 'cpu', debug: 0 };
+      const modelConfig = { tokens: files.tokens, numThreads: numThreads ?? threadsFor(s.engine), provider: 'cpu', debug: 0 };
       // sherpa-onnx (OfflineWhisperGreedySearchDecoder) coi "auto" là MỘT MÃ NGÔN NGỮ không hợp lệ
       // (chỉ nhận chuỗi rỗng để tự nhận ngôn ngữ, hoặc một mã ISO có trong lang2id của model) ⇒ nếu
       // truyền "auto" addon gọi SHERPA_ONNX_EXIT và TẮT LUÔN tiến trình Node, không ném lỗi JS bắt

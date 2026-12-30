@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeModelText, createLocalProvider } from './local.js';
+import { normalizeModelText, createLocalProvider, threadsFor } from './local.js';
 import { createStt } from './index.js';
 
 test('normalizeModelText: engine transducer thô (zipformer) ⇒ đổi về chữ thường', () => {
@@ -23,6 +23,12 @@ test('normalizeModelText: Whisper đã tự viết hoa/dấu câu ⇒ GIỮ NGUY
 
 test('normalizeModelText: mặc định (không truyền cờ) là transducer thô, dùng cho đường streaming', () => {
   assert.equal(normalizeModelText('XIN CHÀO'), 'xin chào');
+});
+
+test('threadsFor: transducer tối đa 2 luồng, model lớn tối đa 4, máy ít nhân vẫn còn ít nhất 1', () => {
+  assert.deepEqual(['offline-transducer', 'online-transducer', 'whisper', 'qwen3-asr'].map((e) => threadsFor(e, 10)), [2, 2, 4, 4]);
+  assert.equal(threadsFor('whisper', 4), 2);
+  assert.equal(threadsFor('offline-transducer', 1), 1);
 });
 
 /** Thư mục model whisper giả (tệp rỗng, không cần sherpa-onnx thật) để test tham số nạp model. */

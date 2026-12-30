@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   file_tags: true,
   file_tag_roots: Object.freeze([]),
   hook_enabled: false,
-  model_idle_minutes: 15,
+  model_idle_minutes: 5,
   dictionary_fuzzy: false,
   voice_edit: true,
   cursor_context: false,
