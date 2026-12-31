@@ -220,7 +220,8 @@ private final class FakeLauncher: ProcessLauncher, @unchecked Sendable {
 }
 
 @MainActor
-private func waitUntil(_ timeout: Double = 5, _ cond: () -> Bool) async {
+/// Trần dài vì máy CI có lúc nghẽn hơn 12 giây; điều kiện đúng thì trả về ngay.
+private func waitUntil(_ timeout: Double = 60, _ cond: () -> Bool) async {
     let end = Date().addingTimeInterval(timeout)
     while !cond(), Date() < end { try? await Task.sleep(for: .milliseconds(5)) }
 }
