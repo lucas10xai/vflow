@@ -150,12 +150,12 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 
 - **Mã nguồn vflow: [Apache License 2.0](LICENSE)** — dùng, sửa, phân phối lại, kể cả thương mại, theo điều khoản Apache-2.0.
 - **Model nhận dạng giọng nói `zipformer-vi-30m` KHÔNG thuộc Apache-2.0.** Nó là [Zipformer-30M-RNNT-6000h của tác giả hynt](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h), giấy phép **CC-BY-NC-ND-4.0**: **cấm dùng thương mại** và **cấm phát hành bản sửa đổi**. Vì vậy bản phát hành của vflow không kèm model, và **bạn không được dùng vflow cùng model này cho mục đích thương mại** nếu chưa có giấy phép riêng từ tác giả model.
-- Muốn dùng thương mại: đổi sang model có giấy phép phù hợp (ví dụ [PhoWhisper của VinAI](https://huggingface.co/vinai/PhoWhisper-large), BSD-3-Clause — vflow có sẵn đường chạy PhoWhisper qua máy chủ riêng, xem [`contract/remote-stt.md`](contract/remote-stt.md)) hoặc xin phép tác giả model.
+- Muốn dùng thương mại: đổi sang model có giấy phép phù hợp: `tinyasr-vi` ([TinyASR của Telegram](https://huggingface.co/TelegramMessenger/TinyASR), Apache-2.0, chạy trong máy, tải trong Cài đặt) hoặc [PhoWhisper của VinAI](https://huggingface.co/vinai/PhoWhisper-large) (BSD-3-Clause — vflow có sẵn đường chạy PhoWhisper qua máy chủ riêng, xem [`contract/remote-stt.md`](contract/remote-stt.md)) hoặc xin phép tác giả model.
 - Danh sách đầy đủ thành phần bên thứ ba và giấy phép: [`NOTICE`](NOTICE). Lý do chọn giấy phép: [`docs/license-decision.md`](docs/license-decision.md).
 
 ## Hạn chế đã biết
 
-- **Chưa có số đo chất lượng công khai.** Dự án chưa công bố WER/độ chính xác đo bằng bộ dữ liệu độc lập; đừng kỳ vọng con số nào. Model thuần Việt thường **kém ở từ tiếng Anh xen giữa câu** (bù một phần bằng từ điển cá nhân).
+- **Chưa đo trên giọng người dùng thật.** Số đo trên bộ câu công khai nằm ở [`eval/reports`](eval/reports). Model thuần Việt thường **kém ở từ tiếng Anh xen giữa câu** (bù một phần bằng từ điển cá nhân).
 - **Chỉ Apple Silicon, macOS 14+.** Chưa có bản Intel, Windows, Linux.
 - **App chưa được Apple công chứng** (xem mục gỡ chặn) và **chữ ký ad-hoc** nên có thể phải cấp lại quyền sau mỗi lần cập nhật.
 - **Model chỉ dùng phi thương mại** (xem Giấy phép).

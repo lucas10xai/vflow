@@ -258,6 +258,7 @@ Luôn gửi `"stream": false`. Model Claude (`claude-*`, có hoặc không có t
 - Tiến trình giữ model chết đột ngột ⇒ các lượt đang chờ nhận `model_unavailable` (`reason:"worker_exited"`), lượt sau tự nạp lại.
 - `POST /v1/audio/<id>/transcribe?model=&mode=&lang=` ⇒ như `/v1/transcribe`, không cộng thống kê, không ghi âm thanh mới.
 - `POST /v1/segments?offset_ms=&model=&lang=` (≤ 10 phút) ⇒ `{segments:[{start_ms,end_ms,text}],audio_ms}`.
+- `tinyasr-vi` nhận thêm các từ trong từ điển mỗi câu để ưu tiên nghe ra chúng; văn bản trả về đã có hoa/thường và một phần dấu câu như Whisper.
 - Model có `reason:"runtime_unsupported"` (hiện là `cohere-transcribe-2-nano`): thư viện sherpa-onnx đang cài chưa chạy được; `pull` và nạp đều từ chối trước khi tải.
 
 ### Cuộc họp

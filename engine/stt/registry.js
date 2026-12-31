@@ -10,7 +10,7 @@ import path from 'node:path';
  *   sha256: string|null, sha256Source: string|null, size?: number,
  * }} SourceFile
  * @typedef {{
- *   id: string, kind: 'local', engine: 'offline-transducer'|'online-transducer'|'whisper'|'cohere-transcribe'|'qwen3-asr',
+ *   id: string, kind: 'local', engine: 'offline-transducer'|'online-transducer'|'whisper'|'cohere-transcribe'|'qwen3-asr'|'tinyasr',
  *   title: string, license: string, homepage: string,
  *   source: { type: 'archive', file: SourceFile, root: string } | { type: 'files', files: SourceFile[] },
  *   files: Record<string, RegExp|string>, languages?: string[], autoDetect?: boolean,
@@ -25,6 +25,8 @@ const HF_STREAMING = `https://huggingface.co/hynt/Zipformer-30M-RNNT-Streaming-6
 const VIETNOTE_REPO = 'https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming';
 const VIETNOTE_REV = '250d1d7194f0f19daf9897ee9229a6f0d83f4bad';
 const COHERE_NANO = 'sherpa-onnx-cohere-transcribe-2.0-nano-int8';
+const TINYASR_HF = 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239';
+const TINYASR_GIT = 'https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84';
 const QWEN3_ASR = 'sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25';
 
 // Qwen3 dùng tên ngôn ngữ (ví dụ "Vietnamese") trong prompt, không dùng mã ISO.
@@ -144,6 +146,34 @@ export const LOCAL_MODELS = [
       ],
     },
     files: { encoder: /^encoder.*\.onnx$/, decoder: /^decoder.*\.onnx$/, joiner: /^joiner.*\.onnx$/, tokens: /^tokens\.txt$/ },
+  },
+  {
+    id: 'tinyasr-vi', kind: 'local', engine: 'tinyasr',
+    title: 'TinyASR tiếng Việt (int4, tải 38 MiB)', license: 'Apache-2.0 (TinyASR, Telegram)',
+    homepage: 'https://huggingface.co/TelegramMessenger/TinyASR',
+    source: {
+      type: 'files',
+      files: [
+        {
+          name: 'vi.tzf.gz', url: `${TINYASR_HF}/models/vi.tzf.gz`, size: 36794068,
+          sha256: '57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe', sha256Source: 'huggingface-lfs-oid',
+        },
+        {
+          name: 'silero_vad.onnx.gz', url: `${TINYASR_HF}/models/silero_vad.onnx.gz`, size: 1936861,
+          sha256: '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13', sha256Source: 'huggingface-lfs-oid',
+        },
+        {
+          // Bản nhiều luồng do tác giả dựng, lấy ở đúng commit đã đổi giấy phép sang Apache-2.0.
+          name: 'tinyasr-mt-relaxed.wasm', url: `${TINYASR_GIT}/web/tinyasr-mt-relaxed.wasm`, size: 935138,
+          sha256: 'a129bb4e1eb5beabd3bdf544fc0491c7d3231d2f01aad5d1273eeb960dc4923f', sha256Source: 'vflow-pinned (tệp Git không có LFS oid)',
+        },
+        {
+          name: 'LICENSE', url: `${TINYASR_HF}/LICENSE`, size: 11357,
+          sha256: '58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd', sha256Source: 'vflow-pinned (tệp Git không có LFS oid)',
+        },
+      ],
+    },
+    files: { asr: 'vi.tzf.gz', vad: 'silero_vad.onnx.gz', wasm: 'tinyasr-mt-relaxed.wasm' },
   },
   vietNote(false),
   vietNote(true),

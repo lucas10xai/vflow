@@ -62,6 +62,7 @@ Trong lúc chuyển đổi: giữ nguyên quy tắc "không kèm model có giấ
 | ONNX Runtime (trong `libonnxruntime.dylib` của gói trên) | `strings libonnxruntime.dylib` tìm chuỗi phiên bản; tải `LICENSE` của microsoft/onnxruntime | Chuỗi phiên bản `1.28.2`; giấy phép **MIT** ("Copyright (c) Microsoft Corporation") |
 | Node.js 22 (nhúng trong app) | Đọc `LICENSE` trong bản tarball chính thức đã cache `client/.cache/node-v22.*-darwin-arm64/` | MIT, kèm danh sách giấy phép thành phần bên trong (V8, OpenSSL, ICU…) |
 | Model `zipformer-vi-30m` | `https://huggingface.co/api/models/hynt/Zipformer-30M-RNNT-6000h`; `manifest.json` do `vflow models pull` ghi | `cc-by-nc-nd-4.0` |
+| TinyASR `tinyasr-vi` (tuỳ chọn, không đi kèm) | Trường `license` và tệp `LICENSE` ở `TelegramMessenger/TinyASR` (revision ghim trong `engine/stt/registry.js`); lịch sử tệp `LICENSE` của `dkaraush/tinyasr`: đổi GPL-3.0 → Apache-2.0 ở `ded454f`, 2026-12-29. Gói `tinyasr` 0.1.0 trên crates.io vẫn là GPL-3.0: không dùng | `apache-2.0` |
 | PhoWhisper (tuỳ chọn, không đi kèm) | `https://huggingface.co/api/models/vinai/PhoWhisper-large` | `bsd-3-clause` |
 | Client Swift | `client/Package.swift` | Không có dependency bên thứ ba; chỉ framework Apple |
 

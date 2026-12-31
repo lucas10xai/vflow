@@ -89,7 +89,7 @@ export function createIsolatedProvider({ home, numThreads, worker = WORKER }) {
     },
     /** @param {string} language @returns {Promise<boolean>} `true` nếu phải nạp lại cho ngôn ngữ này */
     warmLanguage: (language) => request('warmLanguage', { language }),
-    /** @param {{ pcm: Int16Array|Float32Array, sampleRate: number, language?: string }} input */
-    transcribe: ({ pcm, sampleRate, language }) => request('transcribe', { pcm, sampleRate, language }),
+    /** @param {{ pcm: Int16Array|Float32Array, sampleRate: number, language?: string, terms?: string[] }} input */
+    transcribe: ({ pcm, sampleRate, language, terms }) => request('transcribe', { pcm, sampleRate, language, terms }),
   };
 }

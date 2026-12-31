@@ -4,6 +4,11 @@
 
 ## [Chưa phát hành]
 
+## [0.7.0] - 2026-12-31
+
+### Thêm
+- **Model nhận dạng `tinyasr-vi`** (TinyASR của Telegram, tải 38 MB, Cài đặt › Giọng nói › Quản lý model): giấy phép Apache-2.0 nên dùng thương mại được, tự viết hoa và có một phần dấu câu, ưu tiên nghe ra các từ trong Từ điển của bạn. Độ đúng ngang model mặc định, chậm hơn khoảng 5 lần (~0,25 giây cho câu 5 giây). Model mặc định không đổi.
+
 ## [0.6.0] - 2026-12-30
 
 ### Thêm

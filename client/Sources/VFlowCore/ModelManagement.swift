@@ -47,6 +47,12 @@ public enum ModelCatalog {
     public static let entries: [String: ModelCatalogEntry] = [
         "vietnote-78m": vietNote(streaming: false),
         "vietnote-78m-streaming": vietNote(streaming: true),
+        "tinyasr-vi": ModelCatalogEntry(
+            title: "TinyASR tiếng Việt (Telegram)", licenseName: "Apache-2.0", licenseSummary: "Được dùng thương mại theo giấy phép Apache-2.0.",
+            licenseURL: "https://www.apache.org/licenses/LICENSE-2.0", homepageURL: "https://huggingface.co/TelegramMessenger/TinyASR",
+            downloadSizeText: "≈38 MB tải về",
+            tradeoffLine: "Tiếng Việt · tự viết hoa, có một phần dấu câu · ưu tiên từ trong Từ điển · ~0,25 s cho câu 5 giây · ~330 MB bộ nhớ · dùng thương mại được",
+            measuredCaveat: "Đo trên 300 câu công khai: sai từ ngang model mặc định (4,5%), chậm hơn khoảng 5 lần. Câu xen tiếng Anh vẫn kém. Chưa đo bằng giọng người dùng thật."),
         "qwen3-asr-0.6b": ModelCatalogEntry(
             title: "Qwen3-ASR 0.6B (int8)", licenseName: "Apache-2.0", licenseSummary: "Được dùng thương mại theo giấy phép Apache-2.0.",
             licenseURL: "https://www.apache.org/licenses/LICENSE-2.0", homepageURL: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",

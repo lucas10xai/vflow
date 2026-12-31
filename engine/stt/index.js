@@ -29,12 +29,13 @@ function checkLanguage(id, language) {
  * @param {{ home: string, config?: any, env?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch,
  *           sherpa?: () => any, numThreads?: number,
  *           providerFactory?: (id: string) => any, idleMinutes?: () => number, isolate?: boolean,
- *           clock?: typeof realClock }} opts
+ *           vocabulary?: () => string[], clock?: typeof realClock }} opts
  *   `providerFactory` thay provider thật (dùng trong test server).
+ *   `vocabulary`: từ trong từ điển người dùng, đưa cho model biết ưu tiên từ (TinyASR).
  *   `isolate`: mỗi model cục bộ chạy trong một tiến trình con, nên nhả model là trả hết RAM cho máy.
  */
 export function createStt({ home, config = {}, env = process.env, fetchImpl, sherpa = loadSherpa,
-  numThreads, providerFactory, idleMinutes = () => 5, isolate = false, clock = realClock }) {
+  numThreads, providerFactory, idleMinutes = () => 5, isolate = false, vocabulary, clock = realClock }) {
   /** @type {Map<string, any>} */
   const providers = new Map();
   /** @type {Map<string, Promise<any>>} */
@@ -179,7 +180,7 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
       checkLanguage(id, language);
       return whileActive(id, async () => {
         const p = await ensureLoaded(id, { language });
-        return p.transcribe(input);
+        return p.transcribe(vocabulary && findModel(id)?.engine === 'tinyasr' ? { ...input, terms: vocabulary() } : input);
       });
     },
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLocalProvider } from './local.js';
+import { createIsolatedProvider } from './isolated.js';
 import { resolveModelFiles } from './models.js';
 import { vflowHome } from './registry.js';
 import { parseWav, resample, encodeWav } from './audio.js';
@@ -27,9 +28,11 @@ async function availability(id) {
 const offlineSkip = await availability('zipformer-vi-30m');
 const streamingSkip = await availability('zipformer-vi-30m-streaming');
 const whisperSkip = await availability('whisper-tiny-multilingual');
+const tinySkip = await availability('tinyasr-vi');
 if (offlineSkip) console.log(`# ${offlineSkip}`);
 if (streamingSkip) console.log(`# ${streamingSkip}`);
 if (whisperSkip) console.log(`# ${whisperSkip}`);
+if (tinySkip) console.log(`# ${tinySkip}`);
 
 const testWavs = () => {
   const dir = path.join(home, 'models', 'zipformer-vi-30m', 'test_wavs');
@@ -66,6 +69,25 @@ test('zipformer-vi-30m: cùng câu ở 22,05/44,1/48 kHz và stereo cho kết qu
   const sw = parseWav(encodeWav(stereo, w.sampleRate, 2));
   const rs = await p.transcribe({ pcm: sw.samples, sampleRate: sw.sampleRate });
   assert.ok(score(base, rs.text).cer.rate <= 0.1);
+});
+
+test('tinyasr-vi qua tiến trình con: câu rất ngắn, im lặng và ghi âm dài đều trả về, không treo', { skip: tinySkip ?? offlineSkip ?? false }, async (t) => {
+  const p = createIsolatedProvider({ home });
+  t.after(() => p.unload());
+  await p.loadModel('tinyasr-vi');
+  const w = parseWav(fs.readFileSync(testWavs()[0]));
+  const once = await p.transcribe({ pcm: w.samples, sampleRate: w.sampleRate, terms: ['deploy', 'Supabase'] });
+  assert.match(once.text, /^\p{Lu}/u, 'TinyASR tự viết hoa đầu câu');
+  for (const n of [0, 1, 800]) assert.equal((await p.transcribe({ pcm: new Float32Array(n), sampleRate: 16_000 })).text, '');
+  assert.equal((await p.transcribe({ pcm: new Float32Array(16_000 * 3), sampleRate: 16_000 })).text, '');
+  // Dài hơn ngưỡng chia đoạn của các model khác (35 s): mỗi lượt lặp phải còn đủ chữ.
+  const gap = 16_000;
+  const reps = Math.ceil((60 * w.sampleRate) / (w.samples.length + gap));
+  const long = new Float32Array(reps * (w.samples.length + gap));
+  for (let i = 0; i < reps; i++) long.set(w.samples, i * (w.samples.length + gap));
+  const r = await p.transcribe({ pcm: long, sampleRate: w.sampleRate });
+  const s = score(Array(reps).fill(once.text).join(' '), r.text);
+  assert.ok(s.wer.rate <= 0.1, `ghi âm dài lệch ${s.wer.rate}`);
 });
 
 // Model thật "nghe" ra chữ (vd. "đúng") từ im lặng tuyệt đối, nên server phải chặn im lặng TRƯỚC STT.

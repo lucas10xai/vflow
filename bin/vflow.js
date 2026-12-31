@@ -178,7 +178,8 @@ async function cmdServe(args) {
     dictionaryPath: path.join(home, 'dictionary.json'), config, fetchImpl: fetch, now: () => new Date(),
     snippets, settings, corrections, localLlm, home,
   });
-  const stt = createStt({ home, config, idleMinutes: () => settings.get().model_idle_minutes, isolate: true });
+  const stt = createStt({ home, config, idleMinutes: () => settings.get().model_idle_minutes, isolate: true,
+    vocabulary: () => post.dictionary.list().entries.map((e) => e.term) });
   const server = createServer({ stt, post, token, snippets, settings, stats, audio, home, log, localLlm, callMeetingLlm });
   const real = await listen(server, port);
   err(`vflow engine đang nghe http://127.0.0.1:${real} (token: ${path.join(home, 'token')}${created ? ', vừa tạo' : ''})`);

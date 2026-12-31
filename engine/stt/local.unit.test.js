@@ -25,6 +25,34 @@ test('normalizeModelText: mặc định (không truyền cờ) là transducer th
   assert.equal(normalizeModelText('XIN CHÀO'), 'xin chào');
 });
 
+test('từ điển chỉ đưa cho TinyASR, đọc lại mỗi câu; model khác nhận nguyên yêu cầu', async () => {
+  const seen = [];
+  let words = ['deploy'];
+  const stt = createStt({ home: os.tmpdir(), vocabulary: () => words,
+    providerFactory: (id) => ({ loaded: true, transcribe: async (input) => { seen.push([id, input.terms]); return { text: '' }; } }) });
+  const input = { pcm: new Float32Array(1), sampleRate: 16_000 };
+  await stt.transcribe('tinyasr-vi', input);
+  words = ['commit'];
+  await stt.transcribe('tinyasr-vi', input);
+  await stt.transcribe('zipformer-vi-30m', input);
+  assert.deepEqual(seen, [['tinyasr-vi', ['deploy']], ['tinyasr-vi', ['commit']], ['zipformer-vi-30m', undefined]]);
+});
+
+test('TinyASR: tệp model hỏng ⇒ load_failed, không treo và không coi là đã nạp', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vflow-tinyasr-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'models', 'tinyasr-vi');
+  fs.mkdirSync(dir, { recursive: true });
+  const files = { asr: 'vi.tzf.gz', vad: 'silero_vad.onnx.gz', wasm: 'tinyasr-mt-relaxed.wasm' };
+  for (const name of Object.values(files)) fs.writeFileSync(path.join(dir, name), 'x');
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    files: Object.fromEntries(Object.entries(files).map(([role, name]) => [role, { path: name }])),
+  }));
+  const p = createLocalProvider({ home });
+  await assert.rejects(p.loadModel('tinyasr-vi'), { code: 'model_unavailable', reason: 'load_failed' });
+  assert.equal(p.loaded, false);
+});
+
 test('threadsFor: transducer tối đa 2 luồng, model lớn tối đa 4, máy ít nhân vẫn còn ít nhất 1', () => {
   assert.deepEqual(['offline-transducer', 'online-transducer', 'whisper', 'qwen3-asr'].map((e) => threadsFor(e, 10)), [2, 2, 4, 4]);
   assert.equal(threadsFor('whisper', 4), 2);

@@ -31,7 +31,8 @@ Hệ quả, nói thẳng:
      Dùng vflow KÈM model này vào việc thương mại (bán, dùng trong công ty có doanh
      thu, cung cấp như dịch vụ...) là KHÔNG được phép nếu chưa có giấy phép riêng.
   3. Ai muốn dùng thương mại phải làm MỘT trong hai việc:
-       a) Đổi sang model có giấy phép cho phép thương mại. Gợi ý: PhoWhisper của
+       a) Đổi sang model có giấy phép cho phép thương mại. Có sẵn trong vflow:
+          "tinyasr-vi" (TinyASR, Apache-2.0, xem mục 7). Gợi ý khác: PhoWhisper của
           VinAI (vinai/PhoWhisper-*, giấy phép BSD-3-Clause theo thẻ model
           Hugging Face, đối chiếu ngày 2026-10-27; vflow đã có đường chạy
           PhoWhisper qua máy chủ riêng, xem contract/remote-stt.md và
@@ -94,6 +95,10 @@ từ tài liệu thiết kế; cách kiểm ghi ở docs/license-decision.md.)
    - VietNote-Zipformer-78M (Kaisye) — trọng số CC BY-NC-SA 4.0, CẤM dùng thương mại
      (mã nguồn của dự án đó là Apache-2.0, không áp dụng cho trọng số).
      https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming
+   - TinyASR tiếng Việt (Telegram / dkaraush) — trọng số và bản WebAssembly đều Apache-2.0
+     (đổi từ GPL-3.0 ngày 2026-12-29; vflow ghim đúng bản sau khi đổi, giữ tệp LICENSE cạnh model).
+     Kèm Silero VAD (MIT, https://github.com/snakers4/silero-vad).
+     https://huggingface.co/TelegramMessenger/TinyASR   https://github.com/dkaraush/tinyasr
    - Qwen3-ASR-0.6B (Qwen) — Apache-2.0. https://huggingface.co/Qwen/Qwen3-ASR-0.6B
    - Cohere Transcribe 2 Nano — Apache-2.0; đang khoá vì sherpa-onnx 2.0.4 chưa hỗ trợ.
 

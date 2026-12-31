@@ -1,5 +1,5 @@
 /**
- * Provider STT cục bộ dùng `sherpa-onnx-node` (CPU).
+ * Provider STT cục bộ dùng `sherpa-onnx-node` (CPU), riêng TinyASR chạy bằng WebAssembly (`tinyasr.js`).
  *   const p = createLocalProvider({ home });
  *   await p.loadModel('zipformer-vi-30m');
  *   const { text, audio_ms, stt_ms } = await p.transcribe({ pcm, sampleRate });
@@ -13,6 +13,7 @@ import { LOCAL_MODELS, QWEN3_LANGUAGES } from './registry.js';
 import { checkModelRuntime, resolveModelFiles } from './models.js';
 import { SttError, modelUnavailable } from './errors.js';
 import { TARGET_RATE, durationMs, resample, toFloat32 } from './audio.js';
+import { loadTinyAsr } from './tinyasr.js';
 import { transcribeChunked, DEFAULT_CHUNK_SECONDS, DEFAULT_OVERLAP_SECONDS } from './chunked.js';
 
 /** Audio dài hơn ngần này mới xử lý theo đoạn (contract/engine-api.md mục "Ghi âm dài") — dictation
@@ -36,7 +37,7 @@ export function loadSherpa() {
 
 /**
  * Model transducer (zipformer) xuất token chữ HOA (bảng token không phân biệt hoa/thường) ⇒ đổi về
- * chữ thường để dùng được khi đọc chính tả. Whisper, Cohere và Qwen3 tự trả hoa/thường và dấu câu;
+ * chữ thường để dùng được khi đọc chính tả. Whisper, Cohere, Qwen3 và TinyASR tự trả hoa/thường và dấu câu;
  * giữ nguyên cả khi ngôn ngữ yêu cầu là tiếng Việt.
  * @param {string} text
  * @param {boolean} rawTransducer `true` khi văn bản đến từ engine transducer thô (zipformer).
@@ -156,6 +157,17 @@ export function createLocalProvider({ home, numThreads, sherpa = loadSherpa }) {
       if (!s) throw modelUnavailable('unknown_model', `Không có model cục bộ "${id}".`);
       checkModelRuntime(s);
       const { files } = await resolveModelFiles(home, id);
+      if (s.engine === 'tinyasr') {
+        const t0 = performance.now();
+        try {
+          recognizer = await loadTinyAsr(/** @type {any} */ (files), { threads: numThreads ?? threadsFor(s.engine) });
+        } catch (err) {
+          throw modelUnavailable('load_failed', `Không tải được model "${id}": ${/** @type {Error} */ (err).message}`, err);
+        }
+        spec = s;
+        loadMs = Math.round(performance.now() - t0);
+        return { id, load_ms: loadMs };
+      }
       const lib = sherpa();
       const t0 = performance.now();
       /** @type {any} */
@@ -201,10 +213,11 @@ export function createLocalProvider({ home, numThreads, sherpa = loadSherpa }) {
     },
 
     /**
-     * @param {{ pcm: Int16Array|Float32Array, sampleRate: number, language?: string }} input
+     * @param {{ pcm: Int16Array|Float32Array, sampleRate: number, language?: string, terms?: string[] }} input
+     *   `terms`: từ trong từ điển, chỉ TinyASR dùng.
      * @returns {Promise<{ text: string, audio_ms: number, stt_ms: number }>}
      */
-    async transcribe({ pcm, sampleRate, language = 'vi' }) {
+    async transcribe({ pcm, sampleRate, language = 'vi', terms }) {
       if (!recognizer || !spec) throw modelUnavailable('not_loaded', 'Chưa tải model (gọi loadModel trước).');
       // Chốt chặn thứ hai (createStt() đã kiểm năng lực ngôn ngữ trước khi gọi tới đây); giữ ở đây
       // để provider vẫn an toàn nếu được gọi trực tiếp, không qua stt.transcribe().
@@ -222,6 +235,14 @@ export function createLocalProvider({ home, numThreads, sherpa = loadSherpa }) {
       }
       const t0 = performance.now();
       const samples = prepare(pcm, sampleRate);
+      if (engine === 'tinyasr') {
+        // Thư viện tự cắt câu và giữ cửa sổ trượt, nên ghi âm dài không cần chia đoạn ở đây.
+        return {
+          text: normalizeModelText(rec.transcribe(samples, { language, terms }), false),
+          audio_ms: durationMs(samples.length, TARGET_RATE),
+          stt_ms: Math.round(performance.now() - t0),
+        };
+      }
       const decodeOnce = async (chunk) => {
         const stream = rec.createStream();
         // Nano nhận mã ISO hoặc literal "auto" trên TỪNG stream (khác Whisper). Mã lạ
