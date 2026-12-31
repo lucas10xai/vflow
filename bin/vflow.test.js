@@ -126,10 +126,11 @@ test('settings get|set đọc/ghi ~/.vflow/config.json qua VFLOW_HOME, kiểm gi
 });
 
 test('doctor trả mã 1 khi model mặc định chưa có, và không in token từ xa', () => {
+  fs.rmSync(path.join(home, 'config.json'), { force: true });
   const r = spawnSync(process.execPath, [CLI, 'doctor'], {
     env: { ...process.env, VFLOW_HOME: home, VFLOW_REMOTE_TOKEN: 'bi-mat-xyz' }, encoding: 'utf8',
   });
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /\[LỖI\] Model zipformer-vi-30m/);
+  assert.match(r.stdout, /\[LỖI\] Model tinyasr-vi/);
   assert.ok(!r.stdout.includes('bi-mat-xyz') && !r.stderr.includes('bi-mat-xyz'));
 });

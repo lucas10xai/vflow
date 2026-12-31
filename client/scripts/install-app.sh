@@ -43,13 +43,14 @@ fi
 
 # ── Cảnh báo (KHÔNG chặn): cài bản KHÔNG kèm model mà máy cũng chưa có model ─────────────────────────
 # Bản kèm model chép model sang ~/.vflow/models ở lần chạy đầu; bản không kèm model thì chỉ chạy ngay nếu
-# model đã có ở đó, còn không thì lần mở đầu sẽ hiện màn hình xin tải (≈ 26 MB, phải đồng ý giấy phép).
-MODEL_ID="zipformer-vi-30m"
+# model đã có ở đó, còn không thì lần mở đầu sẽ hiện màn hình xin tải (≈ 40 MB, phải đồng ý giấy phép).
+MODEL_ID="tinyasr-vi"
 DATA_HOME="${VFLOW_HOME:-$HOME/.vflow}"
 if [ ! -f "$SRC_APP/Contents/Resources/models/$MODEL_ID/manifest.json" ] \
-   && [ ! -f "$DATA_HOME/models/$MODEL_ID/manifest.json" ]; then
+   && [ ! -f "$DATA_HOME/models/$MODEL_ID/manifest.json" ] \
+   && [ ! -f "$DATA_HOME/models/zipformer-vi-30m/manifest.json" ]; then
   echo "CẢNH BÁO: đang cài bản KHÔNG kèm model và $DATA_HOME/models/$MODEL_ID cũng chưa có." >&2
-  echo "          Lần mở đầu vflow sẽ hiện màn hình xin tải model (≈ 26 MB, giấy phép CC-BY-NC-ND-4.0, phải bấm đồng ý);" >&2
+  echo "          Lần mở đầu vflow sẽ hiện màn hình xin tải model (≈ 40 MB, giấy phép Apache-2.0, phải bấm đồng ý);" >&2
   echo "          chưa tải thì chưa đọc chính tả được." >&2
 fi
 

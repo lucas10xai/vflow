@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_MODEL } from '../stt/registry.js';
 
 export const MODES = ['normal', 'clean', 'email', 'tidy', 'agent', 'translate', 'dev', 'auto'];
 export const CUSTOM_MODE_ID_RE = /^[a-z0-9-]{1,40}$/;
@@ -33,7 +34,7 @@ export function isRuleMode(mode) {
 
 /** Mặc định. Bảng auto.apps: bundle id -> chế độ; không có trong bảng thì là normal. */
 export const DEFAULT_CONFIG = Object.freeze({
-  default_model: 'zipformer-vi-30m',
+  default_model: DEFAULT_MODEL,
   rewrite: {
     url: 'http://127.0.0.1:20128/v1',
     // Không đoán tên model của 9Router: chưa đặt thì email/tidy trả rewrite.error = "no_model".

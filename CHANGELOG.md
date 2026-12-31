@@ -4,6 +4,14 @@
 
 ## [Chưa phát hành]
 
+## [0.8.0] - 2026-12-31
+
+### Đổi
+- **Model mặc định giờ là TinyASR tiếng Việt** (Apache-2.0, dùng thương mại được, tải ~40 MB). Máy nâng cấp đã có Zipformer thì vẫn dùng tiếp Zipformer, không phải tải lại; muốn đổi thì vào *Cài đặt › Giọng nói*. Zipformer chỉ được dùng phi thương mại.
+
+### Sửa
+- **Tải model trong app:** TinyASR, Whisper và Qwen tải xong bị báo "thiếu encoder" hoặc "thiếu joiner" rồi xoá. Giờ tải được bình thường.
+
 ## [0.7.0] - 2026-12-31
 
 ### Thêm

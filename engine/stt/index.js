@@ -3,15 +3,15 @@
  * Model yêu cầu không dùng được ⇒ `model_unavailable` có lý do; KHÔNG tự chuyển sang model khác.
  */
 import { performance } from 'node:perf_hooks';
-import { DEFAULT_MODEL, LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum } from './registry.js';
+import { LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum } from './registry.js';
 import { createLocalProvider, loadSherpa } from './local.js';
 import { createIsolatedProvider } from './isolated.js';
 import { createRemoteProvider } from './remote.js';
-import { checkModelRuntime, resolveModelFiles } from './models.js';
+import { checkModelRuntime, defaultModelFor, resolveModelFiles } from './models.js';
 import { SttError } from './errors.js';
 
 export { SttError } from './errors.js';
-export { DEFAULT_MODEL, ALL_MODEL_IDS, vflowHome } from './registry.js';
+export { ALL_MODEL_IDS, vflowHome } from './registry.js';
 
 const realClock = { now: () => performance.now(), setTimeout, clearTimeout };
 
@@ -44,8 +44,6 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
   const lastError = new Map();
   /** @type {Map<string, {active: number, since: number, timer: NodeJS.Timeout|null}>} */
   const activity = new Map();
-
-  const defaultModel = typeof config.default_model === 'string' ? config.default_model : DEFAULT_MODEL;
 
   /** @param {string} id */
   function providerFor(id) {
@@ -136,7 +134,8 @@ export function createStt({ home, config = {}, env = process.env, fetchImpl, she
   }
 
   return {
-    defaultModel,
+    /** Tính lại mỗi lần đọc: người dùng có thể vừa tải model mặc định. */
+    get defaultModel() { return defaultModelFor(home, config); },
     /** @param {string} id */
     isKnown: (id) => providerFor(id) !== null,
     /** @param {string} id @param {{ language?: string }} [opts] */

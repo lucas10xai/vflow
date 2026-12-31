@@ -122,7 +122,7 @@ struct ModelDownloadView: View {
             case .idle:
                 Button("Để sau") { viewModel.onClose() }
                 Spacer()
-                Button("Đồng ý và tải (≈ 26 MB)") { viewModel.onAccept() }
+                Button("Đồng ý và tải (≈ 40 MB)") { viewModel.onAccept() }
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             case .downloading, .verifying:
                 Spacer()

@@ -6,16 +6,15 @@
 #   --clean       xoá .build trung gian sau khi dựng
 #   --no-bundle   bỏ qua bundle-engine.sh (dựng nhanh khi phát triển; app sẽ cần repo + Node hệ
 #                 thống như trước M4b, không tự đủ)
-#   --no-model    (hoặc VFLOW_BUNDLE_MODEL=0) bản CÔNG KHAI: KHÔNG kèm model zipformer-vi-30m (giấy phép
-#                 CC-BY-NC-ND-4.0 cấm phát hành lại). Vẫn kèm engine + LICENSES. App xin tải model (có đồng
-#                 ý giấy phép) khi ~/.vflow/models chưa có; đã có thì chạy ngay. MẶC ĐỊNH (không cờ) = KÈM
-#                 model như trước — đây là bản dùng cá nhân, không phát hành.
+#   --no-model    (hoặc VFLOW_BUNDLE_MODEL=0) bản CÔNG KHAI: KHÔNG kèm model tinyasr-vi. Vẫn kèm engine +
+#                 LICENSES. App xin tải model khi ~/.vflow/models chưa có; đã có thì chạy ngay. MẶC ĐỊNH
+#                 (không cờ) = KÈM model lấy từ ~/.vflow/models.
 set -euo pipefail
 
 CLIENT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$CLIENT_DIR/build/VFlow.app"
 BUNDLE_ENGINE=1
-MODEL_ID="zipformer-vi-30m"
+MODEL_ID="tinyasr-vi"
 # Mặc định KÈM model (bản chủ dự án dùng — không đổi). VFLOW_BUNDLE_MODEL=0 hoặc --no-model ⇒ KHÔNG kèm.
 BUNDLE_MODEL="${VFLOW_BUNDLE_MODEL:-1}"
 case "$BUNDLE_MODEL" in 0|1) ;; *) echo "LỖI: VFLOW_BUNDLE_MODEL chỉ nhận 0 hoặc 1 (nhận: $BUNDLE_MODEL)" >&2; exit 64 ;; esac
@@ -72,7 +71,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>VFlow</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.7.0</string>
+  <key>CFBundleShortVersionString</key><string>0.8.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleDevelopmentRegion</key><string>vi</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -136,7 +135,7 @@ fi
 APP_SIZE="$(du -sh "$APP" | cut -f1 | tr -d " ")"
 if [ -f "$APP/Contents/Resources/models/$MODEL_ID/manifest.json" ]; then
   MODEL_SIZE="$(du -sh "$APP/Contents/Resources/models" | cut -f1 | tr -d " ")"
-  echo "Xong: $APP ($APP_SIZE) — BẢN KÈM MODEL ($MODEL_ID, $MODEL_SIZE trong Resources/models): chỉ để dùng cá nhân, KHÔNG phát hành công khai (giấy phép model CC-BY-NC-ND-4.0)."
+  echo "Xong: $APP ($APP_SIZE) — BẢN KÈM MODEL ($MODEL_ID, $MODEL_SIZE trong Resources/models)."
 elif [ "$BUNDLE_ENGINE" = "1" ]; then
   echo "Xong: $APP ($APP_SIZE) — BẢN KHÔNG KÈM MODEL (công khai): model được tải về ~/.vflow/models sau khi người dùng đồng ý giấy phép; nếu ~/.vflow/models/$MODEL_ID đã có thì chạy ngay, không tải lại."
 else

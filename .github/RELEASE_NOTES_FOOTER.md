@@ -8,7 +8,7 @@
 
 ### Model KHÔNG kèm theo
 
-Bản phát hành này **không chứa model nhận dạng giọng nói**. Lần đầu mở app, bạn tải model `zipformer-vi-30m` (~26 MB) và phải đồng ý giấy phép của nó: **CC-BY-NC-ND-4.0 — chỉ dùng phi thương mại, cấm bản sửa đổi** (tác giả hynt). Mã nguồn vflow là **Apache-2.0**. Dùng thương mại cần đổi model hoặc xin phép tác giả model — xem `NOTICE`.
+Bản phát hành này **không chứa model nhận dạng giọng nói**. Lần đầu mở app, app xin tải model `tinyasr-vi` (~40 MB, **Apache-2.0**, dùng thương mại được). Máy nâng cấp từ 0.7 trở về trước vẫn dùng tiếp model `zipformer-vi-30m` đã tải: model đó **chỉ được dùng phi thương mại** (CC-BY-NC-ND-4.0), đổi ở *Cài đặt › Giọng nói*. Xem `NOTICE`.
 
 ### Quyền riêng tư
 

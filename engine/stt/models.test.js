@@ -33,6 +33,29 @@ test('resolveModelFiles: lý do rõ cho từng tình trạng hỏng', async (t) 
   await assert.rejects(resolveModelFiles(home, 'zipformer-vi-30m'), { reason: 'manifest_corrupt' });
 });
 
+test('model mặc định: cấu hình thắng; máy chỉ có Zipformer dùng tiếp, tải xong model mặc định mới thì đổi sang', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vflow-default-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const install = (id, files) => {
+    const dir = path.join(home, 'models', id);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of Object.values(files)) fs.writeFileSync(path.join(dir, name), 'x');
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+      files: Object.fromEntries(Object.entries(files).map(([role, name]) => [role, { path: name }])),
+    }));
+    return dir;
+  };
+  const stt = createStt({ home });
+  assert.equal(stt.defaultModel, 'tinyasr-vi', 'máy trống');
+  install('zipformer-vi-30m', { encoder: 'e.onnx', decoder: 'd.onnx', joiner: 'j.onnx', tokens: 'tokens.txt' });
+  assert.equal(stt.defaultModel, 'zipformer-vi-30m', 'máy nâng cấp từ 0.7');
+  const dir = install('tinyasr-vi', { asr: 'vi.tzf.gz', vad: 'silero_vad.onnx.gz', wasm: 'tinyasr-mt-relaxed.wasm' });
+  assert.equal(stt.defaultModel, 'tinyasr-vi');
+  fs.writeFileSync(path.join(dir, 'vi.tzf.gz'), '');
+  assert.equal(stt.defaultModel, 'zipformer-vi-30m', 'bản tải hỏng không được chọn');
+  assert.equal(createStt({ home, config: { default_model: 'whisper-tiny-multilingual' } }).defaultModel, 'whisper-tiny-multilingual');
+});
+
 test('pullModel: sai sha256 ⇒ huỷ, không để lại thư mục model hay tệp tạm', async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

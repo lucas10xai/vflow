@@ -268,7 +268,9 @@ export const REMOTE_MODELS = [
   },
 ];
 
-export const DEFAULT_MODEL = 'zipformer-vi-30m';
+export const DEFAULT_MODEL = 'tinyasr-vi';
+/** Mặc định tới bản 0.7: máy đã có model này mà chưa có model mặc định mới thì dùng tiếp, không bắt tải lại. */
+export const PREVIOUS_DEFAULT_MODEL = 'zipformer-vi-30m';
 
 /** @param {string} id */
 export function findModel(id) {

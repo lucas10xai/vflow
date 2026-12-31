@@ -6,7 +6,7 @@
 
 *English summary is at the [bottom of this page](#english-summary).*
 
-**Trạng thái:** còn sớm. Dùng được hằng ngày nhưng có [những hạn chế đã biết](#hạn-chế-đã-biết) — đọc kỹ trước khi cài, đặc biệt phần **app chưa được Apple công chứng** và **giấy phép model chỉ cho dùng phi thương mại**.
+**Trạng thái:** còn sớm. Dùng được hằng ngày nhưng có [những hạn chế đã biết](#hạn-chế-đã-biết) — đọc kỹ trước khi cài, đặc biệt phần **app chưa được Apple công chứng**.
 
 ---
 
@@ -49,7 +49,7 @@
 
 - **Mac chip Apple Silicon** (M1 trở lên). *Chưa hỗ trợ Mac Intel.*
 - **macOS 14 (Sonoma) trở lên.**
-- Khoảng vài trăm MB dung lượng trống (bản app + model ~26 MB tải về lần đầu) và kết nối mạng **một lần** để tải model.
+- Khoảng vài trăm MB dung lượng trống (bản app + model ~40 MB tải về lần đầu) và kết nối mạng **một lần** để tải model.
 
 ## Cài đặt
 
@@ -57,13 +57,13 @@
 2. Giải nén, kéo **VFlow.app** vào thư mục **Applications**.
 3. Lần đầu mở sẽ bị macOS chặn — làm theo mục [Gỡ chặn macOS](#gỡ-chặn-macos-cho-app-chưa-công-chứng) ngay dưới đây.
 4. Cấp [3 quyền macOS](#cấp-3-quyền-macos).
-5. **Model nhận dạng giọng nói không kèm theo app** (vì giấy phép của model — xem [Giấy phép](#giấy-phép)). Lần đầu mở, vflow hiện cửa sổ **"Cần tải model nhận dạng giọng nói"**: cho biết dung lượng (~26 MB), nguồn (kho chính thức của dự án sherpa-onnx trên GitHub, có kiểm checksum) và giấy phép của model. **Bạn phải bấm "Đồng ý và tải" — tức đồng ý điều kiện CC-BY-NC-ND-4.0 (chỉ dùng phi thương mại) — thì model mới được tải.** Nếu không dùng chế độ Gọn/Thư/Command Mode thì đây là lần duy nhất vflow cần mạng.
+5. **Model nhận dạng giọng nói không kèm theo app.** Lần đầu mở, vflow hiện cửa sổ **"Cần tải model nhận dạng giọng nói"**: cho biết dung lượng (~40 MB), nguồn (kho chính thức của TinyASR trên Hugging Face và GitHub, có kiểm checksum) và giấy phép của model (Apache-2.0). Bấm **"Đồng ý và tải"** thì model mới được tải. Nếu không dùng chế độ Gọn/Thư/Command Mode thì đây là lần duy nhất vflow cần mạng.
 
 Có thể tải model bằng dòng lệnh thay vì qua app (dùng chính Node đi kèm app):
 
 ```sh
 /Applications/VFlow.app/Contents/Resources/engine/node/bin/node \
-  /Applications/VFlow.app/Contents/Resources/engine/bin/vflow.js models pull zipformer-vi-30m
+  /Applications/VFlow.app/Contents/Resources/engine/bin/vflow.js models pull tinyasr-vi
 ```
 
 ## Gỡ chặn macOS cho app chưa công chứng
@@ -149,8 +149,9 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 ## Giấy phép
 
 - **Mã nguồn vflow: [Apache License 2.0](LICENSE)** — dùng, sửa, phân phối lại, kể cả thương mại, theo điều khoản Apache-2.0.
-- **Model nhận dạng giọng nói `zipformer-vi-30m` KHÔNG thuộc Apache-2.0.** Nó là [Zipformer-30M-RNNT-6000h của tác giả hynt](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h), giấy phép **CC-BY-NC-ND-4.0**: **cấm dùng thương mại** và **cấm phát hành bản sửa đổi**. Vì vậy bản phát hành của vflow không kèm model, và **bạn không được dùng vflow cùng model này cho mục đích thương mại** nếu chưa có giấy phép riêng từ tác giả model.
-- Muốn dùng thương mại: đổi sang model có giấy phép phù hợp: `tinyasr-vi` ([TinyASR của Telegram](https://huggingface.co/TelegramMessenger/TinyASR), Apache-2.0, chạy trong máy, tải trong Cài đặt) hoặc [PhoWhisper của VinAI](https://huggingface.co/vinai/PhoWhisper-large) (BSD-3-Clause — vflow có sẵn đường chạy PhoWhisper qua máy chủ riêng, xem [`contract/remote-stt.md`](contract/remote-stt.md)) hoặc xin phép tác giả model.
+- **Model mặc định `tinyasr-vi`: Apache-2.0**, dùng thương mại được. Nó là [TinyASR tiếng Việt của Telegram](https://huggingface.co/TelegramMessenger/TinyASR), chạy hoàn toàn trong máy.
+- **Model tuỳ chọn `zipformer-vi-30m` thì KHÔNG.** Nó là [Zipformer-30M-RNNT-6000h của tác giả hynt](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h), giấy phép **CC-BY-NC-ND-4.0**: **cấm dùng thương mại** và **cấm phát hành bản sửa đổi**. **Đừng dùng vflow cùng model này cho mục đích thương mại** nếu chưa có giấy phép riêng từ tác giả. Đây là model mặc định tới bản 0.7: máy nâng cấp từ bản cũ vẫn dùng tiếp nó cho tới khi bạn đổi ở *Cài đặt › Giọng nói*.
+- Các model khác có giấy phép riêng, hiện ngay trong app trước khi tải. Có thể tự dựng máy chủ [PhoWhisper của VinAI](https://huggingface.co/vinai/PhoWhisper-large) (BSD-3-Clause), xem [`contract/remote-stt.md`](contract/remote-stt.md).
 - Danh sách đầy đủ thành phần bên thứ ba và giấy phép: [`NOTICE`](NOTICE). Lý do chọn giấy phép: [`docs/license-decision.md`](docs/license-decision.md).
 
 ## Hạn chế đã biết
@@ -158,7 +159,6 @@ Rồi tải model như mục [Cài đặt](#cài-đặt) bước 5. App tự d�
 - **Chưa đo trên giọng người dùng thật.** Số đo trên bộ câu công khai nằm ở [`eval/reports`](eval/reports). Model thuần Việt thường **kém ở từ tiếng Anh xen giữa câu** (bù một phần bằng từ điển cá nhân).
 - **Chỉ Apple Silicon, macOS 14+.** Chưa có bản Intel, Windows, Linux.
 - **App chưa được Apple công chứng** (xem mục gỡ chặn) và **chữ ký ad-hoc** nên có thể phải cấp lại quyền sau mỗi lần cập nhật.
-- **Model chỉ dùng phi thương mại** (xem Giấy phép).
 - Phím giữ-để-nói mặc định là ⌥ trái; có thể đổi trong Cài đặt nhưng chỉ chọn trong vài phím bổ trợ đơn.
 - Ký hiệu theo ngữ cảnh chỉ có trong danh sách ứng dụng cố định; "gạch chéo" dính hai phía nên đường dẫn tuyệt đối phải sửa tay.
 - Chưa tự thay app khi có bản mới — vflow chỉ báo, tải và kiểm SHA-256; bạn tự cài.
@@ -177,12 +177,12 @@ Thiết kế và hợp đồng API giữa các phần: [`docs/specs/2026-10-26-v
 
 ## English summary
 
-**vflow** is a fully on-device Vietnamese dictation tool for macOS: hold the left ⌥ key, speak, release — the text is pasted into whatever field you are typing in. No account, no word limit, no cloud speech recognition. It runs a Vietnamese Zipformer model on the CPU through sherpa-onnx.
+**vflow** is a fully on-device Vietnamese dictation tool for macOS: hold the left ⌥ key, speak, release — the text is pasted into whatever field you are typing in. No account, no word limit, no cloud speech recognition. It runs a Vietnamese model (Telegram's TinyASR) on the CPU.
 
 - **Requirements:** Apple Silicon Mac, macOS 14+. Intel is not supported.
 - **Features:** hold-to-talk, hands-free mode, Command Mode (needs your own OpenAI-compatible LLM endpoint), personal dictionary, teach-by-voice, snippets, per-app modes, voice punctuation, context-aware symbols for terminals/IDEs, local-only stats, optional audio history (**off by default**).
 - **Privacy:** audio never leaves your machine and is not written to disk by default. Only the *Tidy*, *Email* and *Command* modes send **text** (never audio) to an OpenAI-compatible server **you** configure, and only if you set a model name and key yourself. No telemetry, no auto-update.
 - **Install:** download the `.zip` from the Releases page. The app is **not notarized by Apple** (no paid Developer ID yet), so macOS will block it on first launch: use *System Settings › Privacy & Security › Open Anyway*, or run `xattr -dr com.apple.quarantine /Applications/VFlow.app`. Only do this for files downloaded from this repository's official Releases page. Or [build it yourself](#tự-biên-dịch).
 - **Model:** not bundled in public releases. You download it on first run and must accept its license.
-- **License:** source code is **Apache-2.0**. The speech model `zipformer-vi-30m` is **CC-BY-NC-ND-4.0** (by hynt): **non-commercial use only, no modified redistribution**. For commercial use, switch to a commercially licensed model (e.g. VinAI PhoWhisper, BSD-3-Clause) or obtain permission from the model's author. See [`NOTICE`](NOTICE) and [`docs/license-decision.md`](docs/license-decision.md).
-- **Known limitations:** no public accuracy benchmark yet; Apple Silicon only; not notarized; a pure-Vietnamese model is weaker on English words mixed into sentences.
+- **License:** source code is **Apache-2.0**. The default speech model `tinyasr-vi` is **Apache-2.0** too. The optional `zipformer-vi-30m` (the default up to 0.7, kept on upgraded installs) is **CC-BY-NC-ND-4.0**: **non-commercial use only**. See [`NOTICE`](NOTICE) and [`docs/license-decision.md`](docs/license-decision.md).
+- **Known limitations:** not yet benchmarked on real users' voices (public-set numbers in [`eval/reports`](eval/reports)); Apple Silicon only; not notarized; a pure-Vietnamese model is weaker on English words mixed into sentences.

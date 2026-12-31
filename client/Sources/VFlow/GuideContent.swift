@@ -276,7 +276,7 @@ enum GuideContent {
                 .init("Đổi model", .points([
                     "**Cài đặt › Giọng nói** có danh sách model, dung lượng và giấy phép. Model lớn thường đúng hơn nhưng chậm và tốn bộ nhớ hơn.",
                     "Nói xen nhiều tiếng Anh, hoặc nói ngôn ngữ khác: chọn model đa ngôn ngữ rồi đổi **Ngôn ngữ khi nói**.",
-                    "Model mặc định chỉ cho dùng phi thương mại. Cần dùng cho việc kinh doanh thì chọn **TinyASR tiếng Việt**: tự viết hoa, ưu tiên từ trong Từ điển, đổi lại chậm hơn một chút.",
+                    "Mặc định là **TinyASR tiếng Việt**: tự viết hoa, ưu tiên từ trong Từ điển, dùng được cho việc kinh doanh. **Zipformer** nhanh hơn nhưng chỉ cho dùng phi thương mại.",
                 ])),
             ]),
         ]

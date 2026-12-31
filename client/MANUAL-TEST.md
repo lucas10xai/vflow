@@ -1,7 +1,7 @@
 # Kiểm tay client macOS vflow
 
 Dành cho chủ dự án, trên Mac thật. Mỗi bước có **Dự kiến**; khác dự kiến thì ghi lại bước + thông điệp trên thanh/menu.
-Chuẩn bị: `client/scripts/build-app.sh`; model `zipformer-vi-30m` đã có trong `~/.vflow/models`; chưa có engine nào chạy (`lsof -nP -iTCP:7611 -sTCP:LISTEN` rỗng).
+Chuẩn bị: `client/scripts/build-app.sh`; model `tinyasr-vi` đã có trong `~/.vflow/models`; chưa có engine nào chạy (`lsof -nP -iTCP:7611 -sTCP:LISTEN` rỗng).
 
 ## A. Khởi động, Dock, cửa sổ "vflow", Chào mừng và cấp quyền
 1. `open client/build/VFlow.app` (lần đầu, chưa cấp quyền nào).
@@ -19,7 +19,7 @@ Chuẩn bị: `client/scripts/build-app.sh`; model `zipformer-vi-30m` đã có t
 4. Tương tự với “Trợ năng (Accessibility)”.
    **Dự kiến:** cả 3 quyền trong cửa sổ đều “Đã cấp”; menu không còn dòng “Thiếu quyền …”.
 5. `curl -s 127.0.0.1:7611/healthz` và `pgrep -fl "vflow.js serve"`.
-   **Dự kiến:** `ok:true`, `zipformer-vi-30m` `loaded:true` (sau vài giây); có một tiến trình node là con của VFlow. Cửa sổ "vflow" và menu đều nói “engine con v0.1.0, sẵn sàng” (không bao giờ khác nhau); mục Engine trong cửa sổ liệt kê từng model, model chưa tải có lý do (`not_downloaded`, `missing_token`…).
+   **Dự kiến:** `ok:true`, `tinyasr-vi` `loaded:false`, `reason:not_loaded` (nạp ở câu đầu); có một tiến trình node là con của VFlow. Cửa sổ "vflow" và menu đều nói “engine con v0.1.0, sẵn sàng” (không bao giờ khác nhau); mục Engine trong cửa sổ liệt kê từng model, model chưa tải có lý do (`not_downloaded`, `missing_token`…).
 5b. Đóng cửa sổ "vflow" bằng nút đóng đỏ (không phải ⌘Q/nút Thoát). Thử giữ ⌥ trái đọc chính tả một câu khi cửa sổ đang đóng.
    **Dự kiến:** app vẫn chạy (`pgrep -fl "VFlow.app/Contents/MacOS/VFlow"` còn, vẫn còn trong Dock/⌘-Tab); engine con vẫn sống; **phím nóng vẫn hoạt động bình thường** (chữ vẫn chèn được) — đóng cửa sổ không tắt tính năng chính. Menu › “Mở cửa sổ vflow” (mục đầu menu), bấm biểu tượng Dock, hoặc `open client/build/VFlow.app` đều đưa cửa sổ lại (giữ nguyên tab đang chọn lúc đóng).
 5c. (Chỉ nếu có cài [Haynoi](https://github.com/sonpiaz/haynoi) hoặc ứng dụng đọc chính tả khác cùng danh sách xung đột) Mở Haynoi, rồi mở lại cửa sổ "vflow".
@@ -97,7 +97,7 @@ D6b. Làm engine bỏ cuộc hẳn: `pkill -9 -f "vflow.js serve"` liên tục (
 
 ## F. Đóng gói tự đủ & cài đặt (M4b)
 29. `client/scripts/build-app.sh` xong, rồi `VFLOW_HOME=/tmp/vflow-selftest ./client/build/VFlow.app/Contents/MacOS/VFlow` (thư mục trống, chưa có model) với `client.json` chỉ có `{"port": <cổng riêng>}`.
-    **Dự kiến:** tab Tổng quan hiện "Đang chuẩn bị model lần đầu…" rồi tự hết (không lỗi); `/tmp/vflow-selftest/models/zipformer-vi-30m/` xuất hiện đủ tệp, sha256 khớp `~/.vflow/models/zipformer-vi-30m`; engine lên với model `loaded:true` dù máy không có Node/npm cài sẵn.
+    **Dự kiến:** tab Tổng quan hiện "Đang chuẩn bị model lần đầu…" rồi tự hết (không lỗi); `/tmp/vflow-selftest/models/tinyasr-vi/` xuất hiện đủ tệp, sha256 khớp `~/.vflow/models/tinyasr-vi`; engine lên và nhận dạng được dù máy không có Node/npm cài sẵn.
 30. Lặp lại bước 29 lần nữa (model đã có ở `/tmp/vflow-selftest`).
     **Dự kiến:** KHÔNG chép lại, không có dòng "Đang chuẩn bị model" (hoặc hiện rồi biến mất ngay vì `.alreadyPresent`); thời gian mtime của tệp model không đổi.
 31. `client/scripts/install-app.sh`.
@@ -415,24 +415,24 @@ Lỗi gốc: thông báo `AVAudioEngineConfigurationChange` (bắn rất thườ
 
 Dựng: `client/scripts/build-app.sh --no-model` (≈ 146 MB; bản mặc định `build-app.sh` không cờ vẫn ≈ 179 MB, KÈM model). Chạy bản mới bằng `open client/build/VFlow.app` — KHÔNG thoát/đè bản đang chạy ở `/Applications` nếu chưa muốn. Các bước 1–2 đã được tự động kiểm bằng thư mục tạm (xem báo cáo O1); bước 3–6 cần cửa sổ thật nên CHỈ chủ dự án kiểm được.
 
-**N1. Máy đã có model ở `~/.vflow/models/zipformer-vi-30m` (đúng máy của anh)**
-1. Mở bản không kèm model.
+**N1. Máy đã có model ở `~/.vflow/models` (`tinyasr-vi`, hoặc chỉ có `zipformer-vi-30m` từ bản 0.7 trở về trước)**
+1. Mở bản không kèm model. Thử cả hai trường hợp.
    **KỲ VỌNG:** mở ngay như bản kèm model, KHÔNG có cửa sổ "Cần tải model…", không tải gì, không chậm hơn thấy được; giữ ⌥ nói bình thường.
    **DẤU HIỆU SAI:** hiện màn hình xin tải hoặc xin đồng ý giấy phép; Tổng quan › Hệ thống báo thiếu model.
 
 **N2. Máy CHƯA có model (thử an toàn bằng thư mục khác, KHÔNG xoá `~/.vflow` thật)**
 1. Thoát bản đang thử, rồi chạy: `VFLOW_HOME=/tmp/vflow-thu ./client/build/VFlow.app/Contents/MacOS/VFlow` (thư mục tạm; có thể tạo `/tmp/vflow-thu/client.json` = `{"port": 28999}` để không đụng cổng 7611 của bản đang dùng).
-   **KỲ VỌNG:** hiện cửa sổ **"Tải model nhận dạng giọng nói"** có: tên model (Zipformer-30M-RNNT-6000h), dung lượng (≈ 26 MB tải / ≈ 33 MB trên đĩa), nguồn (Hugging Face + GitHub k2-fsa/sherpa-onnx), giấy phép **CC-BY-NC-ND-4.0** với câu "Chỉ dùng cá nhân, phi thương mại; không được phát hành lại bản sửa đổi", hai nút "Mở trang giấy phép"/"Mở trang model" (mở trình duyệt), nút "Để sau" và "Đồng ý và tải (≈ 26 MB)". Chưa bấm đồng ý thì KHÔNG có tải nào (Activity Monitor › Mạng không thấy tăng).
+   **KỲ VỌNG:** hiện cửa sổ **"Tải model nhận dạng giọng nói"** có: tên model (TinyASR tiếng Việt), dung lượng (≈ 40 MB), nguồn (Hugging Face + GitHub), giấy phép **Apache-2.0** với câu "Dùng được cho cá nhân và thương mại", hai nút "Mở trang giấy phép"/"Mở trang model" (mở trình duyệt), nút "Để sau" và "Đồng ý và tải (≈ 40 MB)". Chưa bấm đồng ý thì KHÔNG có tải nào (Activity Monitor › Mạng không thấy tăng).
 2. Bấm "Để sau", rồi mở Tổng quan › Hệ thống.
    **KỲ VỌNG:** dòng "Chưa có model nhận dạng giọng nói — cần tải một lần…" và nút **"Tải model…"** mở lại cửa sổ.
-3. Bấm "Đồng ý và tải", xem thanh tiến độ ("Đã tải X / 25,2 MB"), rồi bấm "Huỷ tải" giữa chừng.
-   **KỲ VỌNG:** dừng ngay, hiện "Đã huỷ tải…" và nút "Thử lại"; không còn thư mục `.tmp-zipformer-vi-30m.*` trong `/tmp/vflow-thu/models`.
+3. Bấm "Đồng ý và tải", xem thanh tiến độ ("Đã tải X / 35,1 MB"), rồi bấm "Huỷ tải" giữa chừng.
+   **KỲ VỌNG:** dừng ngay, hiện "Đã huỷ tải…" và nút "Thử lại"; không còn thư mục `.tmp-tinyasr-vi.*` trong `/tmp/vflow-thu/models`.
 4. Bấm "Thử lại" và để tải xong.
-   **KỲ VỌNG:** "Đang kiểm mã băm SHA-256…" rồi "Đã tải xong và kiểm mã băm khớp"; engine tự khởi động lại; giữ ⌥ nói ra chữ. `ls /tmp/vflow-thu/models/zipformer-vi-30m` có `encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt manifest.json` và `shasum -a 256` các tệp khớp `~/.vflow/models/zipformer-vi-30m` (cùng gói gốc).
+   **KỲ VỌNG:** "Đang kiểm mã băm SHA-256…" rồi "Đã tải xong và kiểm mã băm khớp"; engine tự khởi động lại; giữ ⌥ nói ra chữ. `ls /tmp/vflow-thu/models/tinyasr-vi` có `vi.tzf.gz silero_vad.onnx.gz tinyasr-mt-relaxed.wasm LICENSE manifest.json`.
 5. Tắt mạng (Wi-Fi off) rồi bấm "Thử lại" ở một thư mục trống khác.
    **KỲ VỌNG:** lỗi đỏ "Không tải được model — lỗi mạng hoặc máy chủ…", nút "Thử lại" dùng được khi bật lại mạng; KHÔNG để lại model dở dang.
-6. (Chỉ để xem) làm hỏng một tệp model đã tải (`echo x >> .../encoder.int8.onnx`) rồi mở lại app.
-   **KỲ VỌNG:** vẫn coi là "đủ" (lúc mở chỉ kiểm sự có mặt của tệp, không băm 33 MB mỗi lần — đây là chủ ý để không chậm); mã băm chỉ được kiểm ngay sau khi TẢI. Nếu muốn kiểm tay: `node bin/vflow.js doctor`.
+6. (Chỉ để xem) làm hỏng một tệp model đã tải (`echo x >> .../vi.tzf.gz`) rồi mở lại app.
+   **KỲ VỌNG:** vẫn coi là "đủ" (lúc mở chỉ kiểm sự có mặt của tệp, không băm model mỗi lần — đây là chủ ý để không chậm); mã băm chỉ được kiểm ngay sau khi TẢI. Nếu muốn kiểm tay: `node bin/vflow.js doctor`.
 
 ## O. V4/V5: chế độ Dịch (gửi chữ qua máy chủ LLM của bạn, không gửi âm thanh)
 
@@ -477,7 +477,7 @@ Cần `cloud_llm` đang BẬT và một model LLM thật đã cấu hình (Cài 
 
 **O5. Chỉ model đa ngôn ngữ mới cho đổi "Ngôn ngữ khi nói"**
 1. Cài đặt › Giọng nói, xem mục "Ngôn ngữ khi nói" (đầu mục, trước "Lệnh dấu câu bằng giọng").
-   **KỲ VỌNG (model mặc định `zipformer-vi-30m`, chỉ tiếng Việt):** "Tiếng Việt" chọn được, "Tiếng Anh" và "Tự nhận biết" MỜ/không bấm được, kèm dòng chữ cam "Model hiện tại chỉ nhận tiếng Việt — đổi model ở Cài đặt › Nâng cao" và nút "Mở màn hình chọn model…" ngay dưới.
+   **KỲ VỌNG (model mặc định `tinyasr-vi`, chỉ tiếng Việt):** "Tiếng Việt" chọn được, "Tiếng Anh" và "Tự nhận biết" MỜ/không bấm được, kèm dòng chữ cam "Model hiện tại chỉ nhận tiếng Việt — đổi model ở Cài đặt › Nâng cao" và nút "Mở màn hình chọn model…" ngay dưới.
 2. Bấm "Mở màn hình chọn model…" (hoặc Cài đặt › Nâng cao › "Chọn model…"), tải và chọn một model đa ngôn ngữ (xem mục P bên dưới để biết chi tiết từng bước), quay lại mục Giọng nói.
    **KỲ VỌNG:** "Tiếng Anh"/"Tự nhận biết" giờ chọn được (theo đúng `languages`/`auto_detect` model đó báo ở `/healthz`), dòng chữ cam và nút "Mở màn hình chọn model…" biến mất.
 
@@ -487,7 +487,7 @@ Cần `cloud_llm` đang BẬT và một model LLM thật đã cấu hình (Cài 
 
 ## P. F2: màn hình chọn model nhận dạng giọng nói (đa ngôn ngữ)
 
-**Bối cảnh (đọc trước):** `zipformer-vi-30m` (mặc định) chỉ hiểu tiếng Việt, rất nhẹ/nhanh (~270 MB
+**Bối cảnh (đọc trước):** `zipformer-vi-30m` chỉ hiểu tiếng Việt, rất nhẹ/nhanh (~270 MB
 RAM, ~0,1 s/câu), giấy phép CC-BY-NC-ND-4.0 (chỉ dùng cá nhân). Các model Whisper (tải thêm) hiểu
 được tiếng Anh/đa ngôn ngữ nhưng nặng hơn nhiều và giấy phép MIT. **Mọi số đo dưới đây lấy từ
 `eval/reports/2026-10-30-multilingual.md`, đo bằng GIỌNG TỔNG HỢP (`say` của macOS) — CHƯA phải

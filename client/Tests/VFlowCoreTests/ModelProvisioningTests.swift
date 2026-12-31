@@ -11,8 +11,7 @@ private func sha(_ s: String) -> String {
 }
 
 private let modelFiles: [String: (String, String)] = [
-    "encoder": ("encoder.int8.onnx", "ENC-BYTES"), "decoder": ("decoder.onnx", "DEC-BYTES"),
-    "joiner": ("joiner.int8.onnx", "JOIN-BYTES"), "tokens": ("tokens.txt", "TOK-BYTES"),
+    "asr": ("vi.tzf.gz", "ASR-BYTES"), "vad": ("silero_vad.onnx.gz", "VAD-BYTES"), "wasm": ("tinyasr-mt-relaxed.wasm", "WASM-BYTES"),
 ]
 
 /// Thư mục tạm có `models/<id>` đủ tệp + manifest thật (sha256 thật). Tự xoá khi `deinit`.
@@ -35,10 +34,11 @@ private final class Sandbox {
     }
 
     /// `corruptRole`: ghi nội dung KHÁC với sha trong manifest (mô phỏng tải/ghi hỏng).
-    func installModel(in models: String, corruptRole: String? = nil, skipRole: String? = nil, emptyRole: String? = nil) {
-        let dir = modelDir(models)
+    func installModel(in models: String, id: String = ModelProvisioning.modelID, files: [String: (String, String)] = modelFiles,
+                      corruptRole: String? = nil, skipRole: String? = nil, emptyRole: String? = nil) {
+        let dir = models + "/" + id
         var entries: [String] = []
-        for (role, (name, content)) in modelFiles.sorted(by: { $0.key < $1.key }) {
+        for (role, (name, content)) in files.sorted(by: { $0.key < $1.key }) {
             entries.append(#""\#(role)":{"path":"\#(name)","sha256":"\#(sha(content))"}"#)
             if role == skipRole { continue }
             let body = role == corruptRole ? content + "-HONG" : (role == emptyRole ? "" : content)
@@ -49,7 +49,7 @@ private final class Sandbox {
 }
 
 @Suite struct ModelPresenceTests {
-    @Test func đủManifestVàBốnTệpKhácRỗngLàComplete() {
+    @Test func đủManifestVàCácTệpKhácRỗngLàComplete() {
         let s = Sandbox(); s.installModel(in: s.modelsDir)
         #expect(ModelProvisioning.inspect(modelsDir: s.modelsDir) == .complete)
     }
@@ -64,22 +64,22 @@ private final class Sandbox {
     @Test func thiếuTệpHoặcTệpRỗngHoặcManifestHỏngLàIncomplete_khôngBaoGiờLàComplete() {
         for variant in ["thiếu", "rỗng"] {
             let s = Sandbox()
-            s.installModel(in: s.modelsDir, skipRole: variant == "thiếu" ? "joiner" : nil, emptyRole: variant == "rỗng" ? "encoder" : nil)
+            s.installModel(in: s.modelsDir, skipRole: variant == "thiếu" ? "vad" : nil, emptyRole: variant == "rỗng" ? "asr" : nil)
             guard case .incomplete = ModelProvisioning.inspect(modelsDir: s.modelsDir) else { Issue.record("\(variant): phải là incomplete"); continue }
         }
         let broken = Sandbox(); broken.write(broken.modelDir(broken.modelsDir) + "/manifest.json", "{ không phải json")
         #expect(ModelProvisioning.inspect(modelsDir: broken.modelsDir) == .incomplete("manifest.json hỏng"))
         let noRole = Sandbox()
-        noRole.write(noRole.modelDir(noRole.modelsDir) + "/e.onnx", "ENC") // manifest chỉ khai encoder (có tệp) — thiếu decoder/joiner/tokens
-        noRole.write(noRole.modelDir(noRole.modelsDir) + "/manifest.json", #"{"files":{"encoder":{"path":"e.onnx","sha256":"x"}}}"#)
+        noRole.write(noRole.modelDir(noRole.modelsDir) + "/a.gz", "ASR") // manifest chỉ khai asr (có tệp), thiếu vad/wasm
+        noRole.write(noRole.modelDir(noRole.modelsDir) + "/manifest.json", #"{"files":{"asr":{"path":"a.gz","sha256":"x"}}}"#)
         guard case .incomplete(let why) = ModelProvisioning.inspect(modelsDir: noRole.modelsDir) else { Issue.record("phải incomplete"); return }
-        #expect(why.contains("decoder"))
+        #expect(why.contains("vad"))
     }
 
     @Test func đườngDẫnTrongManifestThoátKhỏiThưMụcBịTừChối() {
         let s = Sandbox()
         s.write(s.modelDir(s.modelsDir) + "/manifest.json",
-                #"{"files":{"encoder":{"path":"../x","sha256":"a"},"decoder":{"path":"d","sha256":"a"},"joiner":{"path":"j","sha256":"a"},"tokens":{"path":"t","sha256":"a"}}}"#)
+                #"{"files":{"asr":{"path":"../x","sha256":"a"},"vad":{"path":"d","sha256":"a"},"wasm":{"path":"j","sha256":"a"}}}"#)
         guard case .incomplete = ModelProvisioning.inspect(modelsDir: s.modelsDir) else { Issue.record("phải incomplete"); return }
     }
 }
@@ -122,6 +122,17 @@ private final class Sandbox {
         #expect(decision(both) == .ready)
     }
 
+    /// Nâng cấp từ 0.7: máy chỉ có Zipformer thì không được hỏi tải model mới; Zipformer hỏng thì mới hỏi.
+    @Test func máyChỉCóZipformerDùngTiếpKhôngXinTải() {
+        let zipformer = ["encoder": ("e", "E"), "decoder": ("d", "D"), "joiner": ("j", "J"), "tokens": ("t", "T")]
+        let old = Sandbox(); old.installModel(in: old.modelsDir, id: ModelProvisioning.previousModelID, files: zipformer)
+        #expect(ModelProvisioning.inspectHome(modelsDir: old.modelsDir) == .complete)
+        let broken = Sandbox()
+        broken.installModel(in: broken.modelsDir, id: ModelProvisioning.previousModelID, files: zipformer, skipRole: "joiner")
+        #expect(ModelProvisioning.inspectHome(modelsDir: broken.modelsDir) == .absent)
+        #expect(ModelProvisioning.inspectHome(modelsDir: Sandbox().modelsDir) == .absent)
+    }
+
     @Test func nhãnNhậtKýĐủĐểKiểmTựĐộng() {
         #expect(ModelProvisioning.Decision.ready.logLabel == "ready")
         #expect(ModelProvisioning.Decision.copyFromBundle.logLabel == "copy_from_bundle")
@@ -137,16 +148,25 @@ private final class Sandbox {
     }
 
     @Test func saiMãBămMộtTệpThìTừChốiVàNóiĐúngTệp() {
-        let s = Sandbox(); s.installModel(in: s.modelsDir, corruptRole: "joiner")
+        let s = Sandbox(); s.installModel(in: s.modelsDir, corruptRole: "vad")
         guard case .failed(.checksumMismatch(let role, let path, let expected, let got)) = ModelProvisioning.verifyInstalled(modelsDir: s.modelsDir) else {
             Issue.record("phải checksumMismatch"); return
         }
-        #expect(role == "joiner" && path == "joiner.int8.onnx")
-        #expect(expected == sha("JOIN-BYTES") && got == sha("JOIN-BYTES-HONG"))
+        #expect(role == "vad" && path == "silero_vad.onnx.gz")
+        #expect(expected == sha("VAD-BYTES") && got == sha("VAD-BYTES-HONG"))
+    }
+
+    /// Mỗi loại model có bộ tệp riêng. Từng đòi `joiner` ở mọi model nên tải Whisper hay TinyASR trong app xong là bị xoá.
+    @Test func modelKhácBộTệpVẫnQuaKiểmSauKhiTải() {
+        let s = Sandbox()
+        s.installModel(in: s.modelsDir, id: "whisper-small-multilingual", files: ["encoder": ("e", "E"), "decoder": ("d", "D"), "tokens": ("t", "T")])
+        #expect(ModelProvisioning.verifyInstalled(modelsDir: s.modelsDir, modelID: "whisper-small-multilingual") == .ok)
+        s.write(s.modelsDir + "/qwen3-asr-0.6b/manifest.json", #"{"files":{}}"#)
+        #expect(ModelProvisioning.verifyInstalled(modelsDir: s.modelsDir, modelID: "qwen3-asr-0.6b") != .ok)
     }
 
     @Test func thiếuTệpHoặcManifestThìKhôngBaoGiờOk() {
-        let missing = Sandbox(); missing.installModel(in: missing.modelsDir, skipRole: "tokens")
+        let missing = Sandbox(); missing.installModel(in: missing.modelsDir, skipRole: "wasm")
         #expect(ModelProvisioning.verifyInstalled(modelsDir: missing.modelsDir) != .ok)
         let none = Sandbox()
         guard case .failed(.manifestMissing) = ModelProvisioning.verifyInstalled(modelsDir: none.modelsDir) else { Issue.record("phải manifestMissing"); return }
@@ -220,7 +240,7 @@ private func makeDownloader(_ s: Sandbox, _ launcher: FakeLauncher) -> ModelDown
         d.start()                                   // = người dùng bấm "Đồng ý và tải"
         #expect(l.launches.count == 1)
         #expect(l.launches[0].executable == "/app/node/bin/node")
-        #expect(l.launches[0].arguments == ["/app/engine/bin/vflow.js", "models", "pull", "zipformer-vi-30m"])
+        #expect(l.launches[0].arguments == ["/app/engine/bin/vflow.js", "models", "pull", "tinyasr-vi"])
         #expect(l.launches[0].environment["VFLOW_HOME"] == s.home)
         #expect(d.state == .downloading(nil))
     }
@@ -248,11 +268,11 @@ private func makeDownloader(_ s: Sandbox, _ launcher: FakeLauncher) -> ModelDown
     @Test func saiMãBămSauKhiTảiThìXoáVàBáoLỗi() async {
         let s = Sandbox(); let l = FakeLauncher(); let d = makeDownloader(s, l)
         d.start()
-        s.installModel(in: s.modelsDir, corruptRole: "encoder")
+        s.installModel(in: s.modelsDir, corruptRole: "asr")
         l.exit?(0)
         await waitUntil { if case .failed = d.state { return true } else { return false } }
         guard case .failed(let msg) = d.state else { Issue.record("phải failed, được \(d.state)"); return }
-        #expect(msg.contains("encoder.int8.onnx") && msg.contains("SHA-256"))
+        #expect(msg.contains("vi.tzf.gz") && msg.contains("SHA-256"))
         #expect(!FileManager.default.fileExists(atPath: s.modelDir(s.modelsDir)))   // đã xoá model hỏng
         #expect(ModelProvisioning.inspect(modelsDir: s.modelsDir) == .absent)
     }
@@ -274,8 +294,8 @@ private func makeDownloader(_ s: Sandbox, _ launcher: FakeLauncher) -> ModelDown
     @Test func huỷDừngTiếnTrìnhDọnThưMụcTạmVàKhôngĐụngModelĐãCó() async {
         let s = Sandbox(); let l = FakeLauncher(); let d = makeDownloader(s, l)
         s.installModel(in: s.modelsDir)             // đang có model hỏng/cũ — việc huỷ không được động tới
-        let tmp = s.modelsDir + "/.tmp-zipformer-vi-30m.123.abcd"
-        let newer = s.modelsDir + "/.new-zipformer-vi-30m.123.abcd"
+        let tmp = s.modelsDir + "/.tmp-tinyasr-vi.123.abcd"
+        let newer = s.modelsDir + "/.new-tinyasr-vi.123.abcd"
         let unrelated = s.modelsDir + "/.tmp-model-khac.1.zz"
         for p in [tmp, newer, unrelated] { s.write(p + "/x", "dở dang") }
         d.start()

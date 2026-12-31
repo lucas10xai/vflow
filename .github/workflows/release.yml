@@ -9,7 +9,7 @@ name: Phát hành
 # Nếu đủ bí mật Apple, ký Developer ID và công chứng; nếu thiếu, ký ad-hoc và ghi rõ trong ghi chú.
 # Chạy thử mặc định ký ad-hoc; có thể bật riêng nhánh thử công chứng.
 #
-# KHÔNG kèm model (giấy phép CC-BY-NC-ND-4.0 — xem NOTICE): dựng bằng build-app.sh --no-model và
+# KHÔNG kèm model (app tự xin tải — xem NOTICE): dựng bằng build-app.sh --no-model và
 # kiểm lại sau khi dựng rằng gói không chứa model nào.
 
 on:
@@ -153,7 +153,7 @@ jobs:
 
       - name: Kiểm build-app.sh có cờ --no-model
         # Cờ này do việc "bản dựng công khai không kèm model" thêm vào build-app.sh. Nếu thiếu, DỪNG:
-        # tuyệt đối không dựng bản kèm model rồi đăng công khai (model CC-BY-NC-ND-4.0, xem NOTICE).
+        # tuyệt đối không dựng bản kèm model rồi đăng công khai (máy dựng có thể có sẵn model cấm phân phối lại, xem NOTICE).
         run: |
           set -euo pipefail
           grep -q -- '--no-model' client/scripts/build-app.sh \

@@ -9,7 +9,8 @@ Ngày ghi: 2026-10-27 · Người quyết định: Nguyễn Văn An (chủ dự 
 | Phần | Giấy phép | Ghi chú |
 |---|---|---|
 | Mã nguồn vflow (engine, client, script, tài liệu của repo) | **Apache License 2.0** | Tệp `LICENSE` (toàn văn chuẩn, đã đối chiếu sha256 với bản ASF/sherpa-onnx), bản quyền "Nguyễn Văn An"; danh sách bên thứ ba ở `NOTICE`. |
-| Model nhận dạng `zipformer-vi-30m` | **CC-BY-NC-ND-4.0** (của tác giả model, không phải của vflow) | **KHÔNG kèm theo bản phát hành công khai.** Người dùng tự tải lần đầu và phải đồng ý điều kiện. |
+| Model nhận dạng mặc định `tinyasr-vi` (từ 2026-12-31) | **Apache-2.0** | Không kèm theo bản phát hành công khai; người dùng tải lần đầu sau khi đồng ý. |
+| Model tuỳ chọn `zipformer-vi-30m` (mặc định tới bản 0.7) | **CC-BY-NC-ND-4.0** (của tác giả model, không phải của vflow) | **KHÔNG kèm theo bản phát hành công khai.** Người dùng tự tải lần đầu và phải đồng ý điều kiện. |
 | Phát hành | GitHub Releases, zip `macos-arm64`, ký ad-hoc, **chưa công chứng** | Chưa mua Apple Developer Program. Xem `docs/release-process.md`. |
 
 ## 2. Vì sao Apache-2.0 (không phải MIT hay GPL)
@@ -29,14 +30,16 @@ Ngày ghi: 2026-10-27 · Người quyết định: Nguyễn Văn An (chủ dự 
 
 ## 3. Ràng buộc từ model (điểm quan trọng nhất)
 
-Model mặc định là **Zipformer-30M-RNNT-6000h** của tác giả hynt. Trang model trên Hugging Face ghi giấy phép **`cc-by-nc-nd-4.0`** (đối chiếu ngày 2026-10-27; engine cũng ghi cùng giá trị trong `engine/stt/registry.js` và `manifest.json`):
+> **Cập nhật 2026-12-31:** đã đi theo hướng B ở mục 4. Model mặc định giờ là **TinyASR tiếng Việt** (Apache-2.0), nên cấu hình mặc định dùng thương mại được. Máy nâng cấp đã có Zipformer mà chưa có TinyASR vẫn dùng tiếp Zipformer, để không mất tính năng đọc chính tả sau khi cập nhật; ràng buộc dưới đây vẫn áp dụng cho các máy đó và cho ai chọn model này.
+
+**Zipformer-30M-RNNT-6000h** là model của tác giả hynt. Trang model trên Hugging Face ghi giấy phép **`cc-by-nc-nd-4.0`** (đối chiếu ngày 2026-10-27; engine cũng ghi cùng giá trị trong `engine/stt/registry.js` và `manifest.json`):
 
 - **NC (NonCommercial):** cấm dùng cho mục đích thương mại. Ranh giới "thương mại" có thể gây tranh cãi (ví dụ dùng ở công ty có doanh thu, dùng trong sản phẩm/dịch vụ bán tiền). Hướng dẫn chính thức của Creative Commons: <https://creativecommons.org/faq/#does-my-use-violate-the-noncommercial-clause-of-the-licenses>. Ứng xử thận trọng: coi mọi việc dùng liên quan tới doanh thu là cần xin phép.
 - **ND (NoDerivatives):** cấm phát hành bản sửa đổi của model. vflow không sửa model, không đăng lại model; chỉ tải từ nguồn công khai về máy người dùng.
   - **Câu hỏi chưa có đáp án chắc chắn:** gói `sherpa-onnx-zipformer-vi-30M-int8-…` là bản ONNX **int8** do dự án sherpa-onnx chuyển đổi/đăng — có phải "bản sửa đổi" theo CC hay không? vflow không tự đánh giá và không đăng lại gói này; rủi ro (nếu có) nằm ở bên đăng gói. Cách giảm rủi ro: hỏi/xin xác nhận bằng văn bản từ tác giả hynt.
 - **BY (Attribution):** phải ghi công — đã làm trong `NOTICE`, README, màn hình tải model, `LICENSES/` trong app.
 
-**Hệ quả cho dự án:**
+**Hệ quả cho dự án khi Zipformer còn là mặc định:**
 1. Bản phát hành công khai **không kèm model** (cờ `build-app.sh --no-model`; workflow phát hành tự kiểm gói không có tệp `.onnx`). Bản dựng mặc định (không cờ) vẫn kèm model cho chủ dự án dùng cá nhân và **không được đăng công khai**.
 2. Màn hình tải model lần đầu bắt buộc người dùng bấm đồng ý giấy phép model trước khi tải.
 3. README và `NOTICE` nói thẳng: **mã Apache-2.0 nhưng model phi thương mại**. Nhãn "mã nguồn mở" áp dụng cho mã; **cấu hình mặc định nguyên bản (vflow + model này) KHÔNG dùng được cho mục đích thương mại.**

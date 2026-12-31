@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createStt, vflowHome, DEFAULT_MODEL } from '../engine/stt/index.js';
+import { createStt, vflowHome } from '../engine/stt/index.js';
+import { defaultModelFor } from '../engine/stt/models.js';
 import { LOCAL_MODELS, findModel } from '../engine/stt/registry.js';
 import { listModels, pullModel, verifyModel } from '../engine/stt/models.js';
 import { createLocalProvider, loadSherpa } from '../engine/stt/local.js';
@@ -313,7 +314,7 @@ async function cmdBench(args) {
   if (positionals.length !== 1) throw new UsageError('bench cần một tệp wav hoặc thư mục');
   const runs = Number(values.runs ?? 10);
   if (!Number.isInteger(runs) || runs < 1) throw new UsageError('--runs phải là số nguyên ≥ 1');
-  const model = values.model ?? ((await readConfig()).default_model || DEFAULT_MODEL);
+  const model = values.model ?? defaultModelFor(home, await readConfig());
   if (!LOCAL_MODELS.some((m) => m.id === model)) throw new UsageError(`bench chỉ đo model cục bộ; "${model}" không phải`);
   const files = await wavFiles(positionals[0]);
   const parts = [];
@@ -365,7 +366,7 @@ async function cmdDoctor() {
   }
   let config = {};
   try { config = await readConfig(); line(true, 'Cấu hình', fs.existsSync(path.join(home, 'config.json')) ? 'đọc được' : 'chưa có (dùng mặc định)'); } catch (e) { line(false, 'Cấu hình', /** @type {Error} */ (e).message); }
-  const def = config.default_model || DEFAULT_MODEL;
+  const def = defaultModelFor(home, config);
   for (const m of LOCAL_MODELS) {
     try {
       const v = await verifyModel(home, m.id);

@@ -961,13 +961,13 @@ final class AppController: NSObject {
     /// - `<VFLOW_HOME>/models/<id>` đã đủ ⇒ `.ready`: KHÔNG chép, KHÔNG tải, KHÔNG hỏi, KHÔNG hiện gì
     ///   (đây là trường hợp của bản chủ dự án đang dùng, kể cả khi bản dựng không kèm model);
     /// - chưa có nhưng bundle có ⇒ chép từ bundle như trước nay (không bao giờ đè model đã có);
-    /// - không có ở đâu ⇒ MỚI hiện màn hình xin tải (cần đồng ý giấy phép CC-BY-NC-ND-4.0).
+    /// - không có ở đâu ⇒ MỚI hiện màn hình xin tải (cần đồng ý giấy phép).
     /// Ghi MỘT dòng JSON ra stderr (quyết định, không có gì riêng tư) để kiểm tự động.
     private func runModelBootstrapIfNeeded() {
         let bundleModels = Bundle.main.bundlePath + "/Contents/Resources/models"
         let home = vflowHome
         Task.detached(priority: .utility) { [weak self] in
-            let decision = ModelProvisioning.decide(home: ModelProvisioning.inspect(modelsDir: home + "/models"),
+            let decision = ModelProvisioning.decide(home: ModelProvisioning.inspectHome(modelsDir: home + "/models"),
                                                     bundle: ModelProvisioning.inspect(modelsDir: bundleModels))
             FileHandle.standardError.write(Data("{\"event\":\"model_provisioning\",\"decision\":\"\(decision.logLabel)\"}\n".utf8))
             switch decision {
@@ -1057,7 +1057,7 @@ final class AppController: NSObject {
     func captureModelDownloadOffscreen(variant: String, to path: String) {
         let state: ModelDownloadState
         switch variant {
-        case "tiendo": state = .downloading(ModelPullOutput.Progress(doneMB: 11.3, totalMB: 25.2))
+        case "tiendo": state = .downloading(ModelPullOutput.Progress(doneMB: 11.3, totalMB: 35.1))
         case "loi": state = .failed("Không tải được model — lỗi mạng hoặc máy chủ (fetch failed). Kiểm tra kết nối rồi thử lại.")
         case "xong": state = .done
         default: state = .idle
@@ -1092,7 +1092,7 @@ final class AppController: NSObject {
         await vm.load()
         if variant == "dangtai", let first = vm.rows.first(where: { !$0.availability.isDownloaded }) {
             vm.downloadingID = first.id
-            vm.downloadState = .downloading(ModelPullOutput.Progress(doneMB: 11.3, totalMB: 25.2))
+            vm.downloadState = .downloading(ModelPullOutput.Progress(doneMB: 11.3, totalMB: 35.1))
         }
         openModelManagement()
         await captureStatusWindowOffscreen(tab: .settings, to: path)

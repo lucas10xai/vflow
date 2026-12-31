@@ -1,7 +1,7 @@
 import Foundation
 
 /// Quyết định lúc khởi động: model nhận dạng đã sẵn sàng chưa, có cần chép từ bundle không, hay phải
-/// xin người dùng tải (O1). THUẦN + nhẹ: chỉ vài lệnh `stat` và đọc `manifest.json`, KHÔNG băm 33 MB
+/// xin người dùng tải (O1). THUẦN + nhẹ: chỉ vài lệnh `stat` và đọc `manifest.json`, KHÔNG băm cả model
 /// mỗi lần mở app (nên bản không kèm model chạy NGAY khi `~/.vflow/models/<id>` đã có, không đổi
 /// trải nghiệm so với bản kèm model).
 ///
@@ -12,9 +12,19 @@ import Foundation
 ///  3. Không có ở đâu (hoặc bản ở `VFLOW_HOME` thiếu tệp và không có thư mục để chép đè an toàn) ⇒
 ///     MỚI hiện màn hình xin tải (cần người dùng đồng ý giấy phép).
 public enum ModelProvisioning {
-    public static let modelID = "zipformer-vi-30m"
-    /// Vai trò bắt buộc trong `manifest.json` để engine nạp được model (xem `engine/stt/models.js`).
-    public static let requiredRoles = ["encoder", "decoder", "joiner", "tokens"]
+    public static let modelID = "tinyasr-vi"
+    /// Mặc định tới bản 0.7. Máy đã có model này thì dùng tiếp (engine cũng chọn như vậy, xem `defaultModelFor`).
+    public static let previousModelID = "zipformer-vi-30m"
+
+    /// Vai trò bắt buộc trong `manifest.json` để engine nạp được model (xem `files` trong `engine/stt/registry.js`).
+    /// Model khác: engine đã tự kiểm vai trò khi ghi manifest, app chỉ kiểm từng tệp đã khai.
+    static func requiredRoles(for id: String) -> [String] {
+        switch id {
+        case modelID: ["asr", "vad", "wasm"]
+        case previousModelID: ["encoder", "decoder", "joiner", "tokens"]
+        default: []
+        }
+    }
 
     /// Trừu tượng hoá đĩa để test bằng thư mục thật/giả. Không đọc nội dung tệp model.
     public struct FS: Sendable {
@@ -38,7 +48,7 @@ public enum ModelProvisioning {
     }
 
     public enum Presence: Equatable, Sendable {
-        /// `manifest.json` hợp lệ và đủ 4 tệp (khác rỗng) — engine nạp được.
+        /// `manifest.json` hợp lệ và đủ tệp (khác rỗng) — engine nạp được.
         case complete
         /// Có `manifest.json` nhưng hỏng/thiếu tệp. `String` = lý do cho người dùng.
         case incomplete(String)
@@ -51,13 +61,20 @@ public enum ModelProvisioning {
         let dir = modelsDir + "/" + modelID
         guard let data = fs.readData(dir + "/manifest.json") else { return .absent }
         guard let manifest = ModelBootstrap.parseManifest(data) else { return .incomplete("manifest.json hỏng") }
-        for role in requiredRoles {
+        for role in requiredRoles(for: modelID) {
             guard let file = manifest.files[role] else { return .incomplete("manifest thiếu tệp \(role)") }
             if file.path.contains("..") || file.path.hasPrefix("/") { return .incomplete("manifest có đường dẫn không hợp lệ (\(role))") }
             guard let size = fs.fileSize(dir + "/" + file.path), size > 0 else {
                 return .incomplete("thiếu tệp \(file.path)")
             }
         }
+        return .complete
+    }
+
+    /// Tình trạng model để đọc chính tả ở `VFLOW_HOME`: model mặc định, hoặc model mặc định cũ còn dùng được.
+    public static func inspectHome(modelsDir: String, fs: FS = .live) -> Presence {
+        let current = inspect(modelsDir: modelsDir, fs: fs)
+        if current == .complete || inspect(modelsDir: modelsDir, modelID: previousModelID, fs: fs) != .complete { return current }
         return .complete
     }
 
@@ -99,7 +116,8 @@ public enum ModelProvisioning {
         let dir = modelsDir + "/" + modelID
         guard let data = fs.readData(dir + "/manifest.json") else { return .failed(.manifestMissing(dir + "/manifest.json")) }
         guard let manifest = ModelBootstrap.parseManifest(data) else { return .failed(.manifestInvalid(dir + "/manifest.json")) }
-        for role in requiredRoles where manifest.files[role] == nil {
+        guard !manifest.files.isEmpty else { return .failed(.manifestInvalid("không khai tệp nào")) }
+        for role in requiredRoles(for: modelID) where manifest.files[role] == nil {
             return .failed(.manifestInvalid("thiếu \(role)"))
         }
         for (role, file) in manifest.files.sorted(by: { $0.key < $1.key }) {
@@ -117,14 +135,13 @@ public enum ModelProvisioning {
 
 /// Thông tin hiện trên màn hình xin tải (đúng sự thật, tiếng Việt): xem `engine/stt/registry.js`.
 public enum ModelDownloadInfo {
-    public static let title = "Zipformer-30M-RNNT-6000h (sherpa-onnx, int8)"
-    /// Gói tải về (tar.bz2) ≈ 26,4 MB; sau giải nén chỉ giữ 4 tệp model + test_wavs ≈ 33 MB trên đĩa.
-    public static let downloadSizeText = "khoảng 26 MB tải về (khoảng 33 MB trên đĩa sau khi giải nén)"
-    public static let sourceText = "Model gốc: hynt/Zipformer-30M-RNNT-6000h trên Hugging Face. Gói đóng sẵn cho sherpa-onnx tải từ GitHub (k2-fsa/sherpa-onnx), vflow kiểm mã băm SHA-256 sau khi tải."
-    public static let licenseName = "CC-BY-NC-ND-4.0"
-    public static let licenseSummary = "Chỉ dùng cá nhân, phi thương mại; không được phát hành lại bản sửa đổi."
-    public static let licenseURL = "https://creativecommons.org/licenses/by-nc-nd/4.0/"
-    public static let modelPageURL = "https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h"
+    public static let title = "TinyASR tiếng Việt (Telegram)"
+    public static let downloadSizeText = "khoảng 40 MB"
+    public static let sourceText = "TelegramMessenger/TinyASR trên Hugging Face và dkaraush/tinyasr trên GitHub, vflow kiểm mã băm SHA-256 sau khi tải."
+    public static let licenseName = "Apache-2.0"
+    public static let licenseSummary = "Dùng được cho cá nhân và thương mại."
+    public static let licenseURL = "https://www.apache.org/licenses/LICENSE-2.0"
+    public static let modelPageURL = "https://huggingface.co/TelegramMessenger/TinyASR"
 
     public static func reasonText(_ reason: ModelProvisioning.DownloadReason) -> String {
         switch reason {

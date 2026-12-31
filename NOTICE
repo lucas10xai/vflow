@@ -5,43 +5,24 @@ Mã nguồn vflow được phát hành theo Apache License 2.0 (xem tệp LICENS
 The vflow source code is released under the Apache License 2.0 (see LICENSE).
 
 ================================================================================
-!!! QUAN TRỌNG — MODEL NHẬN DẠNG GIỌNG NÓI KHÔNG THUỘC GIẤY PHÉP APACHE-2.0 !!!
-!!! IMPORTANT — THE SPEECH MODEL IS NOT COVERED BY APACHE-2.0               !!!
+MODEL NHẬN DẠNG GIỌNG NÓI / SPEECH MODELS
 ================================================================================
 
-Model mặc định của vflow là "zipformer-vi-30m" (gói sherpa-onnx int8 của
-Zipformer-30M-RNNT-6000h), tác giả hynt:
+Bản phát hành công khai của vflow KHÔNG kèm model. App tải model về máy sau khi
+người dùng đọc giấy phép của nó và bấm đồng ý. Mỗi model có giấy phép riêng,
+không theo giấy phép của mã nguồn vflow.
 
-    https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h
+Model mặc định (từ sau bản 0.7): "tinyasr-vi" — TinyASR tiếng Việt của Telegram,
+Apache-2.0, dùng thương mại được. Nguồn và cách kiểm: mục 7.
+The default model, TinyASR Vietnamese, is Apache-2.0: commercial use is allowed.
 
-Giấy phép của model: Creative Commons Attribution-NonCommercial-NoDerivatives
-4.0 International (CC-BY-NC-ND-4.0)
-    https://creativecommons.org/licenses/by-nc-nd/4.0/
-(đối chiếu trực tiếp trên trang model Hugging Face ngày 2026-10-27: "License:
-cc-by-nc-nd-4.0"; vflow cũng ghi đúng giá trị này trong engine/stt/registry.js
-và manifest.json của model tải về).
+!!! Model tuỳ chọn "zipformer-vi-30m" thì KHÔNG: CC-BY-NC-ND-4.0, cấm dùng thương
+!!! mại và cấm phân phối bản đã sửa. Đây là model mặc định tới bản 0.7, nên máy
+!!! nâng cấp từ bản cũ có thể vẫn đang dùng nó: vào Cài đặt › Giọng nói để đổi.
+!!! The optional Zipformer model is NON-COMMERCIAL ONLY. It was the default up to
+!!! 0.7, so upgraded installs may still be using it.
 
-Hệ quả, nói thẳng:
-
-  1. Mã nguồn vflow là Apache-2.0 (cho phép dùng thương mại, sửa, phân phối lại),
-     nhưng MODEL thì KHÔNG: "NC" = cấm dùng cho mục đích thương mại;
-     "ND" = cấm phân phối bản đã sửa đổi của model.
-  2. Bản phát hành công khai của vflow KHÔNG kèm model. Người dùng tự tải model
-     ở lần chạy đầu tiên và tự chịu trách nhiệm tuân thủ giấy phép của model.
-     Dùng vflow KÈM model này vào việc thương mại (bán, dùng trong công ty có doanh
-     thu, cung cấp như dịch vụ...) là KHÔNG được phép nếu chưa có giấy phép riêng.
-  3. Ai muốn dùng thương mại phải làm MỘT trong hai việc:
-       a) Đổi sang model có giấy phép cho phép thương mại. Có sẵn trong vflow:
-          "tinyasr-vi" (TinyASR, Apache-2.0, xem mục 7). Gợi ý khác: PhoWhisper của
-          VinAI (vinai/PhoWhisper-*, giấy phép BSD-3-Clause theo thẻ model
-          Hugging Face, đối chiếu ngày 2026-10-27; vflow đã có đường chạy
-          PhoWhisper qua máy chủ riêng, xem contract/remote-stt.md và
-          eval/phowhisper-server/). Tự kiểm lại giấy phép tại thời điểm dùng.
-       b) Xin giấy phép riêng từ tác giả model (hynt trên Hugging Face).
-  4. Đây là mô tả kỹ thuật, KHÔNG phải tư vấn pháp lý. Nếu cần chắc chắn, hãy hỏi
-     luật sư hoặc tác giả model.
-
-Chi tiết quyết định giấy phép: docs/license-decision.md
+Đây là mô tả kỹ thuật, KHÔNG phải tư vấn pháp lý. Chi tiết: docs/license-decision.md
 
 ================================================================================
 THÀNH PHẦN BÊN THỨ BA / THIRD-PARTY COMPONENTS
@@ -73,7 +54,7 @@ từ tài liệu thiết kế; cách kiểm ghi ở docs/license-decision.md.)
    được chép vào VFlow.app/Contents/Resources/LICENSES/NODE.txt khi đóng gói).
    https://github.com/nodejs/node/blob/main/LICENSE
 
-4. Model zipformer-vi-30m — CC-BY-NC-ND-4.0 (xem khung cảnh báo ở đầu tệp này)
+4. Model tuỳ chọn zipformer-vi-30m — CC-BY-NC-ND-4.0 (xem cảnh báo ở đầu tệp này)
    Zipformer-30M-RNNT-6000h, tác giả hynt (VLSP 2025 hạng nhất theo thẻ model).
    Gói ONNX int8 phát hành bởi dự án sherpa-onnx:
    https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
@@ -89,13 +70,13 @@ từ tài liệu thiết kế; cách kiểm ghi ở docs/license-decision.md.)
 
 6. Model tuỳ chọn PhoWhisper (vinai/PhoWhisper-large), BSD-3-Clause
    Chỉ dùng nếu người dùng tự dựng máy chủ PhoWhisper và trỏ vflow tới (không có
-   trong bản phát hành, không tải tự động). Xem ý 3a trong khung cảnh báo ở đầu tệp.
+   trong bản phát hành, không tải tự động).
 
-7. Model nhận dạng tuỳ chọn, chỉ tải khi người dùng chọn:
+7. Model mặc định và các model tuỳ chọn khác, chỉ tải khi người dùng đồng ý:
    - VietNote-Zipformer-78M (Kaisye) — trọng số CC BY-NC-SA 4.0, CẤM dùng thương mại
      (mã nguồn của dự án đó là Apache-2.0, không áp dụng cho trọng số).
      https://huggingface.co/Kaisye/VietNote-Zipformer-78M-Streaming
-   - TinyASR tiếng Việt (Telegram / dkaraush) — trọng số và bản WebAssembly đều Apache-2.0
+   - TinyASR tiếng Việt, model mặc định (Telegram / dkaraush) — trọng số và bản WebAssembly đều Apache-2.0
      (đổi từ GPL-3.0 ngày 2026-12-29; vflow ghim đúng bản sau khi đổi, giữ tệp LICENSE cạnh model).
      Kèm Silero VAD (MIT, https://github.com/snakers4/silero-vad).
      https://huggingface.co/TelegramMessenger/TinyASR   https://github.com/dkaraush/tinyasr

@@ -26,7 +26,7 @@ client/scripts/build-app.sh --no-model  # dựng client/build/VFlow.app, không 
 
 - Engine: **JavaScript ESM + JSDoc, không có bước build, không TypeScript, không framework.** Test bằng `node --test`.
 - `client/scripts/build-app.sh --no-bundle` dựng nhanh khi phát triển (không đóng gói engine).
-- Model chạy thật nằm ngoài repo (`~/.vflow/models/`, đã nằm trong `.gitignore`). Tải bằng `node bin/vflow.js models pull zipformer-vi-30m` — nhớ rằng model là **CC-BY-NC-ND-4.0** (xem [`NOTICE`](NOTICE)). **Không bao giờ commit model, tệp `.onnx`, âm thanh (`.wav`, `.pcm`) hay dữ liệu thật của bạn.**
+- Model chạy thật nằm ngoài repo (`~/.vflow/models/`, đã nằm trong `.gitignore`). Tải bằng `node bin/vflow.js models pull tinyasr-vi`; giấy phép từng model ở [`NOTICE`](NOTICE). **Không bao giờ commit model, tệp `.onnx`, âm thanh (`.wav`, `.pcm`) hay dữ liệu thật của bạn.**
 - Khi thử app với dữ liệu riêng, đặt `VFLOW_HOME=/đường/dẫn/tạm` (và cổng khác bằng `VFLOW_PORT`) để không đụng `~/.vflow` thật của bạn.
 
 ### Xem giao diện mà không bật cửa sổ lên màn hình

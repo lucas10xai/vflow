@@ -10,7 +10,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { LOCAL_MODELS, REMOTE_MODELS, findModel, hasVerifiedChecksum, modelDir } from './registry.js';
+import {
+  DEFAULT_MODEL, LOCAL_MODELS, PREVIOUS_DEFAULT_MODEL, REMOTE_MODELS, findModel, hasVerifiedChecksum, modelDir,
+} from './registry.js';
 import { SttError, modelUnavailable } from './errors.js';
 
 const MANIFEST = 'manifest.json';
@@ -39,6 +41,26 @@ export function checkModelRuntime(spec) {
 /**
  * @typedef {Record<string, string>} ModelFiles  đường dẫn tuyệt đối
  */
+
+/** Đủ tệp để nạp hay không; cùng luật với `ModelProvisioning.inspect` của app. @param {string} home @param {string} id */
+function isInstalled(home, id) {
+  try {
+    const { files } = JSON.parse(fs.readFileSync(path.join(modelDir(home, id), MANIFEST), 'utf8'));
+    return Object.keys(findModel(id).files).every((role) => fs.statSync(path.join(modelDir(home, id), files[role].path)).size > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Model dùng khi yêu cầu không nêu model: `default_model` trong cấu hình, không có thì model mặc định.
+ * @param {string} home
+ * @param {{ default_model?: unknown }} [config]
+ */
+export function defaultModelFor(home, config = {}) {
+  if (typeof config.default_model === 'string' && config.default_model) return config.default_model;
+  return !isInstalled(home, DEFAULT_MODEL) && isInstalled(home, PREVIOUS_DEFAULT_MODEL) ? PREVIOUS_DEFAULT_MODEL : DEFAULT_MODEL;
+}
 
 /**
  * Đọc manifest và trả đường dẫn tệp model; thiếu ⇒ `model_unavailable` có lý do.
